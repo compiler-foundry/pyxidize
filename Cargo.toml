@@ -1,0 +1,23 @@
+[package]
+name = "pyxidize"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A library-first compiler from a restricted Python 1.0.1 subset to readable Rust and native binaries"
+readme = "README.md"
+keywords = ["compiler", "python", "transpiler", "rust"]
+categories = ["compilers", "development-tools"]
+exclude = ["/out", "/target", "/.development"]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "pyxidize"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]

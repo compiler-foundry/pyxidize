@@ -1,0 +1,840 @@
+//! Recursive-descent parser for the supported subset of Python 1.0.1.
+//!
+//! The grammar follows 1.0.1's `Grammar/Grammar`. Valid 1.0.1 constructs
+//! outside the 0.1.0 profile are recognised and rejected with an `E5xx`
+//! diagnostic that names the construct; syntax that 1.0.1 itself would
+//! reject gets an `E2xx` diagnostic. After an error the parser skips to the
+//! end of the logical line (and over a block that follows), so one run can
+//! report several problems.
+
+use crate::diagnostics::{Diagnostic, Diagnostics};
+use crate::source::Span;
+
+use super::ast::*;
+use super::token::{Token, TokenKind};
+
+/// A construct the parser recognised but the profile does not support.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsupported {
+    pub construct: String,
+    pub code: &'static str,
+    pub span: Span,
+    pub reason: String,
+}
+
+pub struct ParseOutput {
+    pub module: Module,
+    pub diagnostics: Diagnostics,
+    pub unsupported: Vec<Unsupported>,
+}
+
+pub fn parse_tokens(file: &str, tokens: Vec<Token>) -> ParseOutput {
+    let mut p = Parser {
+        tokens,
+        pos: 0,
+        diagnostics: Diagnostics::new(),
+        unsupported: Vec::new(),
+    };
+    let body = p.file_input();
+    ParseOutput {
+        module: Module {
+            file: file.to_string(),
+            body,
+        },
+        diagnostics: p.diagnostics,
+        unsupported: p.unsupported,
+    }
+}
+
+/// Marker for a reported error; the diagnostic is already recorded.
+struct Reported;
+
+type PResult<T> = Result<T, Reported>;
+
+struct Parser {
+    tokens: Vec<Token>,
+    pos: usize,
+    diagnostics: Diagnostics,
+    unsupported: Vec<Unsupported>,
+}
+
+impl Parser {
+    // ----- token helpers -------------------------------------------------
+
+    fn tok(&self) -> &Token {
+        let last = self.tokens.len() - 1;
+        &self.tokens[self.pos.min(last)]
+    }
+
+    fn kind(&self) -> &TokenKind {
+        &self.tok().kind
+    }
+
+    fn peek_kind(&self, offset: usize) -> &TokenKind {
+        let last = self.tokens.len() - 1;
+        &self.tokens[(self.pos + offset).min(last)].kind
+    }
+
+    fn span(&self) -> Span {
+        self.tok().span
+    }
+
+    fn prev_span(&self) -> Span {
+        if self.pos == 0 {
+            self.span()
+        } else {
+            self.tokens[self.pos - 1].span
+        }
+    }
+
+    fn advance(&mut self) -> Token {
+        let t = self.tok().clone();
+        if self.pos < self.tokens.len() - 1 {
+            self.pos += 1;
+        }
+        t
+    }
+
+    fn is_op(&self, op: &str) -> bool {
+        matches!(self.kind(), TokenKind::Op(o) if *o == op)
+    }
+
+    fn is_kw(&self, kw: &str) -> bool {
+        matches!(self.kind(), TokenKind::Keyword(k) if *k == kw)
+    }
+
+    fn eat_op(&mut self, op: &str) -> bool {
+        if self.is_op(op) {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn eat_kw(&mut self, kw: &str) -> bool {
+        if self.is_kw(kw) {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect_op(&mut self, op: &str) -> PResult<Span> {
+        if self.is_op(op) {
+            Ok(self.advance().span)
+        } else {
+            Err(self.syntax_error(format!("expected `{op}`")))
+        }
+    }
+
+    fn at_line_end(&self) -> bool {
+        matches!(self.kind(), TokenKind::Newline | TokenKind::EndMarker) || self.is_op(";")
+    }
+
+    fn syntax_error(&mut self, expected: String) -> Reported {
+        let found = self.kind().describe();
+        let span = self.span();
+        self.diagnostics.push(Diagnostic::error(
+            "E205",
+            format!("invalid syntax: {expected}, found {found}"),
+            span,
+        ));
+        Reported
+    }
+
+    fn error(&mut self, code: &'static str, message: impl Into<String>, span: Span) -> Reported {
+        self.diagnostics.push(Diagnostic::error(code, message, span));
+        Reported
+    }
+
+    /// Records a valid-1.0.1-but-unsupported construct.
+    fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, hint: &str) -> Reported {
+        let reason = format!("{construct} is valid Python 1.0.1 but outside the 0.1.0 profile");
+        let mut d = Diagnostic::error(code, format!("{reason}"), span);
+        if !hint.is_empty() {
+            d = d.with_note(hint);
+        }
+        self.diagnostics.push(d);
+        self.unsupported.push(Unsupported {
+            construct: construct.to_string(),
+            code,
+            span,
+            reason,
+        });
+        Reported
+    }
+
+    /// Skips to just after the end of the current logical line, then over
+    /// an indented block if one follows.
+    fn recover(&mut self) {
+        loop {
+            match self.kind() {
+                TokenKind::EndMarker => return,
+                TokenKind::Newline => {
+                    self.advance();
+                    break;
+                }
+                _ => {
+                    self.advance();
+                }
+            }
+        }
+        self.skip_block();
+    }
+
+    fn skip_block(&mut self) {
+        if !matches!(self.kind(), TokenKind::Indent) {
+            return;
+        }
+        let mut depth = 0usize;
+        loop {
+            match self.kind() {
+                TokenKind::Indent => depth += 1,
+                TokenKind::Dedent => {
+                    depth -= 1;
+                    if depth == 0 {
+                        self.advance();
+                        return;
+                    }
+                }
+                TokenKind::EndMarker => return,
+                _ => {}
+            }
+            self.advance();
+        }
+    }
+
+    // ----- statements ----------------------------------------------------
+
+    fn file_input(&mut self) -> Vec<Stmt> {
+        let mut body = Vec::new();
+        loop {
+            match self.kind() {
+                TokenKind::EndMarker => break,
+                TokenKind::Newline => {
+                    self.advance();
+                }
+                TokenKind::Indent => {
+                    let span = self.span();
+                    self.error("E206", "unexpected indentation", span);
+                    self.skip_block();
+                }
+                TokenKind::Dedent => {
+                    self.advance();
+                }
+                _ => self.stmt_into(&mut body),
+            }
+        }
+        body
+    }
+
+    /// Parses one statement (a compound statement or a line of simple
+    /// statements) and appends the result. Errors are recovered here.
+    fn stmt_into(&mut self, out: &mut Vec<Stmt>) {
+        let result = match self.kind() {
+            TokenKind::Keyword("if") => self.if_stmt().map(|s| out.push(s)),
+            TokenKind::Keyword("while") => self.while_stmt().map(|s| out.push(s)),
+            TokenKind::Keyword("def") => self.funcdef().map(|s| out.push(s)),
+            TokenKind::Keyword(kw @ ("for" | "try" | "class")) => {
+                let (construct, hint) = match *kw {
+                    "for" => ("`for` loops", "use a `while` loop with a counter"),
+                    "try" => ("`try` statements (exceptions)", ""),
+                    _ => ("classes", ""),
+                };
+                let span = self.span();
+                Err(self.unsupported(construct, "E510", span, hint))
+            }
+            _ => self.simple_stmt(out),
+        };
+        if result.is_err() {
+            self.recover();
+        }
+    }
+
+    fn simple_stmt(&mut self, out: &mut Vec<Stmt>) -> PResult<()> {
+        loop {
+            let stmt = self.small_stmt()?;
+            out.push(stmt);
+            if self.eat_op(";") {
+                if matches!(self.kind(), TokenKind::Newline | TokenKind::EndMarker) {
+                    break;
+                }
+                continue;
+            }
+            break;
+        }
+        match self.kind() {
+            TokenKind::Newline => {
+                self.advance();
+                Ok(())
+            }
+            TokenKind::EndMarker => Ok(()),
+            _ => Err(self.syntax_error("expected end of line".into())),
+        }
+    }
+
+    fn small_stmt(&mut self) -> PResult<Stmt> {
+        let start = self.span();
+        let kind = match self.kind().clone() {
+            TokenKind::Keyword("print") => {
+                self.advance();
+                let mut items = Vec::new();
+                let mut trailing_comma = false;
+                while !self.at_line_end() {
+                    items.push(self.test()?);
+                    if self.eat_op(",") {
+                        if self.at_line_end() {
+                            trailing_comma = true;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                StmtKind::Print {
+                    items,
+                    trailing_comma,
+                }
+            }
+            TokenKind::Keyword("pass") => {
+                self.advance();
+                StmtKind::Pass
+            }
+            TokenKind::Keyword("break") => {
+                self.advance();
+                StmtKind::Break
+            }
+            TokenKind::Keyword("continue") => {
+                self.advance();
+                StmtKind::Continue
+            }
+            TokenKind::Keyword("return") => {
+                self.advance();
+                let value = if self.at_line_end() {
+                    None
+                } else {
+                    let e = self.test()?;
+                    if self.is_op(",") {
+                        let span = self.span();
+                        return Err(self.unsupported("tuples", "E511", span, "return a single value"));
+                    }
+                    Some(e)
+                };
+                StmtKind::Return { value }
+            }
+            TokenKind::Keyword("global") => {
+                self.advance();
+                let mut names = vec![self.name()?];
+                while self.eat_op(",") {
+                    names.push(self.name()?);
+                }
+                StmtKind::Global { names }
+            }
+            TokenKind::Keyword(kw @ ("del" | "import" | "from" | "raise" | "exec" | "access")) => {
+                let construct = match kw {
+                    "del" => "the `del` statement",
+                    "import" | "from" => "imports",
+                    "raise" => "`raise` (exceptions)",
+                    "exec" => "`exec`",
+                    _ => "the `access` statement",
+                };
+                return Err(self.unsupported(construct, "E512", start, ""));
+            }
+            TokenKind::Keyword(kw @ ("else" | "elif" | "except" | "finally")) => {
+                return Err(self.error(
+                    "E207",
+                    format!("`{kw}` without a matching statement"),
+                    start,
+                ));
+            }
+            _ => self.expr_stmt()?,
+        };
+        let span = start.to(self.prev_span());
+        Ok(Stmt { kind, span })
+    }
+
+    fn expr_stmt(&mut self) -> PResult<StmtKind> {
+        let first = self.test()?;
+        if self.is_op(",") {
+            let span = self.span();
+            return Err(self.unsupported(
+                "tuples (and tuple assignment)",
+                "E511",
+                span,
+                "assign one name at a time",
+            ));
+        }
+        if !self.is_op("=") {
+            return Ok(StmtKind::Expr { value: first });
+        }
+        let mut exprs = vec![first];
+        while self.eat_op("=") {
+            let e = self.test()?;
+            if self.is_op(",") {
+                let span = self.span();
+                return Err(self.unsupported("tuples", "E511", span, ""));
+            }
+            exprs.push(e);
+        }
+        let value = exprs.pop().expect("at least two expressions");
+        let mut targets = Vec::new();
+        for target in exprs {
+            match target.kind {
+                ExprKind::Name { id } => targets.push(Name {
+                    id,
+                    span: target.span,
+                }),
+                ExprKind::Call { .. } => {
+                    return Err(self.error("E208", "can't assign to a function call", target.span));
+                }
+                _ => {
+                    return Err(self.error(
+                        "E208",
+                        "can't assign to an expression; only names can be assigned",
+                        target.span,
+                    ));
+                }
+            }
+        }
+        Ok(StmtKind::Assign { targets, value })
+    }
+
+    fn name(&mut self) -> PResult<Name> {
+        match self.kind().clone() {
+            TokenKind::Name(id) => {
+                let span = self.advance().span;
+                Ok(Name { id, span })
+            }
+            _ => Err(self.syntax_error("expected a name".into())),
+        }
+    }
+
+    fn suite(&mut self) -> PResult<Vec<Stmt>> {
+        let mut body = Vec::new();
+        if matches!(self.kind(), TokenKind::Newline) {
+            self.advance();
+            if !matches!(self.kind(), TokenKind::Indent) {
+                return Err(self.error("E209", "expected an indented block", self.span()));
+            }
+            self.advance();
+            loop {
+                match self.kind() {
+                    TokenKind::Dedent => {
+                        self.advance();
+                        break;
+                    }
+                    TokenKind::EndMarker => break,
+                    TokenKind::Newline => {
+                        self.advance();
+                    }
+                    TokenKind::Indent => {
+                        let span = self.span();
+                        self.error("E206", "unexpected indentation", span);
+                        self.skip_block();
+                    }
+                    _ => self.stmt_into(&mut body),
+                }
+            }
+        } else {
+            self.simple_stmt(&mut body)?;
+        }
+        Ok(body)
+    }
+
+    fn if_stmt(&mut self) -> PResult<Stmt> {
+        let start = self.advance().span;
+        let mut branches = Vec::new();
+        let test = self.test()?;
+        self.expect_op(":")?;
+        let body = self.suite()?;
+        branches.push((test, body));
+        let mut orelse = None;
+        loop {
+            if self.eat_kw("elif") {
+                let test = self.test()?;
+                self.expect_op(":")?;
+                let body = self.suite()?;
+                branches.push((test, body));
+            } else if self.eat_kw("else") {
+                self.expect_op(":")?;
+                orelse = Some(self.suite()?);
+                break;
+            } else {
+                break;
+            }
+        }
+        Ok(Stmt {
+            kind: StmtKind::If { branches, orelse },
+            span: start.to(self.prev_span()),
+        })
+    }
+
+    fn while_stmt(&mut self) -> PResult<Stmt> {
+        let start = self.advance().span;
+        let test = self.test()?;
+        self.expect_op(":")?;
+        let body = self.suite()?;
+        let orelse = if self.eat_kw("else") {
+            self.expect_op(":")?;
+            Some(self.suite()?)
+        } else {
+            None
+        };
+        Ok(Stmt {
+            kind: StmtKind::While { test, body, orelse },
+            span: start.to(self.prev_span()),
+        })
+    }
+
+    fn funcdef(&mut self) -> PResult<Stmt> {
+        let start = self.advance().span;
+        let name = self.name()?;
+        self.expect_op("(")?;
+        let mut params = Vec::new();
+        while !self.is_op(")") {
+            if self.is_op("*") {
+                let span = self.span();
+                return Err(self.unsupported("variable argument lists (`*args`)", "E513", span, ""));
+            }
+            if self.is_op("(") {
+                let span = self.span();
+                return Err(self.unsupported("tuple parameters", "E513", span, ""));
+            }
+            params.push(self.name()?);
+            if !self.eat_op(",") {
+                break;
+            }
+        }
+        self.expect_op(")")?;
+        let colon = self.expect_op(":")?;
+        let header = start.to(colon);
+        let body = self.suite()?;
+        Ok(Stmt {
+            kind: StmtKind::FuncDef(FuncDef {
+                name,
+                params,
+                body,
+                header,
+            }),
+            span: header,
+        })
+    }
+
+    // ----- expressions ---------------------------------------------------
+
+    fn test(&mut self) -> PResult<Expr> {
+        if self.is_kw("lambda") {
+            let span = self.span();
+            return Err(self.unsupported("lambda expressions", "E514", span, ""));
+        }
+        self.or_test()
+    }
+
+    fn or_test(&mut self) -> PResult<Expr> {
+        let mut left = self.and_test()?;
+        while self.eat_kw("or") {
+            let right = self.and_test()?;
+            let span = left.span.to(right.span);
+            left = Expr {
+                kind: ExprKind::BoolOp {
+                    op: BoolOp::Or,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                span,
+            };
+        }
+        Ok(left)
+    }
+
+    fn and_test(&mut self) -> PResult<Expr> {
+        let mut left = self.not_test()?;
+        while self.eat_kw("and") {
+            let right = self.not_test()?;
+            let span = left.span.to(right.span);
+            left = Expr {
+                kind: ExprKind::BoolOp {
+                    op: BoolOp::And,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                span,
+            };
+        }
+        Ok(left)
+    }
+
+    fn not_test(&mut self) -> PResult<Expr> {
+        if self.is_kw("not") {
+            let start = self.advance().span;
+            let operand = self.not_test()?;
+            let span = start.to(operand.span);
+            return Ok(Expr {
+                kind: ExprKind::Not {
+                    operand: Box::new(operand),
+                },
+                span,
+            });
+        }
+        self.comparison()
+    }
+
+    fn comp_op(&mut self) -> PResult<Option<CmpOp>> {
+        let op = match self.kind() {
+            TokenKind::Op("<") => CmpOp::Lt,
+            TokenKind::Op(">") => CmpOp::Gt,
+            TokenKind::Op("==") => CmpOp::Eq,
+            TokenKind::Op("!=") | TokenKind::Op("<>") => CmpOp::Ne,
+            TokenKind::Op("<=") => CmpOp::Le,
+            TokenKind::Op(">=") => CmpOp::Ge,
+            TokenKind::Keyword("in") => {
+                let span = self.span();
+                return Err(self.unsupported("the `in` operator", "E515", span, ""));
+            }
+            TokenKind::Keyword("not") if matches!(self.peek_kind(1), TokenKind::Keyword("in")) => {
+                let span = self.span();
+                return Err(self.unsupported("the `not in` operator", "E515", span, ""));
+            }
+            TokenKind::Keyword("is") => {
+                let span = self.span();
+                return Err(self.unsupported("the `is` operator", "E515", span, ""));
+            }
+            _ => return Ok(None),
+        };
+        self.advance();
+        Ok(Some(op))
+    }
+
+    fn comparison(&mut self) -> PResult<Expr> {
+        let first = self.expr()?;
+        let mut rest = Vec::new();
+        while let Some(op) = self.comp_op()? {
+            rest.push((op, self.expr()?));
+        }
+        if rest.is_empty() {
+            return Ok(first);
+        }
+        let span = first.span.to(rest.last().map(|r| r.1.span).unwrap_or(first.span));
+        Ok(Expr {
+            kind: ExprKind::Compare {
+                first: Box::new(first),
+                rest,
+            },
+            span,
+        })
+    }
+
+    fn expr(&mut self) -> PResult<Expr> {
+        let e = self.arith_expr()?;
+        if let TokenKind::Op(op @ ("|" | "^" | "&" | "<<" | ">>")) = self.kind() {
+            let construct = format!("the bitwise operator `{op}`");
+            let span = self.span();
+            return Err(self.unsupported(&construct, "E516", span, ""));
+        }
+        Ok(e)
+    }
+
+    /// Reports `x += 1` style input, which 1.0.1 does not have.
+    fn check_augmented(&mut self, op: &str) -> PResult<()> {
+        if self.is_op("=") {
+            let span = self.prev_span().to(self.span());
+            return Err(self.error(
+                "E203",
+                format!("augmented assignment `{op}=` is not Python 1.0.1 syntax; write `x = x {op} y`"),
+                span,
+            ));
+        }
+        Ok(())
+    }
+
+    fn arith_expr(&mut self) -> PResult<Expr> {
+        let mut left = self.term()?;
+        loop {
+            let op = match self.kind() {
+                TokenKind::Op("+") => BinOp::Add,
+                TokenKind::Op("-") => BinOp::Sub,
+                _ => break,
+            };
+            self.advance();
+            self.check_augmented(op.symbol())?;
+            let right = self.term()?;
+            let span = left.span.to(right.span);
+            left = Expr {
+                kind: ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                span,
+            };
+        }
+        Ok(left)
+    }
+
+    fn term(&mut self) -> PResult<Expr> {
+        let mut left = self.factor()?;
+        loop {
+            let op = match self.kind() {
+                TokenKind::Op("*") => BinOp::Mul,
+                TokenKind::Op("/") => BinOp::Div,
+                TokenKind::Op("%") => BinOp::Mod,
+                TokenKind::Op("**") => {
+                    let span = self.span();
+                    return Err(self.error(
+                        "E204",
+                        "`**` is not Python 1.0.1 syntax (it arrived in 1.4); there is no power operator",
+                        span,
+                    ));
+                }
+                _ => break,
+            };
+            self.advance();
+            self.check_augmented(op.symbol())?;
+            let right = self.factor()?;
+            let span = left.span.to(right.span);
+            left = Expr {
+                kind: ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                span,
+            };
+        }
+        Ok(left)
+    }
+
+    fn factor(&mut self) -> PResult<Expr> {
+        let op = match self.kind() {
+            TokenKind::Op("-") => Some(UnaryOp::Neg),
+            TokenKind::Op("+") => Some(UnaryOp::Pos),
+            TokenKind::Op("~") => {
+                let span = self.span();
+                return Err(self.unsupported("the bitwise operator `~`", "E516", span, ""));
+            }
+            _ => None,
+        };
+        if let Some(op) = op {
+            let start = self.advance().span;
+            let operand = self.factor()?;
+            let span = start.to(operand.span);
+            return Ok(Expr {
+                kind: ExprKind::Unary {
+                    op,
+                    operand: Box::new(operand),
+                },
+                span,
+            });
+        }
+        let atom = self.atom()?;
+        self.trailers(atom)
+    }
+
+    fn trailers(&mut self, atom: Expr) -> PResult<Expr> {
+        let mut e = atom;
+        loop {
+            if self.is_op("(") {
+                let ExprKind::Name { id } = &e.kind else {
+                    let span = self.span();
+                    return Err(self.unsupported(
+                        "calling the result of an expression",
+                        "E517",
+                        span,
+                        "only plain function names can be called",
+                    ));
+                };
+                let func = Name {
+                    id: id.clone(),
+                    span: e.span,
+                };
+                self.advance();
+                let mut args = Vec::new();
+                while !self.is_op(")") {
+                    args.push(self.test()?);
+                    if !self.eat_op(",") {
+                        break;
+                    }
+                }
+                let close = self.expect_op(")")?;
+                let span = e.span.to(close);
+                e = Expr {
+                    kind: ExprKind::Call { func, args },
+                    span,
+                };
+            } else if self.is_op(".") {
+                let span = self.span();
+                return Err(self.unsupported("attribute access", "E518", span, ""));
+            } else if self.is_op("[") {
+                let span = self.span();
+                return Err(self.unsupported("indexing and slicing", "E519", span, ""));
+            } else {
+                return Ok(e);
+            }
+        }
+    }
+
+    fn atom(&mut self) -> PResult<Expr> {
+        let token = self.tok().clone();
+        match token.kind {
+            TokenKind::Int(value) => {
+                self.advance();
+                Ok(Expr {
+                    kind: ExprKind::Int { value },
+                    span: token.span,
+                })
+            }
+            TokenKind::Str(value) => {
+                self.advance();
+                if matches!(self.kind(), TokenKind::Str(_)) {
+                    let span = self.span();
+                    return Err(self.error(
+                        "E210",
+                        "adjacent string literals are not joined in Python 1.0.1; use `+`",
+                        span,
+                    ));
+                }
+                Ok(Expr {
+                    kind: ExprKind::Str { value },
+                    span: token.span,
+                })
+            }
+            TokenKind::Name(id) => {
+                self.advance();
+                Ok(Expr {
+                    kind: ExprKind::Name { id },
+                    span: token.span,
+                })
+            }
+            TokenKind::Op("(") => {
+                self.advance();
+                if self.is_op(")") {
+                    let span = token.span.to(self.span());
+                    return Err(self.unsupported("tuples", "E511", span, ""));
+                }
+                let inner = self.test()?;
+                if self.is_op(",") {
+                    let span = self.span();
+                    return Err(self.unsupported("tuples", "E511", span, ""));
+                }
+                let close = self.expect_op(")")?;
+                Ok(Expr {
+                    kind: inner.kind,
+                    span: token.span.to(close),
+                })
+            }
+            TokenKind::Op("[") => Err(self.unsupported("lists", "E520", token.span, "")),
+            TokenKind::Op("{") => Err(self.unsupported("dictionaries", "E520", token.span, "")),
+            TokenKind::Op("`") => Err(self.unsupported(
+                "backquote string conversion",
+                "E521",
+                token.span,
+                "use the built-in `str()`",
+            )),
+            TokenKind::Keyword("lambda") => {
+                Err(self.unsupported("lambda expressions", "E514", token.span, ""))
+            }
+            _ => Err(self.syntax_error("expected an expression".into())),
+        }
+    }
+}
