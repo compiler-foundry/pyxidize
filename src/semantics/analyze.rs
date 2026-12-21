@@ -55,7 +55,11 @@ pub fn analyze<O: Observer>(
         functions.push(a.lower_function(index));
     }
     a.solve();
-    a.check_unresolved();
+    if !a.diags.has_errors() {
+        // Unresolved types are only reported when nothing else went wrong,
+        // since most of them are knock-on effects of earlier errors.
+        a.check_unresolved();
+    }
     a.emit_unsupported(observer);
     if a.diags.has_errors() {
         return Err(a.diags.sorted());
@@ -95,9 +99,17 @@ enum Deferred {
         span: Span,
     },
     /// The value must not be None (a procedure result).
-    NotNone { slot: usize, span: Span, what: String },
+    NotNone {
+        slot: usize,
+        span: Span,
+        what: String,
+    },
     /// `str()` needs to know its argument's type.
-    Known { slot: usize, span: Span, what: String },
+    Known {
+        slot: usize,
+        span: Span,
+        what: String,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -180,7 +192,7 @@ impl<'m> Analyzer<'m> {
     fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, note: &str) {
         let mut d = Diagnostic::error(
             code,
-            format!("{construct} is valid Python 1.0.1 but outside the 0.1.0 profile"),
+            format!("{construct}: valid Python 1.0.1, but outside the 0.1.0 profile"),
             span,
         );
         if !note.is_empty() {
@@ -193,7 +205,7 @@ impl<'m> Analyzer<'m> {
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                reason: format!("{construct} is valid Python 1.0.1 but outside the 0.1.0 profile"),
+                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.1.0 profile"),
                 construct,
                 code: code.to_string(),
                 location: span.into(),
@@ -433,11 +445,7 @@ impl<'m> Analyzer<'m> {
             return;
         }
         if let Some(reason) = self.reserved_reason(name) {
-            self.error(
-                "E305",
-                format!("cannot assign to `{name}`: {reason}"),
-                span,
-            );
+            self.error("E305", format!("cannot assign to `{name}`: {reason}"), span);
             return;
         }
         let slot = self.new_slot();
@@ -524,7 +532,10 @@ impl<'m> Analyzer<'m> {
                         if used.contains(&n.id) {
                             self.error(
                                 "E304",
-                                format!("`global {}` must come before any use of `{}` in the function", n.id, n.id),
+                                format!(
+                                    "`global {}` must come before any use of `{}` in the function",
+                                    n.id, n.id
+                                ),
                                 n.span,
                             );
                         }
@@ -592,7 +603,10 @@ impl<'m> Analyzer<'m> {
             );
             let none = self.concrete(
                 ValueType::None,
-                format!("`{}` can reach the end of its body at line {}", def.name.id, end.line),
+                format!(
+                    "`{}` can reach the end of its body at line {}",
+                    def.name.id, end.line
+                ),
             );
             self.unify(ret, none, def.header, &context);
         }
@@ -836,7 +850,10 @@ impl<'m> Analyzer<'m> {
                     operand.span,
                     &format!("the operand of unary `{sym}`"),
                 );
-                let slot = self.concrete(ValueType::Int, format!("unary `{sym}` gives an int at {at}"));
+                let slot = self.concrete(
+                    ValueType::Int,
+                    format!("unary `{sym}` gives an int at {at}"),
+                );
                 self.mk(
                     tir::ExprKind::Unary {
                         op: *op,
@@ -1130,9 +1147,14 @@ impl<'m> Analyzer<'m> {
                 span,
             );
         }
-        let mut d = Diagnostic::error("E308", format!("function `{name}` is not defined"), func.span);
+        let mut d = Diagnostic::error(
+            "E308",
+            format!("function `{name}` is not defined"),
+            func.span,
+        );
         if !self.bindings.functions().is_empty() || name.contains('_') {
-            d = d.with_note("Rust functions must be declared as bindings before they can be called");
+            d = d
+                .with_note("Rust functions must be declared as bindings before they can be called");
         }
         self.diags.push(d);
         let slot = self.new_slot();
@@ -1217,7 +1239,7 @@ impl<'m> Analyzer<'m> {
                         let origin = self.origin(slot);
                         let mut diag = Diagnostic::error(
                             "E404",
-                            format!("{what} has no value here (None)"),
+                            format!("this is None, but {what} needs a value"),
                             span,
                         );
                         if !origin.is_empty() {
@@ -1230,11 +1252,7 @@ impl<'m> Analyzer<'m> {
                 }
                 Deferred::Known { slot, span, what } => {
                     if self.ty(slot).is_none() && reported_spans.insert(span) {
-                        self.error(
-                            "E402",
-                            format!("cannot infer the type of {what}"),
-                            span,
-                        );
+                        self.error("E402", format!("cannot infer the type of {what}"), span);
                     }
                 }
             }
@@ -1348,7 +1366,8 @@ impl<'m> Analyzer<'m> {
             tir::ExprKind::Unary { operand, .. } | tir::ExprKind::Not { operand } => {
                 self.finalize_expr(operand)
             }
-            tir::ExprKind::Binary { left, right, .. } | tir::ExprKind::BoolOp { left, right, .. } => {
+            tir::ExprKind::Binary { left, right, .. }
+            | tir::ExprKind::BoolOp { left, right, .. } => {
                 self.finalize_expr(left);
                 self.finalize_expr(right);
             }
@@ -1381,7 +1400,11 @@ impl<'m> Analyzer<'m> {
             .contains_key(&(scope.to_string(), name.to_string()))
     }
 
-    fn build(&mut self, body: Vec<tir::Stmt>, mut functions: Vec<tir::Function>) -> tir::TypedModule {
+    fn build(
+        &mut self,
+        body: Vec<tir::Stmt>,
+        mut functions: Vec<tir::Function>,
+    ) -> tir::TypedModule {
         let mut globals = Vec::new();
         for i in 0..self.module_vars.len() {
             let slot = self.module_vars[i].slot;
@@ -1469,7 +1492,8 @@ impl<'m> Analyzer<'m> {
             &mut self.diags,
         );
         for (i, f) in functions.iter().enumerate() {
-            let params: BTreeSet<String> = self.funcs[i].params.iter().map(|p| p.0.clone()).collect();
+            let params: BTreeSet<String> =
+                self.funcs[i].params.iter().map(|p| p.0.clone()).collect();
             let mut state = Some(params);
             let scope = f.name.clone();
             da_block(
@@ -1500,7 +1524,7 @@ impl<'m> Analyzer<'m> {
                 name: g.name.clone(),
                 ty: g.ty.name().into(),
                 location: g.span.into(),
-                reason: self.origin(slot),
+                reason: format!("inferred from {}", self.origin(slot)),
             });
         }
         for (i, f) in m.functions.iter().enumerate() {
@@ -1519,7 +1543,7 @@ impl<'m> Analyzer<'m> {
                     name: p.name.clone(),
                     ty: p.ty.name().into(),
                     location: span.into(),
-                    reason: self.origin(*slot),
+                    reason: format!("inferred from {}", self.origin(*slot)),
                 });
             }
             let locals = self.funcs[i].locals.clone();
@@ -1530,7 +1554,7 @@ impl<'m> Analyzer<'m> {
                     name: l.name.clone(),
                     ty: l.ty.name().into(),
                     location: f.span.into(),
-                    reason: self.origin(*slot),
+                    reason: format!("inferred from {}", self.origin(*slot)),
                 });
             }
             let ret = self.funcs[i].ret;
@@ -1540,7 +1564,7 @@ impl<'m> Analyzer<'m> {
                 name: f.name.clone(),
                 ty: f.returns.name().into(),
                 location: f.span.into(),
-                reason: self.origin(ret),
+                reason: format!("inferred from {}", self.origin(ret)),
             });
             observer.on_event(CompilerEvent::FunctionAnalysisCompleted {
                 name: f.name.clone(),
@@ -1747,7 +1771,8 @@ fn first_call_span(module: &ast::Module, name: &str) -> Option<Span> {
             ast::ExprKind::Unary { operand, .. } | ast::ExprKind::Not { operand } => {
                 in_expr(operand, name)
             }
-            ast::ExprKind::Binary { left, right, .. } | ast::ExprKind::BoolOp { left, right, .. } => {
+            ast::ExprKind::Binary { left, right, .. }
+            | ast::ExprKind::BoolOp { left, right, .. } => {
                 in_expr(left, name).or_else(|| in_expr(right, name))
             }
             ast::ExprKind::Compare { first, rest } => {

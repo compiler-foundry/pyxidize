@@ -31,11 +31,17 @@ pub fn parse<O: Observer>(source: &SourceFile, observer: &mut O) -> Result<Modul
     for d in diagnostics.iter().filter(|d| d.code.starts_with("E5")) {
         // Lexical profile rejections (floats, long literals, non-ASCII).
         if !output.unsupported.iter().any(|u| u.span == d.span) {
+            let construct = match d.code {
+                "E501" | "E503" => "floating-point numbers",
+                "E502" => "long integers",
+                "E504" => "non-ASCII strings",
+                _ => "this construct",
+            };
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                construct: d.message.clone(),
+                construct: construct.to_string(),
                 code: d.code.to_string(),
                 location: d.span.into(),
-                reason: "outside the 0.1.0 profile".to_string(),
+                reason: d.message.clone(),
             });
         }
     }

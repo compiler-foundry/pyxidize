@@ -145,14 +145,21 @@ impl Parser {
     }
 
     fn error(&mut self, code: &'static str, message: impl Into<String>, span: Span) -> Reported {
-        self.diagnostics.push(Diagnostic::error(code, message, span));
+        self.diagnostics
+            .push(Diagnostic::error(code, message, span));
         Reported
     }
 
     /// Records a valid-1.0.1-but-unsupported construct.
-    fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, hint: &str) -> Reported {
-        let reason = format!("{construct} is valid Python 1.0.1 but outside the 0.1.0 profile");
-        let mut d = Diagnostic::error(code, format!("{reason}"), span);
+    fn unsupported(
+        &mut self,
+        construct: &str,
+        code: &'static str,
+        span: Span,
+        hint: &str,
+    ) -> Reported {
+        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.1.0 profile");
+        let mut d = Diagnostic::error(code, reason.clone(), span);
         if !hint.is_empty() {
             d = d.with_note(hint);
         }
@@ -317,7 +324,12 @@ impl Parser {
                     let e = self.test()?;
                     if self.is_op(",") {
                         let span = self.span();
-                        return Err(self.unsupported("tuples", "E511", span, "return a single value"));
+                        return Err(self.unsupported(
+                            "tuples",
+                            "E511",
+                            span,
+                            "return a single value",
+                        ));
                     }
                     Some(e)
                 };
@@ -495,7 +507,12 @@ impl Parser {
         while !self.is_op(")") {
             if self.is_op("*") {
                 let span = self.span();
-                return Err(self.unsupported("variable argument lists (`*args`)", "E513", span, ""));
+                return Err(self.unsupported(
+                    "variable argument lists (`*args`)",
+                    "E513",
+                    span,
+                    "",
+                ));
             }
             if self.is_op("(") {
                 let span = self.span();
@@ -615,7 +632,9 @@ impl Parser {
         if rest.is_empty() {
             return Ok(first);
         }
-        let span = first.span.to(rest.last().map(|r| r.1.span).unwrap_or(first.span));
+        let span = first
+            .span
+            .to(rest.last().map(|r| r.1.span).unwrap_or(first.span));
         Ok(Expr {
             kind: ExprKind::Compare {
                 first: Box::new(first),
@@ -641,7 +660,9 @@ impl Parser {
             let span = self.prev_span().to(self.span());
             return Err(self.error(
                 "E203",
-                format!("augmented assignment `{op}=` is not Python 1.0.1 syntax; write `x = x {op} y`"),
+                format!(
+                    "augmented assignment `{op}=` is not Python 1.0.1 syntax; write `x = x {op} y`"
+                ),
                 span,
             ));
         }
@@ -683,7 +704,7 @@ impl Parser {
                     let span = self.span();
                     return Err(self.error(
                         "E204",
-                        "`**` is not Python 1.0.1 syntax (it arrived in 1.4); there is no power operator",
+                        "`**` is not Python 1.0.1 syntax (it was added in a later release); 1.0.1 has no power operator",
                         span,
                     ));
                 }

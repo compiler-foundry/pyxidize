@@ -60,11 +60,7 @@ pub struct Binding {
 impl Binding {
     pub fn signature(&self) -> String {
         let params: Vec<String> = self.params.iter().map(|t| t.rust_param()).collect();
-        format!(
-            "fn({}) -> {}",
-            params.join(", "),
-            self.returns.rust_type()
-        )
+        format!("fn({}) -> {}", params.join(", "), self.returns.rust_type())
     }
 }
 
@@ -142,7 +138,11 @@ impl BindingSet {
         {
             return Err(BindingError::InvalidName(krate.package));
         }
-        if self.crates.iter().any(|c| c.rust_name() == krate.rust_name()) {
+        if self
+            .crates
+            .iter()
+            .any(|c| c.rust_name() == krate.rust_name())
+        {
             return Err(BindingError::DuplicateCrate(krate.package));
         }
         self.crates.push(krate);
@@ -195,32 +195,41 @@ mod tests {
 
     fn set() -> BindingSet {
         let mut s = BindingSet::new();
-        s.add_crate(ExternalCrate::path("fixture-math", "/x")).unwrap();
+        s.add_crate(ExternalCrate::path("fixture-math", "/x"))
+            .unwrap();
         s
     }
 
     #[test]
     fn rejects_unknown_crate() {
         let mut s = set();
-        let e = s
-            .bind("f", "other::f", vec![], ValueType::Int)
-            .unwrap_err();
+        let e = s.bind("f", "other::f", vec![], ValueType::Int).unwrap_err();
         assert!(matches!(e, BindingError::UnknownCrate { .. }));
     }
 
     #[test]
     fn rejects_keyword_names_and_bad_paths() {
         let mut s = set();
-        assert!(s.bind("print", "fixture_math::p", vec![], ValueType::Int).is_err());
+        assert!(
+            s.bind("print", "fixture_math::p", vec![], ValueType::Int)
+                .is_err()
+        );
         assert!(s.bind("f", "fixture_math", vec![], ValueType::Int).is_err());
-        assert!(s.bind("f", "fixture_math::f()", vec![], ValueType::Int).is_err());
+        assert!(
+            s.bind("f", "fixture_math::f()", vec![], ValueType::Int)
+                .is_err()
+        );
     }
 
     #[test]
     fn rejects_duplicates() {
         let mut s = set();
-        s.bind("f", "fixture_math::f", vec![], ValueType::Int).unwrap();
-        assert!(s.bind("f", "fixture_math::g", vec![], ValueType::Int).is_err());
+        s.bind("f", "fixture_math::f", vec![], ValueType::Int)
+            .unwrap();
+        assert!(
+            s.bind("f", "fixture_math::g", vec![], ValueType::Int)
+                .is_err()
+        );
     }
 }
 

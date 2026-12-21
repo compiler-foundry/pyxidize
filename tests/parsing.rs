@@ -1,0 +1,139 @@
+//! Tokenizer and parser behaviour: indentation, syntax errors and
+//! constructs outside the profile.
+
+mod common;
+use common::*;
+
+use pyxidize::SourceFile;
+use pyxidize::events::{CollectingObserver, CompilerEvent};
+
+#[test]
+fn inconsistent_dedent() {
+    assert_code("if 1:\n        x = 1\n    y = 2\n", "E104");
+}
+
+#[test]
+fn missing_indented_block() {
+    assert_code("if 1:\nx = 1\n", "E209");
+}
+
+#[test]
+fn unexpected_indent() {
+    assert_code("x = 1\n    y = 2\n", "E206");
+}
+
+#[test]
+fn tabs_and_spaces_follow_tabsize_eight() {
+    // Python 1.0.1: a tab moves to the next multiple of 8, so a tab and
+    // eight spaces are the same indentation.
+    ok("if 1:\n\tx = 1\n        y = 2\n");
+}
+
+#[test]
+fn blank_and_comment_lines_are_ignored() {
+    ok("# header\n\nx = 1  # trailing\n\n    # indented comment\nprint x\n");
+}
+
+#[test]
+fn backslash_and_brackets_join_lines() {
+    ok("x = 1 + \\\n    2\ny = (x +\n     3)\nprint x, y\n");
+}
+
+#[test]
+fn semicolons_separate_statements() {
+    ok("x = 1; y = 2; print x + y;\n");
+}
+
+#[test]
+fn single_line_suites() {
+    ok("x = 3\nif x > 2: print 'big'\nelse: print 'small'\n");
+}
+
+#[test]
+fn syntax_error_has_location() {
+    let src = "x = (1 +\n";
+    let source = SourceFile::new("t.py", src);
+    let err = pyxidize::check(
+        &source,
+        &pyxidize::bindings::BindingSet::new(),
+        &mut pyxidize::events::NoopObserver,
+    )
+    .unwrap_err();
+    let first = err.iter().next().unwrap();
+    assert!(first.span.line >= 1);
+    assert!(err.render(&source).contains("t.py:"));
+}
+
+#[test]
+fn modern_syntax_is_not_python_1() {
+    assert_code("x = 2 ** 3\n", "E204");
+    assert_code("x = 1\nx += 1\n", "E203");
+    assert_code("print \"hi\"\n", "E201");
+    assert_code("print 'a' 'b'\n", "E210");
+}
+
+#[test]
+fn unsupported_constructs_are_named() {
+    assert_code("for i in x:\n    pass\n", "E510");
+    assert_code("class C:\n    pass\n", "E510");
+    assert_code("try:\n    pass\nexcept:\n    pass\n", "E510");
+    assert_code("import sys\n", "E512");
+    assert_code("raise 'oops'\n", "E512");
+    assert_code("x = [1, 2]\n", "E520");
+    assert_code("x = {}\n", "E520");
+    assert_code("x = 1, 2\n", "E511");
+    assert_code("x = 1.5\n", "E501");
+    assert_code("x = 10L\n", "E502");
+    assert_code("x = 1 | 2\n", "E516");
+    assert_code("x = `1`\n", "E521");
+    assert_code("f = lambda x: x\n", "E514");
+    assert_code("x = 'abc'\ny = x[0]\n", "E519");
+    assert_code("x = 1\ny = x.real\n", "E518");
+    assert_code("if 1 in 2: pass\n", "E515");
+}
+
+#[test]
+fn several_errors_are_reported_in_one_run() {
+    let found = codes("x = 2 ** 3\nfor i in y:\n    pass\nz = [1]\n");
+    assert!(found.contains(&"E204"));
+    assert!(found.contains(&"E510"));
+    assert!(found.contains(&"E520"));
+}
+
+#[test]
+fn unsupported_constructs_produce_events() {
+    let source = SourceFile::new("t.py", "for i in x:\n    pass\nprint 2.5\n");
+    let mut obs = CollectingObserver::new();
+    let _ = pyxidize::parse(&source, &mut obs);
+    let events: Vec<&CompilerEvent> = obs.of_kind("unsupported_construct").collect();
+    assert_eq!(events.len(), 2);
+    match events[0] {
+        CompilerEvent::UnsupportedConstruct {
+            construct,
+            location,
+            ..
+        } => {
+            assert_eq!(construct, "`for` loops");
+            assert_eq!((location.line, location.column), (1, 1));
+        }
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn integer_literals() {
+    ok("print 0x7fffffffffffffff, 0777, 9223372036854775807\n");
+    assert_code("print 9223372036854775808\n", "E106");
+    assert_code("print 09\n", "E503");
+}
+
+#[test]
+fn parse_tree_is_inspectable() {
+    let source = SourceFile::new("t.py", "def f(a, b):\n    return a + b\n");
+    let module = pyxidize::parse(&source, &mut pyxidize::events::NoopObserver).unwrap();
+    let f = module.functions().next().unwrap();
+    assert_eq!(f.name.id, "f");
+    assert_eq!(f.params.len(), 2);
+    let json = serde_json::to_string(&module).unwrap();
+    assert!(json.contains("\"kind\":\"return\""));
+}

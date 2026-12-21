@@ -41,9 +41,14 @@ pub struct Stmt {
 pub enum StmtKind {
     /// An expression evaluated for its effect (and, in 1.0.1, printed if
     /// its value is not `None`).
-    Expr { value: Expr },
+    Expr {
+        value: Expr,
+    },
     /// `a = b = value`: one or more name targets.
-    Assign { targets: Vec<Name>, value: Expr },
+    Assign {
+        targets: Vec<Name>,
+        value: Expr,
+    },
     /// `print a, b` — `trailing_comma` suppresses the final newline.
     Print {
         items: Vec<Expr>,
@@ -52,8 +57,12 @@ pub enum StmtKind {
     Pass,
     Break,
     Continue,
-    Return { value: Option<Expr> },
-    Global { names: Vec<Name> },
+    Return {
+        value: Option<Expr>,
+    },
+    Global {
+        names: Vec<Name>,
+    },
     /// `if`/`elif` branches in order, then the optional `else` suite.
     If {
         branches: Vec<(Expr, Vec<Stmt>)>,
@@ -146,10 +155,19 @@ pub enum BoolOp {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExprKind {
-    Int { value: i64 },
-    Str { value: String },
-    Name { id: String },
-    Unary { op: UnaryOp, operand: Box<Expr> },
+    Int {
+        value: i64,
+    },
+    Str {
+        value: String,
+    },
+    Name {
+        id: String,
+    },
+    Unary {
+        op: UnaryOp,
+        operand: Box<Expr>,
+    },
     Binary {
         op: BinOp,
         left: Box<Expr>,
@@ -165,7 +183,12 @@ pub enum ExprKind {
         left: Box<Expr>,
         right: Box<Expr>,
     },
-    Not { operand: Box<Expr> },
+    Not {
+        operand: Box<Expr>,
+    },
     /// A call of a plain name: `f(a, b)`.
-    Call { func: Name, args: Vec<Expr> },
+    Call {
+        func: Name,
+        args: Vec<Expr>,
+    },
 }

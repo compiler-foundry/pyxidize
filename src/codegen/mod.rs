@@ -216,15 +216,86 @@ fn toml_string(s: &str) -> String {
 
 const RESERVED: &[&str] = &[
     // Rust keywords (strict and reserved).
-    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
-    "false", "fn", "for", "gen", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
-    "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type",
-    "unsafe", "use", "where", "while", "abstract", "become", "box", "do", "final", "macro",
-    "override", "priv", "typeof", "unsized", "virtual", "yield", "try", "union",
+    "as",
+    "async",
+    "await",
+    "break",
+    "const",
+    "continue",
+    "crate",
+    "dyn",
+    "else",
+    "enum",
+    "extern",
+    "false",
+    "fn",
+    "for",
+    "gen",
+    "if",
+    "impl",
+    "in",
+    "let",
+    "loop",
+    "match",
+    "mod",
+    "move",
+    "mut",
+    "pub",
+    "ref",
+    "return",
+    "self",
+    "Self",
+    "static",
+    "struct",
+    "super",
+    "trait",
+    "true",
+    "type",
+    "unsafe",
+    "use",
+    "where",
+    "while",
+    "abstract",
+    "become",
+    "box",
+    "do",
+    "final",
+    "macro",
+    "override",
+    "priv",
+    "typeof",
+    "unsized",
+    "virtual",
+    "yield",
+    "try",
+    "union",
     // Names the generated program itself uses.
-    "cx", "run", "main", "Ctx", "Globals", "Out", "PyErr", "PyResult", "SOURCE_FILE",
-    "pyxidize_rt", "std", "core", "alloc", "Ok", "Err", "Some", "None", "Option", "String",
-    "Result", "i64", "str", "bool", "Default", "Box", "Vec",
+    "cx",
+    "run",
+    "main",
+    "Ctx",
+    "Globals",
+    "Out",
+    "PyErr",
+    "PyResult",
+    "SOURCE_FILE",
+    "pyxidize_rt",
+    "std",
+    "core",
+    "alloc",
+    "Ok",
+    "Err",
+    "Some",
+    "None",
+    "Option",
+    "String",
+    "Result",
+    "i64",
+    "str",
+    "bool",
+    "Default",
+    "Box",
+    "Vec",
 ];
 
 /// The Rust name for a Python name. Reserved names, and names that already
@@ -314,14 +385,18 @@ impl<'a> Gen<'a> {
         self.w.line(
             "#![allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code)]",
         );
-        self.w.line("#![allow(clippy::all)] // generated code mirrors the Python source, not Rust idiom");
+        self.w.line(
+            "#![allow(clippy::all)] // generated code mirrors the Python source, not Rust idiom",
+        );
         self.w.blank();
         self.w.line("mod pyxidize_rt;");
         self.w.blank();
         self.w.line("use pyxidize_rt::{Out, PyResult};");
         self.w.blank();
-        self.w
-            .line(&format!("const SOURCE_FILE: &str = {:?};", self.source_file_name()));
+        self.w.line(&format!(
+            "const SOURCE_FILE: &str = {:?};",
+            self.source_file_name()
+        ));
         self.w.blank();
         let shared = self.shared_globals();
         let has_globals = !shared.is_empty();
@@ -340,7 +415,8 @@ impl<'a> Gen<'a> {
             self.w.close("}");
             self.w.blank();
         }
-        self.w.line("/// Execution context: shared module variables and standard output.");
+        self.w
+            .line("/// Execution context: shared module variables and standard output.");
         self.w.open("struct Ctx {");
         if has_globals {
             self.w.line("g: Globals,");
@@ -534,10 +610,7 @@ impl<'a> Gen<'a> {
             },
             StmtKind::If { branches, orelse } => {
                 for (i, (test, body)) in branches.iter().enumerate() {
-                    self.comment_for(
-                        if i == 0 { s.span } else { test.span },
-                        "statement",
-                    );
+                    self.comment_for(if i == 0 { s.span } else { test.span }, "statement");
                     let c = self.cond(test);
                     if i == 0 {
                         self.w.open(&format!("if {c} {{"));
@@ -575,7 +648,8 @@ impl<'a> Gen<'a> {
                     self.emit_block(body);
                     self.w.close("}");
                     self.loops.pop();
-                    self.w.line("// else: runs when the loop ends without `break`");
+                    self.w
+                        .line("// else: runs when the loop ends without `break`");
                     self.emit_block(orelse);
                     self.w.close("}");
                 } else {
@@ -682,8 +756,12 @@ impl<'a> Gen<'a> {
                 let r = self.value(right);
                 let truthy = truth_of(&t, left.ty);
                 match op {
-                    BoolOp::And => format!("{{ let {t} = {l}; if {truthy} {{ {r} }} else {{ {t} }} }}"),
-                    BoolOp::Or => format!("{{ let {t} = {l}; if {truthy} {{ {t} }} else {{ {r} }} }}"),
+                    BoolOp::And => {
+                        format!("{{ let {t} = {l}; if {truthy} {{ {r} }} else {{ {t} }} }}")
+                    }
+                    BoolOp::Or => {
+                        format!("{{ let {t} = {l}; if {truthy} {{ {t} }} else {{ {r} }} }}")
+                    }
                 }
             }
             ExprKind::CallFunction { name, args } => {
@@ -824,7 +902,11 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn compare(&mut self, first: &tir::Expr, rest: &[(crate::syntax::ast::CmpOp, tir::Expr)]) -> String {
+    fn compare(
+        &mut self,
+        first: &tir::Expr,
+        rest: &[(crate::syntax::ast::CmpOp, tir::Expr)],
+    ) -> String {
         if rest.len() == 1 {
             let (op, right) = &rest[0];
             let sym = op.rust_symbol();
@@ -878,7 +960,11 @@ fn paren(s: &str) -> String {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
         || (s.starts_with('(') && s.ends_with(')') && balanced_outer(s));
-    if simple { s.to_string() } else { format!("({s})") }
+    if simple {
+        s.to_string()
+    } else {
+        format!("({s})")
+    }
 }
 
 fn balanced_outer(s: &str) -> bool {

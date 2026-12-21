@@ -73,7 +73,8 @@ impl Lexer<'_> {
 
     fn error(&mut self, code: &'static str, message: impl Into<String>, start: usize, end: usize) {
         let span = self.span(start, end);
-        self.diagnostics.push(Diagnostic::error(code, message, span));
+        self.diagnostics
+            .push(Diagnostic::error(code, message, span));
     }
 
     fn is_newline_at(&self, pos: usize) -> bool {
@@ -295,7 +296,9 @@ impl Lexer<'_> {
         if float {
             self.error(
                 "E501",
-                format!("floating-point literal `{text}` is outside the 0.1.0 profile (integers only)"),
+                format!(
+                    "floating-point literal `{text}` is outside the 0.1.0 profile (integers only)"
+                ),
                 start,
                 self.pos,
             );

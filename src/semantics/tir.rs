@@ -99,13 +99,23 @@ pub struct Stmt {
 pub enum StmtKind {
     /// Evaluate; when `ty` is not None, print the value's representation on
     /// a line of its own (Python 1.0.1 expression statements).
-    Expr { value: Expr },
-    Assign { targets: Vec<VarRef>, value: Expr },
-    Print { items: Vec<Expr>, trailing_comma: bool },
+    Expr {
+        value: Expr,
+    },
+    Assign {
+        targets: Vec<VarRef>,
+        value: Expr,
+    },
+    Print {
+        items: Vec<Expr>,
+        trailing_comma: bool,
+    },
     Pass,
     Break,
     Continue,
-    Return { value: Option<Expr> },
+    Return {
+        value: Option<Expr>,
+    },
     If {
         branches: Vec<(Expr, Vec<Stmt>)>,
         orelse: Option<Vec<Stmt>>,
@@ -160,12 +170,21 @@ pub struct Expr {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExprKind {
-    Int { value: i64 },
-    Str { value: String },
+    Int {
+        value: i64,
+    },
+    Str {
+        value: String,
+    },
     /// The built-in name `None`; only allowed where a None value is.
     NoneValue,
-    Var { var: VarRef },
-    Unary { op: UnaryOp, operand: Box<Expr> },
+    Var {
+        var: VarRef,
+    },
+    Unary {
+        op: UnaryOp,
+        operand: Box<Expr>,
+    },
     /// The operation follows the operand types: `+` on str concatenates,
     /// `*` with one str operand repeats.
     Binary {
@@ -182,8 +201,20 @@ pub enum ExprKind {
         left: Box<Expr>,
         right: Box<Expr>,
     },
-    Not { operand: Box<Expr> },
-    CallFunction { name: String, args: Vec<Expr> },
-    CallBinding { name: String, rust_path: String, args: Vec<Expr> },
-    CallBuiltin { builtin: Builtin, args: Vec<Expr> },
+    Not {
+        operand: Box<Expr>,
+    },
+    CallFunction {
+        name: String,
+        args: Vec<Expr>,
+    },
+    CallBinding {
+        name: String,
+        rust_path: String,
+        args: Vec<Expr>,
+    },
+    CallBuiltin {
+        builtin: Builtin,
+        args: Vec<Expr>,
+    },
 }

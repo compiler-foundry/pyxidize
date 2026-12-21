@@ -14,11 +14,17 @@ use crate::codegen::{GeneratedProject, MARKER_FILE};
 /// Errors from host operations.
 #[derive(Debug)]
 pub enum HostError {
-    Io { path: PathBuf, error: std::io::Error },
+    Io {
+        path: PathBuf,
+        error: std::io::Error,
+    },
     /// The operation would overwrite something pyxidize did not create.
     Refused(String),
     CargoNotFound(String),
-    BuildFailed { status: Option<i32>, output: String },
+    BuildFailed {
+        status: Option<i32>,
+        output: String,
+    },
 }
 
 impl fmt::Display for HostError {
