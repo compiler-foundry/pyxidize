@@ -1,0 +1,8 @@
+{
+  "crates": [
+    { "package": "fixture-math", "path": "../fixtures/fixture-math" }
+  ],
+  "functions": [
+    { "name": "gcd", "rust_path": "fixture_math::gcd", "params": ["int", "int"], "returns": "int" }
+  ]
+}

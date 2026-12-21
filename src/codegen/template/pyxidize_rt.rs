@@ -4,7 +4,9 @@
 //! builds with no dependency on pyxidize itself. It implements the Python
 //! 1.0.1 behaviour that the 0.1.0 profile keeps: checked integer arithmetic
 //! with floor division, string repetition, `print` soft spaces, printing of
-//! expression statements, and tracebacks.
+//! expression statements, and tracebacks. Programs use only part of it.
+
+#![allow(dead_code)]
 
 use std::io::{self, Write};
 

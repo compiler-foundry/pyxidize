@@ -314,6 +314,7 @@ impl<'a> Gen<'a> {
         self.w.line(
             "#![allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code)]",
         );
+        self.w.line("#![allow(clippy::all)] // generated code mirrors the Python source, not Rust idiom");
         self.w.blank();
         self.w.line("mod pyxidize_rt;");
         self.w.blank();
@@ -807,7 +808,7 @@ impl<'a> Gen<'a> {
                     BoolOp::And => "&&",
                     BoolOp::Or => "||",
                 };
-                format!("({l} {sym} {r})")
+                format!("{} {sym} {}", paren(&l), paren(&r))
             }
             ExprKind::Int { value } => (*value != 0).to_string(),
             _ => match e.ty {
@@ -830,11 +831,11 @@ impl<'a> Gen<'a> {
             if first.ty == ValueType::Str {
                 let l = self.str_ref(first);
                 let r = self.str_ref(right);
-                return format!("({l} {sym} {r})");
+                return format!("{l} {sym} {r}");
             }
             let l = self.value(first);
             let r = self.value(right);
-            return format!("({} {sym} {})", paren(&l), paren(&r));
+            return format!("{} {sym} {}", paren(&l), paren(&r));
         }
         // A chain: each operand evaluated once, left to right, stopping at
         // the first false comparison.
