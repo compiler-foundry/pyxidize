@@ -15,7 +15,11 @@ and the order may change as the work teaches us things.
 - Lists of one type, with indexing and slicing.
 - Indexing and slicing for strings.
 - `len()` for lists as well as strings.
-- The string functions 1.0.1 scripts use most.
+- The built-ins `ord()` and `chr()`, and backquote string conversion.
+
+The `string` module (`split`, `join`, `strip`, `upper`, `lower`, `atoi`)
+waits for `import` in 0.5.0, so scripts keep writing `import string` as they
+did in 1994 (see decision D17).
 
 Programs still have one type per name, as in 0.1.0. This release makes
 ordinary small scripts (counting, searching, building lists) work without
@@ -26,7 +30,10 @@ rewriting `for` as `while`.
 - A value type that can hold anything, so a variable can change type, as it
   can in Python 1.0.1.
 - `None` as an ordinary value: stored, passed, compared and printed.
-- Tuples and dictionaries.
+- Tuples and dictionaries. Dictionaries keep insertion order, a documented
+  difference from 1.0.1 (decision D19).
+- The runtime moves into its own crate, `pyxidize-runtime`, which compiled
+  programs depend on instead of a copied module (decision D18).
 
 This is the big turn from "typed subset" to "real Python". Static type
 inference stays, but as an optimisation: where a type can be proven, the
@@ -47,7 +54,8 @@ classes are much easier to build on it than on fixed types.
 
 - Classes and methods.
 - `import` of your own modules.
-- A small standard library: `sys`, `string` and `math`.
+- A small standard library: `sys`, `string` and `math`. The `string` module
+  brings `split`, `join`, `strip`, `upper`, `lower` and `atoi`.
 
 With 0.5.0, most small and medium 1.0.1-era scripts should compile.
 

@@ -106,8 +106,37 @@ CPython repository's `v1.0.1` tag. See
 Chosen by the maintainer on 2026-12-21: MIT, with the standard README
 signature block.
 
+## D17. 0.2.0 adds string built-ins only; the `string` module waits for `import`
+
+Decided 2026-12-21. Version 0.2.0 adds `len()`, `ord()`, `chr()`, backquote
+conversion, and indexing and slicing for strings. The functions of 1.0.1's
+`string` module (`split`, `join`, `strip`, `upper`, `lower`, `atoi`) arrive
+with `import` in 0.5.0, so programs keep writing `import string` as in 1994,
+and no stand-in built-ins have to be withdrawn later.
+
+## D18. The runtime becomes its own crate at 0.3.0
+
+Decided 2026-12-21. With the dynamic runtime, run-time support moves out of
+the copied `pyxidize_rt.rs` into a crate, `pyxidize-runtime`. Compiled
+programs depend on the runtime but not on the compiler, so they stay small,
+and the runtime gets its own version and tests. This revises D12 from 0.3.0
+on.
+
+## D19. Dictionaries keep insertion order
+
+Decided 2026-12-21, for 0.3.0. Python 1.0.1 iterated dictionaries in hash-table
+order, which programs could not rely on. Pyxidize uses insertion order and
+documents it as a known difference: it costs no real fidelity and makes
+output stable and testable.
+
+## D20. The dynamic runtime comes at 0.3.0
+
+Decided 2026-12-21. Exceptions (string exceptions in 1.0.1) and classes need
+values of any type, so the dynamic runtime comes before them rather than
+after. Static inference stays, as an optimisation for types that can be
+proven. See the [roadmap](../project/roadmap.md).
+
 ## Open questions for the maintainer
 
-- GitHub organization for the repository.
 - Whether to keep D4 (printing expression statements) as the default or add
   an option like 1.0.1's `-k`.

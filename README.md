@@ -190,11 +190,12 @@ The next releases move from the typed subset toward running any 1.0.1-era
 script:
 
 - **0.2.0, loops and lists:** `for` with `range()`, lists of one type,
-  indexing and slicing for lists and strings, `len()`, and the string
-  functions 1.0.1 scripts use most.
+  indexing and slicing for lists and strings, `len()`, `ord()`, `chr()`
+  and backquotes. The `string` module waits for `import` in 0.5.0.
 - **0.3.0, the dynamic runtime:** a value type that can hold anything, so a
   variable can change type and `None` works normally; tuples and
-  dictionaries. Static types stay, as an optimisation.
+  dictionaries (insertion-ordered). Static types stay, as an optimisation,
+  and the runtime becomes its own crate, `pyxidize-runtime`.
 - **0.4.0, errors and numbers:** `try`/`except`/`finally`/`raise` with
   1.0.1's exception rules, floats, long integers (`10L`) and `%` string
   formatting.
