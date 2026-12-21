@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "description": "pyxidize-map.json in a generated project (JSON Type Definition, RFC 8927)."
+  },
+  "properties": {
+    "source": { "type": "string" },
+    "generated": { "type": "string" },
+    "entries": {
+      "elements": {
+        "properties": {
+          "rust_line": { "type": "uint32" },
+          "py_line": { "type": "uint32" },
+          "py_column": { "type": "uint32" },
+          "kind": { "enum": ["function", "statement"] }
+        }
+      }
+    }
+  }
+}
