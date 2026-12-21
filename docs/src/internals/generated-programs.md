@@ -45,7 +45,8 @@ Every statement is preceded by a comment with its Python line:
 
 ```rust
 // py 5: counter = counter + by
-cx.g.counter = Some(pyxidize_rt::add(pyxidize_rt::global(&cx.g.counter, "counter", 5)?, by, 5)?);
+let pyx_v1 = pyxidize_rt::add(pyxidize_rt::global(&cx.g.counter, "counter", 5)?, by, 5)?;
+cx.g.counter = Some(pyx_v1);
 ```
 
 Module variables that no function uses are plain Rust locals of `run`.
