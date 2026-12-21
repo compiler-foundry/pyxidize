@@ -1,0 +1,53 @@
+//! Tokenization and parsing: source text to an inspectable syntax tree.
+
+pub mod ast;
+pub mod lexer;
+pub mod parser;
+pub mod token;
+
+use crate::diagnostics::Diagnostics;
+use crate::events::{CompilerEvent, Observer};
+use crate::source::SourceFile;
+
+pub use ast::Module;
+
+/// Parses a source file into a syntax tree.
+///
+/// Reports `parsing_completed` and one `unsupported_construct` event per
+/// construct outside the profile. Returns every lexical and syntax
+/// diagnostic when any of them is an error.
+pub fn parse<O: Observer>(source: &SourceFile, observer: &mut O) -> Result<Module, Diagnostics> {
+    let (tokens, mut diagnostics) = lexer::tokenize(source);
+    let output = parser::parse_tokens(source.name(), tokens);
+    diagnostics.extend(output.diagnostics);
+    for u in &output.unsupported {
+        observer.on_event(CompilerEvent::UnsupportedConstruct {
+            construct: u.construct.clone(),
+            code: u.code.to_string(),
+            location: u.span.into(),
+            reason: u.reason.clone(),
+        });
+    }
+    for d in diagnostics.iter().filter(|d| d.code.starts_with("E5")) {
+        // Lexical profile rejections (floats, long literals, non-ASCII).
+        if !output.unsupported.iter().any(|u| u.span == d.span) {
+            observer.on_event(CompilerEvent::UnsupportedConstruct {
+                construct: d.message.clone(),
+                code: d.code.to_string(),
+                location: d.span.into(),
+                reason: "outside the 0.1.0 profile".to_string(),
+            });
+        }
+    }
+    let diagnostics = diagnostics.sorted();
+    if diagnostics.has_errors() {
+        return Err(diagnostics);
+    }
+    observer.on_event(CompilerEvent::ParsingCompleted {
+        file: source.name().to_string(),
+        statements: output.module.body.len(),
+        functions: output.module.functions().count(),
+        lines: source.line_count(),
+    });
+    Ok(output.module)
+}
