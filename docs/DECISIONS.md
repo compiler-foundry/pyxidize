@@ -101,9 +101,13 @@ tarball and its SHA-256 could not be checked. The reference is the official
 CPython repository's `v1.0.1` tag. See
 [HISTORICAL-REFERENCE.md](HISTORICAL-REFERENCE.md).
 
+## D16. MIT licence
+
+Chosen by the maintainer on 2026-12-21: MIT, with the standard README
+signature block.
+
 ## Open questions for the maintainer
 
-- Licence (not chosen yet; no licence file is included).
 - GitHub organization for the repository.
 - Whether to keep D4 (printing expression statements) as the default or add
   an option like 1.0.1's `-k`.

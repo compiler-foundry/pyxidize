@@ -211,6 +211,6 @@ checksum has not been verified yet (see
 
 ## License
 
-Not chosen yet; a licence will be added before the first release.
+MIT License - Copyright (c) 2026 Antonio Ognio
 
 Made with ❤ from 🇵🇪. El Perú es clave 🔑.
