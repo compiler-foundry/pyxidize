@@ -162,3 +162,24 @@ fn build_with_bindings_produces_a_runnable_binary() {
         "gcd(1071, 462) = 21\nlcm(4, 6) = 12\n"
     );
 }
+
+#[test]
+fn relative_out_dir_works() {
+    let dir = scratch("relative");
+    let out = pyxidize()
+        .current_dir(&dir)
+        .arg("build")
+        .arg(root().join("examples/accepted/arith.py"))
+        .arg("--out-dir")
+        .arg("out/arith")
+        .arg("--debug")
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(dir.join("out/arith/target/debug/arith").is_file());
+}

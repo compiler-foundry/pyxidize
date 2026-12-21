@@ -163,6 +163,10 @@ impl BuildHost for CargoBuildHost {
         dir: &Path,
         profile: BuildProfile,
     ) -> Result<BuildOutput, HostError> {
+        // Absolute paths, so that the manifest path and the target directory
+        // do not depend on the directory Cargo runs in.
+        let given = dir;
+        let dir = std::path::absolute(dir).map_err(|e| io_err(dir, e))?;
         let target = dir.join("target");
         let mut cmd = Command::new(&self.cargo);
         cmd.arg("build")
@@ -171,7 +175,7 @@ impl BuildHost for CargoBuildHost {
             .arg("--manifest-path")
             .arg(dir.join("Cargo.toml"))
             .env("CARGO_TARGET_DIR", &target)
-            .current_dir(dir);
+            .current_dir(&dir);
         if profile == BuildProfile::Release {
             cmd.arg("--release");
         }
@@ -186,7 +190,11 @@ impl BuildHost for CargoBuildHost {
                 output: text,
             });
         }
-        let mut binary = target.join(profile.dir_name()).join(&project.package);
+        // Report the binary under the directory as the caller named it.
+        let mut binary = given
+            .join("target")
+            .join(profile.dir_name())
+            .join(&project.package);
         if cfg!(windows) {
             binary.set_extension("exe");
         }

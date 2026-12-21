@@ -299,3 +299,12 @@ fn rejected_examples_are_rejected() {
         );
     }
 }
+
+#[test]
+fn return_none_and_procedures() {
+    let out = run_ok(
+        "procs",
+        "def warn(n):\n    if n > 1:\n        print 'big'\n        return None\n    print 'small'\n    return\nwarn(5)\nwarn(0)\n",
+    );
+    assert_eq!(out, "big\nsmall\n");
+}
