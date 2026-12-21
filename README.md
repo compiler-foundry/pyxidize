@@ -1,0 +1,232 @@
+<p align="center"><img src="assets/pyxidize-logo.png" alt="The Pyxidize logo: a glowing snake cast in an iron mould" width="240"></p>
+
+# Pyxidize
+
+**Pyxidize compiles Python 1.0.1 into Rust.** You give it a Python script
+from 1994; it gives you readable Rust source and a native binary.
+
+```python
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+print 'fib(30) =', fib(30)
+```
+
+```sh
+$ pyxidize build fib.py --out-dir out/fib
+out/fib/target/release/fib
+$ out/fib/target/release/fib
+fib(30) = 832040
+```
+
+```rust
+// py 1: def fib(n):
+fn fib(cx: &mut Ctx, n: i64) -> PyResult<i64> {
+    // py 2: if n < 2:
+    if n < 2 {
+        // py 3: return n
+        return Ok(n);
+    }
+    // py 4: return fib(n - 1) + fib(n - 2)
+    return Ok(pyxidize_rt::add(fib(cx, pyxidize_rt::sub(n, 1, 4)?)?, fib(cx, pyxidize_rt::sub(n, 2, 4)?)?, 4)?);
+}
+```
+
+## The vision
+
+The goal of Pyxidize is a **fully working Rust front end for the Python 1
+language**: every Python 1.0.1-era script compiled into a native Rust binary
+that behaves the way the 1994 interpreter did.
+
+Getting there means building, as reusable Rust libraries, the parts every
+dynamic language implementation needs: a tokenizer and parser with
+historical fidelity, typed and untyped intermediate representations, a
+dynamic value runtime, and *compilation profiles* that decide, explicitly
+and observably, how each dynamic feature becomes Rust. Python 1.0.1 is the
+first semantic baseline because it is small enough to get completely right.
+
+From there the path continues: once Python 1 works end to end, the same
+libraries can carry a **Python 2.x** front end, and later an **up-to-date
+Python 3.x** one.
+
+### A solo project, looking for company
+
+Pyxidize is a solo project for now. The plan is to make the Python 1 front
+end fully working first, as a solid and honest base, so that it can attract
+community members to attempt the 2.x and 3.x versions together. If that
+sounds interesting, see [CONTRIBUTING.md](https://github.com/compiler-foundry/pyxidize/blob/main/CONTRIBUTING.md).
+
+## What 0.1.0 does
+
+Version 0.1.0 is the first, deliberately small step: a library-first
+compiler for a **statically typed subset** of Python 1.0.1, with every stage
+in place, tested and replaceable.
+
+- **Language:** integers (64-bit, checked), ASCII strings, assignment,
+  arithmetic with 1.0.1's floor division, comparisons (chained), `and`/`or`/
+  `not`, `if`/`elif`/`else`, `while`/`else`, `break`/`continue`, functions,
+  recursion, `global`, `pass`, and 1.0.1's `print` statement with its
+  soft-space rules. There are no `True`/`False` in 1.0.1, and none here:
+  truth values are `1` and `0`.
+- **Type inference:** Python 1.0.1 has no annotations, so all types are
+  inferred from literals, operations, call sites and returns. When nothing
+  decides a type, compilation stops with an error; Pyxidize never guesses.
+- **Historical behaviour:** overflow raises `OverflowError`, division by
+  zero `ZeroDivisionError`, an unassigned global `NameError`, each with a
+  1.0.1-style traceback. Expression statements print their value, as in
+  1.0.1 scripts.
+- **Diagnostics:** errors have stable codes and point at the source.
+  Constructs that are valid 1.0.1 but outside this release (`for`, lists,
+  classes, …) are named as such; syntax from later Pythons (`**`, `+=`,
+  double quotes) is identified as not being 1.0.1.
+- **Readable Rust:** one Rust function per Python function, a
+  `// py N: source` comment on every statement, and a JSON source map.
+- **Rust bindings:** a script can call a Rust function you declare
+  explicitly (name, Rust path, parameter and return types).
+- **Compiler events:** every stage reports its decisions (types and why,
+  representations chosen, bindings) as structured events, optionally as JSON
+  Lines.
+- **Offline:** compiling needs no network and no AI service.
+
+The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
+
+## Install and use
+
+Pyxidize needs a Rust toolchain (edition 2024, Rust 1.85 or later; the
+repository pins its version for [asdf](https://asdf-vm.com) in
+`.tool-versions`).
+
+```sh
+cargo install --path .           # or: cargo run -- <command> ...
+
+pyxidize check SOURCE                       # parse and type-check
+pyxidize emit  SOURCE --out-dir DIR         # write a Cargo project
+pyxidize build SOURCE --out-dir DIR         # emit, then cargo build; prints the binary path
+```
+
+Options: `--bindings FILE` (Rust bindings, see below), `--events FILE` (JSON
+Lines of compiler decisions; `-` for standard output), `--package NAME`,
+`--debug`.
+
+**Output locations.** `emit` and `build` write `Cargo.toml`, `src/main.rs`,
+`src/pyxidize_rt.rs`, `pyxidize-map.json` and a `.pyxidize-generated` marker
+into `DIR`. `build` compiles into `DIR/target` and prints
+`DIR/target/release/<package>` (or `debug` with `--debug`). The package name
+comes from the source file name (`fib.py` → `fib`).
+
+**Overwriting.** `DIR` may be missing, empty, or a directory Pyxidize wrote
+before. Anything else is refused and left untouched. In a directory written
+before, only the generated files are replaced. `--events FILE` refuses to
+overwrite an existing file. Nothing is installed globally.
+
+**Exit status.** 0 success, 1 the program has errors, 2 usage error, 3 file
+or build error.
+
+## Demonstrations
+
+From the repository root:
+
+```sh
+cargo run -- build examples/accepted/fib.py --out-dir out/fib
+out/fib/target/release/fib
+
+cargo run -- build examples/accepted/arith.py --out-dir out/arith
+out/arith/target/release/arith
+
+# A Python script calling a Rust function from a local crate
+cargo run -- build examples/accepted/gcd_binding.py --out-dir out/gcd \
+    --bindings examples/bindings.json
+out/gcd/target/release/gcd-binding
+
+# Rejected programs, with diagnostics
+cargo run -- check examples/rejected/type_conflict.py
+cargo run -- check examples/rejected/not_python_1.py
+
+# Compiler decisions as JSON Lines
+cargo run -- check examples/accepted/globals.py --events -
+```
+
+Each accepted example has its expected output next to it
+(`examples/accepted/*.expected`).
+
+## Rust bindings
+
+A bindings file declares, explicitly, the Rust functions a script may call:
+
+```json
+{
+  "crates": [{ "package": "fixture-math", "path": "../fixtures/fixture-math" }],
+  "functions": [
+    { "name": "gcd", "rust_path": "fixture_math::gcd",
+      "params": ["int", "int"], "returns": "int" }
+  ]
+}
+```
+
+Crate paths are relative to the bindings file and become path dependencies
+of the generated project. Types are `int` (`i64`), `str` (`&str` parameter,
+`String` result) and `none`. Bindings act like built-in functions; they do
+not change module semantics. The same can be done from Rust with
+`pyxidize::bindings::BindingSet`.
+
+## Library use
+
+```rust
+use pyxidize::{SourceFile, bindings::BindingSet, events::CollectingObserver};
+
+let src = SourceFile::new("hello.py", "print 'hello', 6 * 7\n");
+let mut events = CollectingObserver::new();
+let module = pyxidize::parse(&src, &mut events)?;                       // syntax tree
+let typed = pyxidize::analyze(&module, &BindingSet::new(), &mut events)?; // types
+let project = pyxidize::generate(&typed, &src, &Default::default(), &mut events); // Rust
+// project.files holds Cargo.toml, src/main.rs, ...; pyxidize::host writes and builds it.
+```
+
+## Limitations
+
+0.1.0 compiles a subset, on purpose. Not supported yet: floats, long
+integers, tuples, lists, dictionaries, slicing, `for`, classes, exceptions
+(`try`/`raise`), imports, `eval`/`exec`, `lambda`, functions as values,
+bitwise operators, `in`/`is`, backquotes and the standard library. Every
+variable and function has a single type, and functions are not generic.
+Tracebacks show only the innermost line. Strings are ASCII.
+
+The Python 1.0.1 reference was read from CPython's `v1.0.1` git tag because
+python.org was unreachable from the build environment; the official tarball
+checksum has not been verified yet (see
+[the historical reference](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/historical-reference.md)).
+
+## Documentation
+
+The manual is an [mdBook](https://rust-lang.github.io/mdBook/) in
+[`docs/`](https://github.com/compiler-foundry/pyxidize/tree/main/docs). Build
+and read it locally with `mdbook serve docs --open`. Main chapters:
+
+- [Getting started](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/guide/getting-started.md)
+- [The 0.1.0 language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md):
+  the supported language and its semantics
+- [Diagnostics](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/diagnostics.md): every error code
+- [Architecture](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/architecture.md): stages,
+  modules, events, and the path to running any 1.0.1 script
+- [Decisions](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/decisions.md): the choices made, for review
+- [Historical reference](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/historical-reference.md):
+  where the 1.0.1 semantics come from
+- [Contributing](https://github.com/compiler-foundry/pyxidize/blob/main/CONTRIBUTING.md)
+- `schemas/`: JSON Type Definitions (RFC 8927) for events, bindings and
+  source maps
+
+## Agent skill
+
+[`skills/pyxidize-primer`](https://github.com/compiler-foundry/pyxidize/tree/main/skills/pyxidize-primer)
+is an Agent Skill that teaches AI coding agents to write, check and compile
+Python 1.0.1 programs with Pyxidize, read its diagnostics and declare
+bindings. Copy it into your agent's skills folder (for Claude Code,
+`~/.claude/skills/`).
+
+## License
+
+MIT License - Copyright (c) 2026 Antonio Ognio
+
+Made with ❤ from 🇵🇪. El Perú es clave 🔑.

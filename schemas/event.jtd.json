@@ -1,0 +1,75 @@
+{
+  "metadata": {
+    "description": "One line of `pyxidize --events` output (JSON Type Definition, RFC 8927)."
+  },
+  "definitions": {
+    "location": {
+      "properties": {
+        "line": { "type": "uint32" },
+        "column": { "type": "uint32" }
+      }
+    }
+  },
+  "discriminator": "event",
+  "mapping": {
+    "parsing_completed": {
+      "properties": {
+        "file": { "type": "string" },
+        "statements": { "type": "uint32" },
+        "functions": { "type": "uint32" },
+        "lines": { "type": "uint32" }
+      }
+    },
+    "unsupported_construct": {
+      "properties": {
+        "construct": { "type": "string" },
+        "code": { "type": "string" },
+        "location": { "ref": "location" },
+        "reason": { "type": "string" }
+      }
+    },
+    "type_resolved": {
+      "properties": {
+        "subject": { "enum": ["variable", "global", "parameter", "return"] },
+        "scope": { "type": "string" },
+        "name": { "type": "string" },
+        "ty": { "enum": ["int", "str", "None"] },
+        "location": { "ref": "location" },
+        "reason": { "type": "string" }
+      }
+    },
+    "function_analysis_completed": {
+      "properties": {
+        "name": { "type": "string" },
+        "params": { "elements": { "type": "string" } },
+        "returns": { "enum": ["int", "str", "None"] },
+        "locals": { "type": "uint32" },
+        "location": { "ref": "location" }
+      }
+    },
+    "binding_resolved": {
+      "properties": {
+        "name": { "type": "string" },
+        "rust_path": { "type": "string" },
+        "signature": { "type": "string" },
+        "location": { "ref": "location" }
+      }
+    },
+    "representation_selected": {
+      "properties": {
+        "subject": { "type": "string" },
+        "representation": { "type": "string" },
+        "reason": { "type": "string" },
+        "location": { "ref": "location", "nullable": true }
+      }
+    },
+    "generation_completed": {
+      "properties": {
+        "package": { "type": "string" },
+        "files": { "elements": { "type": "string" } },
+        "rust_lines": { "type": "uint32" },
+        "mapped_statements": { "type": "uint32" }
+      }
+    }
+  }
+}

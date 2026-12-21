@@ -1,0 +1,34 @@
+[package]
+name = "pyxidize"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/compiler-foundry/pyxidize"
+homepage = "https://github.com/compiler-foundry/pyxidize"
+documentation = "https://docs.rs/pyxidize"
+description = "A library-first compiler from a restricted Python 1.0.1 subset to readable Rust and native binaries"
+readme = "README.md"
+keywords = ["compiler", "python", "transpiler", "rust"]
+categories = ["compilers", "development-tools"]
+include = [
+    "/src/**",
+    "/examples/**",
+    "/schemas/**",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "pyxidize"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]

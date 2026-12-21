@@ -1,0 +1,26 @@
+# Diagnostics and fixes
+
+Format: `error[CODE]: message`, then `--> file:line:column`, the source line,
+and `= note:` lines with reasons.
+
+| Code | Usual cause | Fix |
+|---|---|---|
+| E104 | A line's indentation matches no open block | Align it with an enclosing block (tabs count to the next multiple of 8) |
+| E201 | `"text"` | Use `'text'` |
+| E203 | `x += 1` | `x = x + 1` |
+| E204 | `a ** b` | Write a loop or function; 1.0.1 has no power operator |
+| E210 | `'a' 'b'` | `'a' + 'b'` |
+| E211/E212 | `return` or `break` in the wrong place | Move it into a function or loop |
+| E304 | `global x` after using `x` | Put `global` first in the function |
+| E305 | Assigning `len`, a function name or `None` | Rename the variable |
+| E308 | Undefined name, often `True`/`False` | Define it; use `1`/`0` |
+| E309 | Module code calls `f()` above `def f` | Move the call below the `def` |
+| E310 | Variable assigned only on some paths | Assign it before the `if`, or in every branch |
+| E401 | One name with two types | Use separate names, or convert with `str()` |
+| E402 | Nothing fixes a type (e.g. an uncalled function's parameter) | Call the function, or use the parameter in an operation |
+| E403 | `a * b` with both types unknown | Fix one operand's type elsewhere |
+| E404 | A procedure's result used as a value | Make the function `return` a value, or call it as a statement |
+| E406 | Wrong argument count | Match the definition |
+| E5xx | Valid 1.0.1, outside the profile | Rewrite with supported constructs (see language.md) |
+
+The full table is in the book: `docs/src/language/diagnostics.md`.

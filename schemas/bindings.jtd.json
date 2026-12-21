@@ -1,0 +1,28 @@
+{
+  "metadata": {
+    "description": "The file given to `pyxidize --bindings` (JSON Type Definition, RFC 8927). Crate paths are relative to this file."
+  },
+  "definitions": {
+    "value_type": { "enum": ["int", "str", "none"] }
+  },
+  "optionalProperties": {
+    "crates": {
+      "elements": {
+        "properties": {
+          "package": { "type": "string" },
+          "path": { "type": "string" }
+        }
+      }
+    },
+    "functions": {
+      "elements": {
+        "properties": {
+          "name": { "type": "string" },
+          "rust_path": { "type": "string" },
+          "params": { "elements": { "ref": "value_type" } },
+          "returns": { "ref": "value_type" }
+        }
+      }
+    }
+  }
+}

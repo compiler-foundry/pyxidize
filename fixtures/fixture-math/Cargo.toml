@@ -1,0 +1,8 @@
+[package]
+name = "fixture-math"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "A tiny crate used to demonstrate pyxidize's explicit Rust bindings"
+
+[workspace]
