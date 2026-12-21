@@ -25,6 +25,7 @@
 
 # Project
 
+- [Roadmap](project/roadmap.md)
 - [Agent skill](project/agent-skill.md)
 - [Contributing](project/contributing.md)
 - [Changelog](project/changelog.md)

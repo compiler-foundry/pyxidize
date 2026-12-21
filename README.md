@@ -184,6 +184,26 @@ let project = pyxidize::generate(&typed, &src, &Default::default(), &mut events)
 // project.files holds Cargo.toml, src/main.rs, ...; pyxidize::host writes and builds it.
 ```
 
+## Roadmap
+
+The next releases move from the typed subset toward running any 1.0.1-era
+script:
+
+- **0.2.0, loops and lists:** `for` with `range()`, lists of one type,
+  indexing and slicing for lists and strings, `len()`, and the string
+  functions 1.0.1 scripts use most.
+- **0.3.0, the dynamic runtime:** a value type that can hold anything, so a
+  variable can change type and `None` works normally; tuples and
+  dictionaries. Static types stay, as an optimisation.
+- **0.4.0, errors and numbers:** `try`/`except`/`finally`/`raise` with
+  1.0.1's exception rules, floats, long integers (`10L`) and `%` string
+  formatting.
+- **0.5.0, programs:** classes and methods, `import` of your own modules,
+  and a small standard library (`sys`, `string`, `math`).
+
+Details are in the [roadmap chapter](docs/src/project/roadmap.md).
+This is a plan, not a schedule; as a solo project, the order may change.
+
 ## Limitations
 
 0.1.0 compiles a subset, on purpose. Not supported yet: floats, long
@@ -213,6 +233,7 @@ and read it locally with `mdbook serve docs --open`. Main chapters:
 - [Decisions](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/decisions.md): the choices made, for review
 - [Historical reference](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/historical-reference.md):
   where the 1.0.1 semantics come from
+- [Roadmap](docs/src/project/roadmap.md)
 - [Contributing](https://github.com/compiler-foundry/pyxidize/blob/main/CONTRIBUTING.md)
 - `schemas/`: JSON Type Definitions (RFC 8927) for events, bindings and
   source maps
