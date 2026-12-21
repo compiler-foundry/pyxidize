@@ -10,14 +10,14 @@ dynamic value runtime, and *compilation profiles* that decide how each
 dynamic feature is represented in Rust.
 
 Version 0.1.0 is deliberately small. It compiles a statically typed subset
-(see [LANGUAGE-PROFILE.md](LANGUAGE-PROFILE.md)) so that every stage exists,
+(see [the language profile](../language/profile.md)) so that every stage exists,
 is tested and is replaceable. Nothing in it blocks the larger goal:
 
 - The front end (tokenizer, parser, syntax tree) already follows the full
   1.0.1 grammar and *recognises* every construct it does not yet compile.
   Growing it means turning `E5xx` rejections into syntax nodes.
 - Representation choices live in the analyzer's output and in the
-  [profile](../src/profile.rs), not in the generator. A second profile can
+  [profile](https://github.com/compiler-foundry/pyxidize/blob/main/src/profile.rs), not in the generator. A second profile can
   map values to a dynamic `Value` type instead of `i64`/`String`.
 - The generated program carries its own runtime module. A dynamic runtime
   crate can replace it without touching the front end.
@@ -105,7 +105,7 @@ reason, such as "inferred from integer literal at line 2, column 5"),
 `representation_selected` and `generation_completed`. Observers provided:
 `NoopObserver`, `CollectingObserver` (tests and tools), and
 `JsonLinesObserver` (the CLI's `--events`). The JSON format is described by
-[`schemas/event.jtd.json`](../schemas/event.jtd.json) (JSON Type Definition,
+[`schemas/event.jtd.json`](https://github.com/compiler-foundry/pyxidize/blob/main/schemas/event.jtd.json) (JSON Type Definition,
 RFC 8927). Events are not stored and there is no run-time tracing.
 
 ### Generated programs

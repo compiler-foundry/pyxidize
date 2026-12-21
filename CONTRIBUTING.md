@@ -2,7 +2,7 @@
 
 Pyxidize is a solo project today, and contributions are welcome. The aim is
 a fully working Rust front end for Python 1, then 2.x and 3.x; see the
-README for the vision and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for
+[README](https://github.com/compiler-foundry/pyxidize/blob/main/README.md) for the vision and [architecture](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/architecture.md) for
 the path.
 
 ## Setting up
@@ -30,18 +30,18 @@ parser, AST), `semantics` (resolution, inference, typed representation),
 `codegen` (Rust and Cargo generation), `host` (filesystem and Cargo
 adapters), and `main.rs` (the CLI). Domain modules never touch the
 filesystem, processes or the terminal. See
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+[architecture](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/architecture.md).
 
 ## Semantics come from 1.0.1, not from modern Python
 
 When adding or changing behaviour:
 
 1. Find what Python 1.0.1 does in its sources or manual (see
-   [docs/HISTORICAL-REFERENCE.md](docs/HISTORICAL-REFERENCE.md)), and cite
+   [historical reference](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/historical-reference.md)), and cite
    the file in a comment or test.
 2. If Pyxidize does something else on purpose, record it in
-   [docs/DECISIONS.md](docs/DECISIONS.md) and tag the rule **[profile]** in
-   [docs/LANGUAGE-PROFILE.md](docs/LANGUAGE-PROFILE.md).
+   [decisions](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/decisions.md) and tag the rule **[profile]** in
+   [profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 3. Mark test expectations as **[1.0.1]** or **[profile]** (see
    `tests/run.rs`).
 
@@ -62,7 +62,7 @@ A typical path, for example `for` loops:
 ## Diagnostics
 
 Codes are stable: never reuse one for a different meaning. Ranges are listed
-in [docs/LANGUAGE-PROFILE.md](docs/LANGUAGE-PROFILE.md#rejected-programs).
+in [diagnostics](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/diagnostics.md).
 Messages say what is wrong in plain words, and a note says why or what to do
 instead.
 

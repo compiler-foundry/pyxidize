@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/pyxidize-logo.png" alt="The Pyxidize logo: a glowing snake cast in an iron mould" width="240"></p>
+
 # Pyxidize
 
 **Pyxidize compiles Python 1.0.1 into Rust.** You give it a Python script
@@ -54,7 +56,7 @@ Python 3.x** one.
 Pyxidize is a solo project for now. The plan is to make the Python 1 front
 end fully working first, as a solid and honest base, so that it can attract
 community members to attempt the 2.x and 3.x versions together. If that
-sounds interesting, see [CONTRIBUTING.md](CONTRIBUTING.md).
+sounds interesting, see [CONTRIBUTING.md](https://github.com/compiler-foundry/pyxidize/blob/main/CONTRIBUTING.md).
 
 ## What 0.1.0 does
 
@@ -88,7 +90,7 @@ in place, tested and replaceable.
   Lines.
 - **Offline:** compiling needs no network and no AI service.
 
-The full definition is in [docs/LANGUAGE-PROFILE.md](docs/LANGUAGE-PROFILE.md).
+The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 ## Install and use
 
@@ -194,20 +196,34 @@ Tracebacks show only the innermost line. Strings are ASCII.
 The Python 1.0.1 reference was read from CPython's `v1.0.1` git tag because
 python.org was unreachable from the build environment; the official tarball
 checksum has not been verified yet (see
-[docs/HISTORICAL-REFERENCE.md](docs/HISTORICAL-REFERENCE.md)).
+[the historical reference](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/historical-reference.md)).
 
 ## Documentation
 
-- [docs/LANGUAGE-PROFILE.md](docs/LANGUAGE-PROFILE.md): the supported
-  language, its semantics and the diagnostic codes
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): stages, modules, events,
-  and the path to running any 1.0.1 script
-- [docs/DECISIONS.md](docs/DECISIONS.md): the choices made, for review
-- [docs/HISTORICAL-REFERENCE.md](docs/HISTORICAL-REFERENCE.md): where the
-  1.0.1 semantics come from
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to work on Pyxidize
+The manual is an [mdBook](https://rust-lang.github.io/mdBook/) in
+[`docs/`](https://github.com/compiler-foundry/pyxidize/tree/main/docs). Build
+and read it locally with `mdbook serve docs --open`. Main chapters:
+
+- [Getting started](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/guide/getting-started.md)
+- [The 0.1.0 language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md):
+  the supported language and its semantics
+- [Diagnostics](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/diagnostics.md): every error code
+- [Architecture](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/architecture.md): stages,
+  modules, events, and the path to running any 1.0.1 script
+- [Decisions](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/decisions.md): the choices made, for review
+- [Historical reference](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/historical-reference.md):
+  where the 1.0.1 semantics come from
+- [Contributing](https://github.com/compiler-foundry/pyxidize/blob/main/CONTRIBUTING.md)
 - `schemas/`: JSON Type Definitions (RFC 8927) for events, bindings and
   source maps
+
+## Agent skill
+
+[`skills/pyxidize-primer`](https://github.com/compiler-foundry/pyxidize/tree/main/skills/pyxidize-primer)
+is an Agent Skill that teaches AI coding agents to write, check and compile
+Python 1.0.1 programs with Pyxidize, read its diagnostics and declare
+bindings. Copy it into your agent's skills folder (for Claude Code,
+`~/.claude/skills/`).
 
 ## License
 

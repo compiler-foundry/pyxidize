@@ -99,7 +99,7 @@ do names already ending in `_py`, which keeps the mapping one-to-one.
 python.org could not be reached from the build environment, so the 1.0.1
 tarball and its SHA-256 could not be checked. The reference is the official
 CPython repository's `v1.0.1` tag. See
-[HISTORICAL-REFERENCE.md](HISTORICAL-REFERENCE.md).
+[Historical reference](historical-reference.md).
 
 ## D16. MIT licence
 

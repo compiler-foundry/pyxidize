@@ -3,7 +3,7 @@
 //! Each expectation is marked with where it comes from:
 //! - [1.0.1] behaviour read from the Python 1.0.1 sources or manual;
 //! - [profile] a choice of the 0.1.0 profile (documented in
-//!   docs/LANGUAGE-PROFILE.md).
+//!   docs/src/language/profile.md).
 
 mod common;
 use common::*;

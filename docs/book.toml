@@ -1,0 +1,15 @@
+[book]
+title = "Pyxidize"
+description = "A library-first compiler from a restricted subset of Python 1.0.1 to readable Rust and native binaries"
+authors = ["Antonio Ognio"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+
+[output.html]
+git-repository-url = "https://github.com/compiler-foundry/pyxidize"
+edit-url-template = "https://github.com/compiler-foundry/pyxidize/edit/main/docs/{path}"
+default-theme = "light"
+preferred-dark-theme = "ayu"

@@ -8,7 +8,7 @@
 //! - `E5xx` valid Python 1.0.1 outside the 0.1.0 profile,
 //! - `E6xx` external bindings.
 //!
-//! The full catalogue is in `docs/LANGUAGE-PROFILE.md`.
+//! The full catalogue is in `docs/src/language/diagnostics.md`.
 
 use std::fmt::Write as _;
 

@@ -25,7 +25,11 @@
 //! assert!(project.main_rs().contains("fn double(cx: &mut Ctx, n: i64) -> PyResult<i64>"));
 //! ```
 //!
-//! The supported language is described in `docs/LANGUAGE-PROFILE.md`.
+//! The supported language is described in the book: `docs/src/language/profile.md`.
+
+#![doc(
+    html_logo_url = "https://raw.githubusercontent.com/compiler-foundry/pyxidize/main/assets/pyxidize-logo-128.png"
+)]
 
 pub mod bindings;
 pub mod codegen;

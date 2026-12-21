@@ -1,0 +1,64 @@
+<p align="center"><img src="images/pyxidize-logo.png" alt="The Pyxidize logo: a glowing snake cast in an iron mould" width="260"></p>
+
+# Pyxidize
+
+**Pyxidize compiles Python 1.0.1 into Rust.** You give it a Python script
+from 1994; it gives you readable Rust source and a native binary.
+
+```python
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+print 'fib(30) =', fib(30)
+```
+
+```console
+$ pyxidize build fib.py --out-dir out/fib
+out/fib/target/release/fib
+$ out/fib/target/release/fib
+fib(30) = 832040
+```
+
+## The vision
+
+The goal is a **fully working Rust front end for the Python 1 language**:
+every Python 1.0.1-era script compiled into a native Rust binary that behaves
+the way the 1994 interpreter did.
+
+Getting there means building, as reusable Rust libraries, the parts every
+dynamic language implementation needs: a tokenizer and parser with
+historical fidelity, typed and untyped intermediate representations, a
+dynamic value runtime, and *compilation profiles* that decide, explicitly and
+observably, how each dynamic feature becomes Rust. Python 1.0.1 is the first
+semantic baseline because it is small enough to get completely right.
+
+Once Python 1 works end to end, the same libraries can carry a **Python 2.x**
+front end, and later an **up-to-date Python 3.x** one.
+
+Pyxidize is a solo project for now. The plan is to make the Python 1 front end
+fully working first, as a solid and honest base, so that it can attract
+community members to attempt the 2.x and 3.x versions together.
+
+## What 0.1.0 does
+
+Version 0.1.0 is the first, deliberately small step: a compiler for a
+**statically typed subset** of Python 1.0.1, with every stage in place,
+tested and replaceable.
+
+- Integers (64-bit, checked) and ASCII strings; assignment; arithmetic with
+  1.0.1's floor division; chained comparisons; `and`/`or`/`not`;
+  `if`/`elif`/`else`; `while`/`else`; `break`/`continue`; functions,
+  recursion and `global`; 1.0.1's `print` statement with its soft-space
+  rules.
+- All types inferred, with no annotations and no guessing.
+- 1.0.1 run-time behaviour: `OverflowError`, `ZeroDivisionError`,
+  `NameError`, and 1.0.1-style tracebacks.
+- Readable Rust with a `// py N:` comment on every statement, plus a JSON
+  source map.
+- Explicit Rust bindings, compiler events as JSON Lines, and an offline
+  build.
+
+Start with [Getting started](guide/getting-started.md), or read
+[the language profile](language/profile.md) for the exact rules.

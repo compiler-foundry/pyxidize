@@ -7,9 +7,9 @@ means, where that meaning comes from, and what is rejected.
 Each rule is tagged with its source:
 
 - **[1.0.1]**: behaviour read from the Python 1.0.1 sources or manual (see
-  [HISTORICAL-REFERENCE.md](HISTORICAL-REFERENCE.md));
+  [Historical reference](../internals/historical-reference.md));
 - **[profile]**: a choice made for this release, usually a restriction.
-  Choices are recorded in [DECISIONS.md](DECISIONS.md).
+  Choices are recorded in [Decisions](../internals/decisions.md).
 
 Modern Python was not used as an oracle. Where 1.0.1 and today's Python differ
 (for example, expression statements print their value in 1.0.1 scripts),
@@ -197,22 +197,14 @@ ZeroDivisionError: integer division or modulo
 
 ## Rejected programs
 
-Diagnostics have stable codes:
-
-| Range | Meaning |
-|---|---|
-| `E1xx` | lexical errors (`E101` stray backslash, `E102` unclosed bracket, `E103` too deep, `E104` inconsistent dedent, `E105` bad number, `E106` integer too large, `E107` unterminated string, `E108` unexpected character) |
-| `E2xx` | not Python 1.0.1 (`E201` double quotes, `E203` augmented assignment, `E204` `**`, `E205` invalid syntax, `E206` unexpected indent, `E207` stray `else`/`elif`, `E208` bad assignment target, `E209` missing block, `E210` adjacent strings, `E211` `return` outside a function, `E212` `break`/`continue` outside a loop) |
-| `E3xx` | names and scopes (`E301` redefined function, `E302` reserved function name, `E303` duplicate parameter, `E304` late `global`, `E305` assigning a reserved name, `E306` global parameter, `E308` undefined name, `E309` called before `def`, `E310` maybe unassigned) |
-| `E4xx` | types (`E401` conflict, `E402` cannot infer, `E403` ambiguous `*`, `E404` None used as a value, `E406` wrong number of arguments) |
-| `E5xx` | valid 1.0.1, outside this profile (`E501`-`E504` floats, longs, non-ASCII; `E510` `for`/`try`/`class`; `E511` tuples; `E512` `del`, imports, `raise`, `exec`, `access`; `E513` `*args` and tuple parameters; `E514` `lambda`; `E515` `in`, `not in`, `is`; `E516` bitwise operators; `E517` calling an expression; `E518` attributes; `E519` indexing and slicing; `E520` lists and dictionaries; `E521` backquotes; `E522` conditional `def`; `E523` nested `def`; `E524` functions as values) |
-| `E6xx` | reserved for binding errors |
+Every rejection has a stable code; the full list is in
+[Diagnostics](diagnostics.md).
 
 ## Examples
 
 Accepted programs, with their expected output, are in
-[`examples/accepted`](../examples/accepted). Rejected programs, one per kind
-of diagnostic, are in [`examples/rejected`](../examples/rejected). A short
+[`examples/accepted`](https://github.com/compiler-foundry/pyxidize/tree/main/examples/accepted). Rejected programs, one per kind
+of diagnostic, are in [`examples/rejected`](https://github.com/compiler-foundry/pyxidize/tree/main/examples/rejected). A short
 pair:
 
 ```python
@@ -234,4 +226,4 @@ Floats, long integers, tuples, lists, dictionaries, slicing, `for`, classes,
 exceptions (`try`, `raise`), imports and modules, `eval`/`exec`, `lambda`,
 functions as values, default and keyword arguments, bitwise operators,
 `in`/`is`, backquotes, string formatting, and the standard library. See
-[ARCHITECTURE.md](ARCHITECTURE.md) for how later versions can add them.
+[Architecture](../internals/architecture.md) for how later versions can add them.
