@@ -2,7 +2,7 @@
 //!
 //! This file is copied into every generated project so that the program
 //! builds with no dependency on pyxidize itself. It implements the Python
-//! 1.0.1 behaviour that the 0.2.0 profile keeps: checked integer arithmetic
+//! 1.0.1 behaviour that the 0.3.0 profile keeps: checked integer arithmetic
 //! with floor division, byte strings, shared lists, indexing and slicing,
 //! `range()`, `print` soft spaces, printing of expression statements, and
 //! tracebacks. Programs use only part of it.

@@ -1,7 +1,7 @@
 //! Recursive-descent parser for the supported subset of Python 1.0.1.
 //!
 //! The grammar follows 1.0.1's `Grammar/Grammar`. Valid 1.0.1 constructs
-//! outside the 0.2.0 profile are recognised and rejected with an `E5xx`
+//! outside the 0.3.0 profile are recognised and rejected with an `E5xx`
 //! diagnostic that names the construct; syntax that 1.0.1 itself would
 //! reject gets an `E2xx` diagnostic. After an error the parser skips to the
 //! end of the logical line (and over a block that follows), so one run can
@@ -158,7 +158,7 @@ impl Parser {
         span: Span,
         hint: &str,
     ) -> Reported {
-        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.2.0 profile");
+        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.3.0 profile");
         let mut d = Diagnostic::error(code, reason.clone(), span);
         if !hint.is_empty() {
             d = d.with_note(hint);
@@ -883,10 +883,8 @@ impl Parser {
                         span,
                     };
                 } else {
-                    if self.is_op(",") {
-                        let span = self.span();
-                        return Err(self.unsupported("tuples", "E511", span, ""));
-                    }
+                    // 1.0.1's `subscript` is one expression: `d[1, 2]` is
+                    // not 1.0.1 syntax (write `d[(1, 2)]`).
                     let close = self.expect_op("]")?;
                     let span = e.span.to(close);
                     e = Expr {

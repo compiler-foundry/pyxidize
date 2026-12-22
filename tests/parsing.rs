@@ -161,5 +161,5 @@ fn sequence_syntax_errors() {
     assert_code("x = [1]\nx.append(1) = 2\n", "E208");
     assert_code("for i in range(3) print i\n", "E205");
     assert_code("for i range(3):\n    pass\n", "E205");
-    assert_code("x = [1]\nprint x[1, 2]\n", "E511");
+    assert_code("x = [1]\nprint x[1, 2]\n", "E205");
 }
