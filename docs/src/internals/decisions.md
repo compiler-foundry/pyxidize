@@ -136,6 +136,14 @@ values of any type, so the dynamic runtime comes before them rather than
 after. Static inference stays, as an optimisation for types that can be
 proven. See the [roadmap](../project/roadmap.md).
 
+## D21. The Python 1 profile has no default argument values
+
+Decided 2026-12-22, for 0.6.0. Python 1.0.1's grammar (`varargslist` in
+`Grammar/Grammar`) has `*rest` and tuple parameters but no `name=value`
+parameters; default values came in a later release. The Python 1 profile
+follows 1.0.1 and rejects them with a diagnostic, so code that compiles
+with Pyxidize also runs on 1.0.1. A Python 2.x front end would add them.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

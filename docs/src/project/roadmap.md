@@ -1,8 +1,9 @@
 # Roadmap
 
 Pyxidize grows from the typed subset of 0.1.0 toward the real goal: running
-any Python 1.0.1-era script as a native Rust binary. The next four releases
-take it there in steps. Each one keeps the same pipeline (parse, analyze,
+any Python 1.0.1-era script as a native Rust binary. The releases up to
+0.10.0 take it there in steps, and 0.10.0 measures the result against
+Python 1.0.1's own test suite. Each one keeps the same pipeline (parse, analyze,
 generate, build), the same diagnostics style, and the rule that behaviour
 comes from Python 1.0.1, not from modern Python.
 
@@ -59,11 +60,56 @@ classes are much easier to build on it than on fixed types.
 
 With 0.5.0, most small and medium 1.0.1-era scripts should compile.
 
-## After 0.5.0
+## 0.6.0: full functions
 
-The [architecture](../internals/architecture.md) chapter describes the rest of
-the path: `eval` and `exec`, the rest of the standard library (compiling
-1.0.1's own pure-Python modules with Pyxidize), and measuring progress
-against 1.0.1's `Lib/test` and `Demo/` scripts. Once Python 1 works end to
-end, the same libraries can carry a Python 2.x front end, and later an
-up-to-date Python 3.x one.
+- `lambda`, and the built-ins `map()`, `filter()`, `reduce()` and `apply()`.
+- `*args` (1.0.1 writes it as the last parameter: `def f(a, *rest):`) and
+  tuple parameters (`def f((x, y)):`).
+- `global`, `del`, and tuple unpacking in assignments and `for` loops.
+
+Scopes stay exactly as in 1.0.1: a name is local, global or built-in, with
+no nested scopes. A `lambda` inside a function cannot see that function's
+variables, and old scripts pass them in by hand.
+
+1.0.1 has no default argument values (`def f(x=1):` is a syntax error in
+1.0.1), so Pyxidize does not add them to the Python 1 profile.
+
+## 0.7.0: command-line tools
+
+- File objects: `open()`, `read()`, `readline()`, `readlines()`, `write()`
+  and `close()`.
+- `sys.argv`, `sys.stdin`, `sys.stdout`, `sys.stderr` and `sys.exit()`.
+- `os` and `posix`, `time`, `getopt` and `glob`.
+
+With 0.7.0, the typical 1994 Unix script (read files, take options, print a
+report) should compile and run.
+
+## 0.8.0: text and binary data
+
+- The old `regex` module and `regsub`, with their Emacs-style patterns.
+  Python 1.0.1 has no `re` module.
+- `struct` and `array`.
+
+## 0.9.0: dynamic features
+
+- `getattr()`, `setattr()`, `hasattr()`, `dir()` and `__dict__`.
+- A decision on `eval`, `exec` and `execfile()`. They need a small
+  interpreter built into each binary. The alternative is to refuse them at
+  compile time with a clear diagnostic. This release picks one and records
+  why.
+
+## 0.10.0: conformance and speed
+
+- Run Python 1.0.1's own `Lib/test` suite and the `Demo/` scripts through
+  Pyxidize, and publish the pass rate with each release from then on.
+- Compile values to plain Rust types (`i64`, `f64`, `String`, `Vec`)
+  wherever the compiler can prove the type, so typed code runs at Rust
+  speed while the rest stays dynamic.
+
+## After 0.10.0
+
+Sockets, threads and the GUI modules (`stdwin`) come later, because most
+1.0.1-era scripts do not use them. The [architecture](../internals/architecture.md)
+chapter describes the longer path. Once Python 1 works end to end, the same
+libraries can carry a Python 2.x front end, and later an up-to-date
+Python 3.x one.

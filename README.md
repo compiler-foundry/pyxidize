@@ -201,6 +201,24 @@ script:
   formatting.
 - **0.5.0, programs:** classes and methods, `import` of your own modules,
   and a small standard library (`sys`, `string`, `math`).
+- **0.6.0, full functions:** `lambda`, `map()`, `filter()`, `reduce()` and
+  `apply()`, `*args`, tuple parameters, `global`, `del` and tuple
+  unpacking. Scopes stay as in 1.0.1: a `lambda` cannot see the enclosing
+  function's variables. (1.0.1 has no default argument values.)
+- **0.7.0, command-line tools:** file objects and `open()`, `sys.argv`,
+  `sys.stdin` and `sys.exit()`, `os` and `posix`, `time`, `getopt` and
+  `glob`.
+- **0.8.0, text and binary data:** the old `regex` and `regsub` modules
+  (1.0.1 has no `re`), plus `struct` and `array`.
+- **0.9.0, dynamic features:** `getattr()`, `setattr()`, `hasattr()`,
+  `dir()` and `__dict__`. This release also decides whether `eval`, `exec`
+  and `execfile()` get a small interpreter inside the binary or are refused
+  at compile time.
+- **0.10.0, conformance and speed:** run 1.0.1's own `Lib/test` suite and
+  `Demo/` scripts and publish the pass rate, then compile values to plain
+  Rust types wherever the compiler can prove them.
+
+Sockets, threads and the GUI modules (`stdwin`) come after 0.10.0.
 
 Details are in the [roadmap chapter](docs/src/project/roadmap.md).
 This is a plan, not a schedule; as a solo project, the order may change.
