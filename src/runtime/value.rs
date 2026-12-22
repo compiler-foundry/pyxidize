@@ -512,7 +512,7 @@ impl Dict {
         let inner = self.0.borrow();
         match inner.index.get(&k) {
             Some(&i) => Ok(inner.entries[i].1.clone()),
-            None => Err(PyErr::new(ErrorKind::KeyError, &to_str(key), line)),
+            None => Err(PyErr::with_value(ErrorKind::KeyError, key.clone(), line)),
         }
     }
 
@@ -801,6 +801,59 @@ impl crate::Out {
 
 /// Reads a dynamic local before assignment: 1.0.1 raises `NameError` with
 /// the name.
+/// How a `try` body ended when it did not raise: generated code runs the
+/// body in a closure, and `return`, `break` and `continue` leave it this
+/// way.
+pub enum Flow {
+    Next,
+    Return(Value),
+    Break,
+    Continue,
+}
+
+/// `raise exc, value` (`Python/ceval.c`, `RAISE_EXCEPTION`): a tuple stands
+/// for its first item, and the exception must be a string.
+pub fn raise(exc: &Value, value: Option<Value>, line: u32) -> PyErr {
+    let mut exc = exc;
+    while let Value::Tuple(t) = exc {
+        match t.first() {
+            Some(first) => exc = first,
+            None => break,
+        }
+    }
+    match exc {
+        Value::Str(name) => PyErr {
+            name: name.clone(),
+            value: match value {
+                None | Some(Value::None) => crate::ErrValue::None,
+                Some(v) => crate::ErrValue::Value(v),
+            },
+            line,
+        },
+        _ => type_error("exceptions must be strings", line),
+    }
+}
+
+/// Whether `except spec:` catches `err` (`cmp_exception`; a tuple catches
+/// any of its items). [profile] D28: names compare by value, where 1.0.1
+/// compares string objects by identity.
+pub fn exc_matches(err: &PyErr, spec: &Value) -> bool {
+    match spec {
+        Value::Tuple(items) => items.iter().any(|s| exc_matches(err, s)),
+        Value::Str(s) => **s == *err.name,
+        _ => false,
+    }
+}
+
+/// The value that `except E, v:` assigns to `v`.
+pub fn exc_value(err: &PyErr) -> Value {
+    match &err.value {
+        crate::ErrValue::None => Value::None,
+        crate::ErrValue::Message(m) => Value::str(m),
+        crate::ErrValue::Value(v) => v.clone(),
+    }
+}
+
 pub fn local(slot: &Option<Value>, name: &str, line: u32) -> PyResult<Value> {
     slot.clone()
         .ok_or_else(|| PyErr::new(ErrorKind::NameError, name, line))
@@ -813,13 +866,13 @@ mod tests {
     #[test]
     fn arithmetic_errors_match_1_0_1() {
         let e = add(&Value::Int(1), &Value::str("a"), 3).err().unwrap();
-        assert_eq!(e.message, "number coercion failed");
+        assert_eq!(e.message(), "number coercion failed");
         let e = add(&Value::str("a"), &Value::Int(1), 3).err().unwrap();
-        assert_eq!(e.message, "illegal argument type for built-in operation");
+        assert_eq!(e.message(), "illegal argument type for built-in operation");
         let e = sub(&Value::str("a"), &Value::Int(1), 3).err().unwrap();
-        assert_eq!(e.message, "bad operand type(s) for -");
+        assert_eq!(e.message(), "bad operand type(s) for -");
         let e = mul(&Value::str("a"), &Value::str("b"), 3).err().unwrap();
-        assert_eq!(e.message, "can't multiply sequence with non-int");
+        assert_eq!(e.message(), "can't multiply sequence with non-int");
         assert_eq!(
             mul(&Value::Int(2), &Value::str("ab"), 1).unwrap().repr(),
             "'abab'"
@@ -856,8 +909,9 @@ mod tests {
     fn dict_errors() {
         let d = Dict::new();
         let e = d.get(&Value::str("x"), 4).err().unwrap();
-        assert_eq!((e.kind, e.message.as_str()), (ErrorKind::KeyError, "x"));
+        assert!(e.is(ErrorKind::KeyError));
+        assert_eq!(e.message(), "x");
         let e = d.set(Value::list(vec![]), Value::None, 4).err().unwrap();
-        assert_eq!(e.message, "unhashable type");
+        assert_eq!(e.message(), "unhashable type");
     }
 }

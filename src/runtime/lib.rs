@@ -51,34 +51,99 @@ impl ErrorKind {
 }
 
 /// A raised exception, with the source line where it happened.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// In Python 1.0.1 an exception is a string (its name, such as
+/// `"TypeError"`) and a value (for the built-in errors, the message).
+#[derive(Clone)]
 pub struct PyErr {
-    pub kind: ErrorKind,
-    pub message: String,
+    pub name: Rc<str>,
+    pub value: ErrValue,
     pub line: u32,
+}
+
+/// The value that goes with an exception.
+#[derive(Clone)]
+pub enum ErrValue {
+    /// `raise E` without a value.
+    None,
+    /// A built-in error's message.
+    Message(String),
+    /// `raise E, v` in dynamic mode, or a value such as a missing key.
+    Value(value::Value),
 }
 
 pub type PyResult<T> = Result<T, PyErr>;
 
 impl PyErr {
+    /// A built-in error. An empty message stands for no value.
     pub fn new(kind: ErrorKind, message: &str, line: u32) -> Self {
         PyErr {
-            kind,
-            message: message.to_string(),
+            name: Rc::from(kind.name()),
+            value: if message.is_empty() {
+                ErrValue::None
+            } else {
+                ErrValue::Message(message.to_string())
+            },
             line,
         }
     }
 
+    /// A built-in error whose value is a Python value (`KeyError`).
+    pub fn with_value(kind: ErrorKind, value: value::Value, line: u32) -> Self {
+        PyErr {
+            name: Rc::from(kind.name()),
+            value: ErrValue::Value(value),
+            line,
+        }
+    }
+
+    pub fn is(&self, kind: ErrorKind) -> bool {
+        &*self.name == kind.name()
+    }
+
+    /// The value as `print` would write it; empty when there is none.
+    pub fn message(&self) -> String {
+        match &self.value {
+            ErrValue::None => String::new(),
+            ErrValue::Message(m) => m.clone(),
+            ErrValue::Value(v) => value::to_str(v),
+        }
+    }
+
     /// Prints the error the way Python 1.0.1 prints an uncaught exception
-    /// (only the innermost frame is known).
-    pub fn report(&self, file: &str) {
+    /// (`Python/pythonrun.c`, `print_error`; only the innermost frame is
+    /// known) and returns the exit status. `SystemExit` exits quietly with
+    /// its value as the status, as 1.0.1 does.
+    pub fn report(&self, file: &str) -> i32 {
+        if &*self.name == "SystemExit" {
+            return match &self.value {
+                ErrValue::None | ErrValue::Value(value::Value::None) => 0,
+                ErrValue::Value(value::Value::Int(n)) => *n as i32,
+                _ => {
+                    eprintln!("{}", self.message());
+                    1
+                }
+            };
+        }
         eprintln!("Traceback (innermost last):");
         eprintln!("  File \"{}\", line {}", file, self.line);
-        if self.message.is_empty() {
-            eprintln!("{}", self.kind.name());
-        } else {
-            eprintln!("{}: {}", self.kind.name(), self.message);
+        match &self.value {
+            ErrValue::None | ErrValue::Value(value::Value::None) => eprintln!("{}", self.name),
+            _ => eprintln!("{}: {}", self.name, self.message()),
         }
+        1
+    }
+}
+
+impl std::fmt::Debug for PyErr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {} (line {})", self.name, self.message(), self.line)
+    }
+}
+
+impl PartialEq for PyErr {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.line == other.line && self.message() == other.message()
     }
 }
 

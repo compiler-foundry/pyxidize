@@ -156,6 +156,26 @@ pub enum StmtKind {
         body: Vec<Stmt>,
         orelse: Option<Vec<Stmt>>,
     },
+    /// `raise exc [, value]` (dynamic mode).
+    Raise {
+        exc: Expr,
+        value: Option<Expr>,
+    },
+    /// `try` with handlers, or with a `finally` suite (dynamic mode).
+    Try {
+        body: Vec<Stmt>,
+        handlers: Vec<Handler>,
+        finally: Option<Vec<Stmt>>,
+    },
+}
+
+/// `except [spec [, target]]:`; no `spec` catches everything.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Handler {
+    pub spec: Option<Expr>,
+    pub target: Option<Target>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
 }
 
 /// What a `for` loop iterates over.

@@ -75,9 +75,13 @@ fn modern_syntax_is_not_python_1() {
 #[test]
 fn unsupported_constructs_are_named() {
     assert_code("class C:\n    pass\n", "E510");
-    assert_code("try:\n    pass\nexcept:\n    pass\n", "E510");
+    assert_code("try:\n    pass\nexcept:\n    pass\n", "E410");
     assert_code("import sys\n", "E512");
-    assert_code("raise 'oops'\n", "E512");
+    assert_code("raise 'oops'\n", "E410");
+    assert_code(
+        "try:\n    pass\nexcept:\n    pass\nexcept E:\n    pass\n",
+        "E213",
+    );
     assert_code("x = 1, 2\n", "E410");
     assert_code("a, b = 1, 2\n", "E511");
     assert_code("x = 1.5\n", "E501");

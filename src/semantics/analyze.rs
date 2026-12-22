@@ -56,6 +56,30 @@ pub fn analyze<O: Observer>(
 
 /// Diagnostics that only say the program does not fit the typed profile;
 /// in auto mode they send the program to dynamic mode instead.
+/// Python 1.0.1's built-in exceptions (`Python/bltinmodule.c`,
+/// `initerrors`): string objects that hold their own names.
+pub const BUILTIN_EXCEPTIONS: &[&str] = &[
+    "AccessError",
+    "AttributeError",
+    "ConflictError",
+    "EOFError",
+    "IOError",
+    "ImportError",
+    "IndexError",
+    "KeyError",
+    "KeyboardInterrupt",
+    "MemoryError",
+    "NameError",
+    "OverflowError",
+    "RuntimeError",
+    "SyntaxError",
+    "SystemError",
+    "SystemExit",
+    "TypeError",
+    "ValueError",
+    "ZeroDivisionError",
+];
+
 const DYNAMIC_FALLBACK: &[&str] = &["E401", "E402", "E403", "E404", "E405", "E310", "E410"];
 
 /// Analyzes a parsed module in the given mode (decision D27).
@@ -530,7 +554,8 @@ impl<'m> Analyzer<'m> {
                 ast::StmtKind::FuncDef(def) => self.register_function(def),
                 ast::StmtKind::If { .. }
                 | ast::StmtKind::While { .. }
-                | ast::StmtKind::For { .. } => {
+                | ast::StmtKind::For { .. }
+                | ast::StmtKind::Try { .. } => {
                     self.reject_nested_defs(std::slice::from_ref(stmt), true);
                 }
                 _ => {}
@@ -652,6 +677,19 @@ impl<'m> Analyzer<'m> {
                 | ast::StmtKind::For { body, orelse, .. } => {
                     self.reject_nested_defs(body, conditional);
                     if let Some(body) = orelse {
+                        self.reject_nested_defs(body, conditional);
+                    }
+                }
+                ast::StmtKind::Try {
+                    body,
+                    handlers,
+                    finally,
+                } => {
+                    self.reject_nested_defs(body, conditional);
+                    for h in handlers {
+                        self.reject_nested_defs(&h.body, conditional);
+                    }
+                    if let Some(body) = finally {
                         self.reject_nested_defs(body, conditional);
                     }
                 }
@@ -796,6 +834,30 @@ impl<'m> Analyzer<'m> {
                     used.insert(target.id.clone());
                     self.scan_globals(body, used, globals);
                     if let Some(body) = orelse {
+                        self.scan_globals(body, used, globals);
+                    }
+                }
+                ast::StmtKind::Try {
+                    body,
+                    handlers,
+                    finally,
+                } => {
+                    self.scan_globals(body, used, globals);
+                    for h in handlers {
+                        if let Some(spec) = &h.spec {
+                            expr_names(spec, used);
+                        }
+                        if let Some(t) = &h.target {
+                            for e in t.exprs() {
+                                expr_names(e, used);
+                            }
+                            if let ast::Target::Name { name } = t {
+                                used.insert(name.id.clone());
+                            }
+                        }
+                        self.scan_globals(&h.body, used, globals);
+                    }
+                    if let Some(body) = finally {
                         self.scan_globals(body, used, globals);
                     }
                 }
@@ -1110,6 +1172,46 @@ impl<'m> Analyzer<'m> {
                 }
             }
             ast::StmtKind::FuncDef(_) => return None,
+            ast::StmtKind::Raise { exc, value } => {
+                if !self.dynamic {
+                    self.needs_dynamic("`raise` statements", span);
+                }
+                let exc = self.lower_expr(exc, ctx);
+                let value = value.as_ref().map(|v| self.lower_expr(v, ctx));
+                tir::StmtKind::Raise { exc, value }
+            }
+            ast::StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                if !self.dynamic {
+                    self.needs_dynamic("`try` statements", span);
+                }
+                let body = self.lower_block(body, ctx);
+                let mut lowered = Vec::new();
+                for h in handlers {
+                    let spec = h.spec.as_ref().map(|e| self.lower_expr(e, ctx));
+                    let target = h.target.as_ref().and_then(|t| {
+                        let slot = self.new_slot();
+                        let value = self.mk(tir::ExprKind::NoneValue, slot, h.span);
+                        self.lower_target(t, &value, ctx)
+                    });
+                    let hbody = self.lower_block(&h.body, ctx);
+                    lowered.push(tir::Handler {
+                        spec,
+                        target,
+                        body: hbody,
+                        span: h.span,
+                    });
+                }
+                let finally = finally.as_ref().map(|b| self.lower_block(b, ctx));
+                tir::StmtKind::Try {
+                    body,
+                    handlers: lowered,
+                    finally,
+                }
+            }
         };
         Some(tir::Stmt { kind, span })
     }
@@ -1596,6 +1698,17 @@ impl<'m> Analyzer<'m> {
     fn lower_name(&mut self, id: &str, span: Span, ctx: Ctx) -> tir::Expr {
         if let Some((var, slot)) = self.resolve_var(id, ctx) {
             return self.mk(tir::ExprKind::Var { var }, slot, span);
+        }
+        if BUILTIN_EXCEPTIONS.contains(&id) {
+            // 1.0.1's built-in exceptions are strings holding their names.
+            let slot = self.concrete(ValueType::Str, format!("the built-in exception `{id}`"));
+            return self.mk(
+                tir::ExprKind::Str {
+                    value: id.to_string(),
+                },
+                slot,
+                span,
+            );
         }
         let slot = self.new_slot();
         if id == "None" {
@@ -2192,6 +2305,33 @@ impl<'m> Analyzer<'m> {
                     }
                 }
                 tir::StmtKind::Pass | tir::StmtKind::Break | tir::StmtKind::Continue => {}
+                tir::StmtKind::Raise { exc, value } => {
+                    self.finalize_expr(exc);
+                    if let Some(v) = value {
+                        self.finalize_expr(v);
+                    }
+                }
+                tir::StmtKind::Try {
+                    body,
+                    handlers,
+                    finally,
+                } => {
+                    self.finalize_block(body);
+                    for h in handlers {
+                        if let Some(spec) = &mut h.spec {
+                            self.finalize_expr(spec);
+                        }
+                        if let Some(t) = &mut h.target {
+                            for e in t.exprs_mut() {
+                                self.finalize_expr(e);
+                            }
+                        }
+                        self.finalize_block(&mut h.body);
+                    }
+                    if let Some(b) = finally {
+                        self.finalize_block(b);
+                    }
+                }
             }
         }
     }
@@ -2554,6 +2694,24 @@ fn collect_assigned(stmts: &[ast::Stmt], out: &mut Vec<ast::Name>) {
                     collect_assigned(b, out);
                 }
             }
+            ast::StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                collect_assigned(body, out);
+                for h in handlers {
+                    if let Some(ast::Target::Name { name }) = &h.target
+                        && !out.iter().any(|n| n.id == name.id)
+                    {
+                        out.push(name.clone());
+                    }
+                    collect_assigned(&h.body, out);
+                }
+                if let Some(b) = finally {
+                    collect_assigned(b, out);
+                }
+            }
             _ => {}
         }
     }
@@ -2589,6 +2747,27 @@ fn collect_reads(stmts: &[ast::Stmt], out: &mut Vec<String>) {
                     collect_reads(b, out);
                 }
             }
+            ast::StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                collect_reads(body, out);
+                for h in handlers {
+                    if let Some(spec) = &h.spec {
+                        expr_names(spec, &mut set);
+                    }
+                    if let Some(t) = &h.target {
+                        for e in t.exprs() {
+                            expr_names(e, &mut set);
+                        }
+                    }
+                    collect_reads(&h.body, out);
+                }
+                if let Some(b) = finally {
+                    collect_reads(b, out);
+                }
+            }
             other => {
                 let mut v = Vec::new();
                 stmt_shallow_reads(other, &mut v);
@@ -2619,6 +2798,12 @@ fn stmt_shallow_reads(kind: &ast::StmtKind, out: &mut Vec<String>) {
             }
         }
         ast::StmtKind::Return { value: Some(v) } => expr_names(v, &mut set),
+        ast::StmtKind::Raise { exc, value } => {
+            expr_names(exc, &mut set);
+            if let Some(v) = value {
+                expr_names(v, &mut set);
+            }
+        }
         _ => {}
     }
     out.extend(set);
@@ -2679,6 +2864,29 @@ fn first_call_span(module: &ast::Module, name: &str) -> Option<Span> {
                 .or_else(|| in_block(body, name))
                 .or_else(|| orelse.as_ref().and_then(|b| in_block(b, name))),
             ast::StmtKind::FuncDef(def) => in_block(&def.body, name),
+            ast::StmtKind::Raise { exc, value } => {
+                in_expr(exc, name).or_else(|| value.as_ref().and_then(|v| in_expr(v, name)))
+            }
+            ast::StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => in_block(body, name)
+                .or_else(|| {
+                    handlers.iter().find_map(|h| {
+                        h.spec
+                            .as_ref()
+                            .and_then(|e| in_expr(e, name))
+                            .or_else(|| {
+                                h.target
+                                    .iter()
+                                    .flat_map(|t| t.exprs())
+                                    .find_map(|e| in_expr(e, name))
+                            })
+                            .or_else(|| in_block(&h.body, name))
+                    })
+                })
+                .or_else(|| finally.as_ref().and_then(|b| in_block(b, name))),
             _ => None,
         })
     }
@@ -2721,6 +2929,15 @@ fn stmt_completes(s: &tir::Stmt) -> bool {
         tir::StmtKind::For { body, orelse, .. } => {
             contains_break(body) || orelse.as_ref().map(|b| block_completes(b)).unwrap_or(true)
         }
+        tir::StmtKind::Raise { .. } => false,
+        tir::StmtKind::Try {
+            body,
+            handlers,
+            finally,
+        } => match finally {
+            Some(f) => block_completes(body) && block_completes(f),
+            None => block_completes(body) || handlers.iter().any(|h| block_completes(&h.body)),
+        },
         _ => true,
     }
 }
@@ -2732,6 +2949,15 @@ pub(crate) fn contains_break(stmts: &[tir::Stmt]) -> bool {
         tir::StmtKind::If { branches, orelse } => {
             branches.iter().any(|(_, b)| contains_break(b))
                 || orelse.as_ref().map(|b| contains_break(b)).unwrap_or(false)
+        }
+        tir::StmtKind::Try {
+            body,
+            handlers,
+            finally,
+        } => {
+            contains_break(body)
+                || handlers.iter().any(|h| contains_break(&h.body))
+                || finally.as_ref().map(|b| contains_break(b)).unwrap_or(false)
         }
         _ => false,
     })
@@ -2894,6 +3120,54 @@ fn da_stmt(
             }
             // The body may run zero times, so neither the loop variable nor
             // anything assigned inside counts afterwards (conservative).
+        }
+        tir::StmtKind::Raise { exc, value } => {
+            da_reads(exc, state, tracked, report, diags);
+            if let Some(v) = value {
+                da_reads(v, state, tracked, report, diags);
+            }
+            *state = None;
+        }
+        tir::StmtKind::Try {
+            body,
+            handlers,
+            finally,
+        } => {
+            let before = state.clone();
+            let mut after = before.clone();
+            da_block(body, &mut after, tracked, report, diags);
+            if let Some(fin) = finally {
+                // The finally suite can run after any part of the body, so
+                // only what was assigned before counts inside it.
+                let mut f = before.clone();
+                da_block(fin, &mut f, tracked, report, diags);
+                *state = match (after, f) {
+                    (Some(a), Some(f)) => Some(a.union(&f).cloned().collect()),
+                    _ => None,
+                };
+            } else {
+                // A handler can start after any part of the body.
+                let mut result = after;
+                for h in handlers {
+                    let mut hs = before.clone();
+                    if let Some(spec) = &h.spec {
+                        da_reads(spec, &hs, tracked, report, diags);
+                    }
+                    if let Some(t) = &h.target {
+                        for e in t.exprs() {
+                            da_reads(e, &hs, tracked, report, diags);
+                        }
+                        if let (Some(set), tir::Target::Var { var }) = (hs.as_mut(), t)
+                            && tracked(var)
+                        {
+                            set.insert(var.name().to_string());
+                        }
+                    }
+                    da_block(&h.body, &mut hs, tracked, report, diags);
+                    result = join(result, hs);
+                }
+                *state = result;
+            }
         }
     }
 }

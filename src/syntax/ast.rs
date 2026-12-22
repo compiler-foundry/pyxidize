@@ -81,6 +81,27 @@ pub enum StmtKind {
         orelse: Option<Vec<Stmt>>,
     },
     FuncDef(FuncDef),
+    /// `raise exc` or `raise exc, value` (exceptions are strings in 1.0.1).
+    Raise {
+        exc: Expr,
+        value: Option<Expr>,
+    },
+    /// `try` with `except` handlers, or with a `finally` suite (never both
+    /// in 1.0.1).
+    Try {
+        body: Vec<Stmt>,
+        handlers: Vec<Handler>,
+        finally: Option<Vec<Stmt>>,
+    },
+}
+
+/// `except [spec [, target]]: body`; no `spec` catches every exception.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Handler {
+    pub spec: Option<Expr>,
+    pub target: Option<Target>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
 }
 
 /// The target of an assignment.
