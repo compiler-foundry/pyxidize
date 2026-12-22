@@ -60,6 +60,12 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## In development: 0.4.0
+
+The `wip` branch is building 0.4.0: exceptions (`try`, `except`, `finally`,
+`raise`), floats, long integers and `%` string formatting, all in dynamic
+mode.
+
 ## New in 0.3.0
 
 0.3.0 adds a dynamic mode where every value is checked at run time, so names

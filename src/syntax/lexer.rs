@@ -350,7 +350,7 @@ impl Lexer<'_> {
                 self.error(
                     "E503",
                     format!(
-                        "`{text}` starts with 0 but is not octal; Python 1.0.1 reads it as a float, which is outside the 0.3.0 profile"
+                        "`{text}` starts with 0 but is not octal; Python 1.0.1 reads it as `0` followed by another number"
                     ),
                     start,
                     self.pos,

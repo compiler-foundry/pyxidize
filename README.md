@@ -93,6 +93,19 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
+## In development: 0.4.0
+
+The `wip` branch is building 0.4.0, errors and numbers:
+
+- **Exceptions:** `try`, `except`, `finally` and `raise`, with 1.0.1's
+  string exceptions.
+- **Floats and long integers:** printed as 1.0.1 prints them; long integers
+  have no size limit.
+- **`%` string formatting**, and the built-ins `float`, `int`, `long`,
+  `divmod`, `pow`, `round`, `hex` and `oct`.
+
+These compile in dynamic mode.
+
 ## New in 0.3.0
 
 0.3.0 adds the dynamic runtime:
@@ -229,7 +242,7 @@ script:
   variable can change type and `None` works normally; tuples and
   dictionaries (insertion-ordered). Static types stay, as an optimisation,
   and the runtime becomes its own crate, `pyxidize-runtime`.
-- **0.4.0, errors and numbers:** `try`/`except`/`finally`/`raise` with
+- **0.4.0, errors and numbers (in development on `wip`):** `try`/`except`/`finally`/`raise` with
   1.0.1's exception rules, floats, long integers (`10L`) and `%` string
   formatting.
 - **0.5.0, programs:** classes and methods, `import` of your own modules,
@@ -258,10 +271,10 @@ This is a plan, not a schedule; as a solo project, the order may change.
 
 ## Limitations
 
-Pyxidize compiles a subset, on purpose. Not supported yet: floats, long
-integers, unpacking, classes, exceptions (`try`/`raise`), imports, `del`,
-`eval`/`exec`, `lambda`, functions as values, bitwise operators, `is`,
-string formatting and the standard library. In typed mode every variable
+Pyxidize compiles a subset, on purpose. Not supported yet: unpacking,
+classes, imports, `del`, `eval`/`exec`, `lambda`, functions as values,
+bitwise operators, `is` and the standard library (exceptions, floats, long
+integers and string formatting are on `wip` for 0.4.0). In typed mode every variable
 has a single type; programs that need more are compiled in dynamic mode,
 as a whole.
 Tracebacks show only the innermost line.

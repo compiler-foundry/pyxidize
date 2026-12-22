@@ -326,7 +326,7 @@ impl<'m> Analyzer<'m> {
     fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, note: &str) {
         let mut d = Diagnostic::error(
             code,
-            format!("{construct}: valid Python 1.0.1, but outside the 0.3.0 profile"),
+            format!("{construct}: valid Python 1.0.1, but outside the 0.4.0 profile"),
             span,
         );
         if !note.is_empty() {
@@ -354,7 +354,7 @@ impl<'m> Analyzer<'m> {
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.3.0 profile"),
+                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.4.0 profile"),
                 construct,
                 code: code.to_string(),
                 location: span.into(),
@@ -502,7 +502,7 @@ impl<'m> Analyzer<'m> {
                     d = d.with_note(format!("{tb}: {ob}"));
                 }
                 d = d.with_note(
-                    "the 0.3.0 profile gives every variable, parameter and result exactly one type",
+                    "typed mode gives every variable, parameter and result exactly one type",
                 );
                 self.diags.push(d);
                 false
@@ -537,7 +537,7 @@ impl<'m> Analyzer<'m> {
                 format!("type conflict in {context}: a list cannot contain itself"),
                 span,
             )
-            .with_note("the 0.3.0 profile needs every list to hold values of one finite type"),
+            .with_note("typed mode needs every list to hold values of one finite type"),
         );
     }
 
@@ -1525,7 +1525,7 @@ impl<'m> Analyzer<'m> {
                     let e = self.lower_expr(e, ctx);
                     self.not_none(&e, "a list item");
                     let context = format!(
-                        "item {} of the list at {at} (a list holds one type in the 0.3.0 profile)",
+                        "item {} of the list at {at} (a list holds one type in typed mode)",
                         i + 1
                     );
                     self.unify(item, e.slot, e.span, &context);
@@ -1660,7 +1660,7 @@ impl<'m> Analyzer<'m> {
                     "sorting with a comparison function",
                     "E524",
                     span,
-                    "functions are not values in the 0.3.0 profile; `sort()` with no argument works",
+                    "functions are not values in the 0.4.0 profile; `sort()` with no argument works",
                 );
                 let slot = self.new_slot();
                 return self.mk(tir::ExprKind::NoneValue, slot, span);
@@ -1754,7 +1754,7 @@ impl<'m> Analyzer<'m> {
                 "using a function as a value",
                 "E524",
                 span,
-                "functions can only be called in the 0.3.0 profile",
+                "functions can only be called in the 0.4.0 profile",
             );
         } else {
             let mut d = Diagnostic::error("E308", format!("name `{id}` is not defined"), span);
@@ -1799,7 +1799,7 @@ impl<'m> Analyzer<'m> {
                 "calling a variable",
                 "E524",
                 func.span,
-                "functions are not values in the 0.3.0 profile",
+                "functions are not values in the 0.4.0 profile",
             );
             let slot = self.new_slot();
             return self.mk(tir::ExprKind::NoneValue, slot, span);
@@ -3040,7 +3040,7 @@ fn da_reads(
                 format!("`{name}` may be used before it is assigned {where_}"),
                 span,
             )
-            .with_note("Python 1.0.1 would raise NameError here on some paths; the 0.3.0 profile rejects it at compile time"),
+            .with_note("Python 1.0.1 would raise NameError here on some paths; the 0.4.0 profile rejects it at compile time"),
         );
     }
     for c in e.children() {
