@@ -60,9 +60,9 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
-## In development: 0.2.0
+## New in 0.2.0
 
-The `wip` branch is building 0.2.0: lists (shared between names, as in
+0.2.0 adds lists (shared between names, as in
 1.0.1, each with one inferred item type) and their methods, `for` loops over
 lists, strings and `range()`, indexing and slicing, `in` and `not in`,
 backquotes, `ord()` and `chr()`, and byte strings. The

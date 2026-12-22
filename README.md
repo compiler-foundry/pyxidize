@@ -93,10 +93,9 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
-## In development: 0.2.0
+## New in 0.2.0
 
-The `wip` branch is building 0.2.0, the first step of the
-[roadmap](#roadmap). What works there today:
+0.2.0 is the first step of the [roadmap](#roadmap). It adds:
 
 - **Lists:** list displays, indexing, slicing, item and slice assignment,
   `+` and `*`, comparison, and all seven 1.0.1 list methods (`append`,
@@ -109,6 +108,7 @@ The `wip` branch is building 0.2.0, the first step of the
   byte from 0 to 255 works.
 - New run-time errors with 1.0.1's messages: `IndexError`, `ValueError`,
   `TypeError`.
+
 ## Install and use
 
 Pyxidize needs a Rust toolchain (edition 2024, Rust 1.85 or later; the
@@ -206,7 +206,7 @@ let project = pyxidize::generate(&typed, &src, &Default::default(), &mut events)
 The next releases move from the typed subset toward running any 1.0.1-era
 script:
 
-- **0.2.0, loops and lists (in development on `wip`):** `for` with
+- **0.2.0, loops and lists (released 2026-12-22):** `for` with
   `range()`, lists of one type and their methods, indexing and slicing for
   lists and strings, `in`, `len()`, `ord()`, `chr()` and backquotes. The
   `string` module waits for `import` in 0.5.0.
@@ -248,9 +248,7 @@ integers, tuples, dictionaries, classes, exceptions (`try`/`raise`),
 imports, `del`, `eval`/`exec`, `lambda`, functions as values, bitwise
 operators, `is` and the standard library. Every variable and function has a
 single type, every list holds one type, and functions are not generic.
-Tracebacks show only the innermost line. In the released 0.1.0, lists,
-`for`, indexing, slicing, `in` and backquotes are not supported either, and
-strings are ASCII.
+Tracebacks show only the innermost line.
 
 The Python 1.0.1 reference was read from CPython's `v1.0.1` git tag because
 python.org was unreachable from the build environment; the official tarball
@@ -264,7 +262,7 @@ The manual is an [mdBook](https://rust-lang.github.io/mdBook/) in
 and read it locally with `mdbook serve docs --open`. Main chapters:
 
 - [Getting started](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/guide/getting-started.md)
-- [The 0.1.0 language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md):
+- [The language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md):
   the supported language and its semantics
 - [Diagnostics](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/diagnostics.md): every error code
 - [Architecture](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/architecture.md): stages,

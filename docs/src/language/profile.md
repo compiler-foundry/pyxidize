@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.2`, the profile of 0.2.0 (in development on the `wip` branch): a
+`pyxidize-0.2`, the profile of 0.2.0: a
 statically typed subset of Python 1.0.1. It says exactly what is accepted,
 what each construct means, where that meaning comes from, and what is
 rejected. 0.2.0 adds lists, `for` loops, indexing and slicing, `in` and

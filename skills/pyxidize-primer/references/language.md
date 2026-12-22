@@ -1,7 +1,7 @@
 # Language (0.2.0 profile, `pyxidize-0.2`)
 
-0.2.0 is in development on the `wip` branch. The released 0.1.0 lacks
-everything marked (0.2.0) and only takes ASCII strings.
+Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
+ASCII strings.
 
 ## Accepted
 

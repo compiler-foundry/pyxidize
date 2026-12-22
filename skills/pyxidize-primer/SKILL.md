@@ -10,7 +10,7 @@ description: >
   "pyxidize check/emit/build", an error like "error[E401]".
 license: MIT
 metadata:
-  version: 0.1.0
+  version: 0.2.0
   repository: https://github.com/compiler-foundry/pyxidize
 ---
 
@@ -18,8 +18,8 @@ metadata:
 
 Pyxidize turns a Python 1.0.1 script into a Cargo project and a native
 binary. It accepts a **statically typed subset**: ints (i64), strings,
-functions, `if`/`elif`/`else`, `while`/`else`, `print`; 0.2.0 (in
-development) adds lists, `for` loops, indexing and slicing.
+functions, `if`/`elif`/`else`, `while`/`else`, `print`, and since 0.2.0
+lists, `for` loops, indexing and slicing.
 
 ## The five rules that matter most
 

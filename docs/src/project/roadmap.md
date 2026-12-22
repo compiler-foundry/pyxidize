@@ -12,7 +12,7 @@ and the order may change as the work teaches us things.
 
 ## 0.2.0: loops and lists
 
-In development on the `wip` branch; the items below work there.
+Released on 2026-12-22.
 
 - `for` loops over `range()`, lists and strings.
 - Lists of one type, with indexing and slicing, item and slice assignment,
