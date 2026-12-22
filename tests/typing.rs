@@ -3,6 +3,7 @@
 mod common;
 use common::*;
 
+use pyxidize::semantics::ValueType;
 use pyxidize::semantics::ValueType::{Int, None as NoneT, Str};
 use pyxidize::semantics::tir::GlobalStorage;
 
@@ -218,4 +219,104 @@ fn bindings_are_typed() {
     )
     .unwrap_err();
     assert!(err.contains_code("E305"));
+}
+
+// ---------------------------------------------------------------------------
+// 0.2.0: lists, sequences and `for` loops
+
+#[test]
+fn list_types_are_inferred_structurally() {
+    let m = ok(
+        "def total(l):\n    s = 0\n    for x in l:\n        s = s + x\n    return s\nprint total([1, 2])\n",
+    );
+    assert_eq!(param_type(&m, "total", "l"), ValueType::list(Int));
+    let m = ok("def names():\n    r = []\n    r.append('a')\n    return r\nprint names()\n");
+    assert_eq!(return_type(&m, "names"), ValueType::list(Str));
+    let m = ok("def grid(n):\n    return [[n]]\nprint grid(1)\n");
+    assert_eq!(
+        return_type(&m, "grid"),
+        ValueType::list(ValueType::list(Int))
+    );
+}
+
+#[test]
+fn indexing_follows_the_sequence_type() {
+    let m = ok("def first(s):\n    return s[0]\nprint first('abc')\n");
+    assert_eq!(return_type(&m, "first"), Str);
+    let m = ok("def first(s):\n    return s[0]\nprint first([1])\n");
+    assert_eq!(return_type(&m, "first"), Int);
+    let m = ok("def tail(s):\n    return s[1:]\nprint tail([1])\n");
+    assert_eq!(return_type(&m, "tail"), ValueType::list(Int));
+}
+
+#[test]
+fn a_list_holds_one_type() {
+    assert_code("x = [1, 'a']\n", "E401");
+    assert_code("x = [1]\nx.append('a')\n", "E401");
+    assert_code("x = [1]\nx = x + ['a']\n", "E401");
+    assert_code("x = []\nx.append(x)\n", "E401");
+}
+
+#[test]
+fn strings_cannot_be_changed_in_place() {
+    assert_code("s = 'abc'\ns[0] = 'x'\n", "E401");
+    assert_code("s = 'abc'\ns[0:1] = 'x'\n", "E401");
+    assert_code("s = 'abc'\ns.append('x')\n", "E401");
+}
+
+#[test]
+fn sequence_operations_need_a_sequence() {
+    assert_code("x = 5\nprint x[0]\n", "E405");
+    assert_code("for c in 5:\n    pass\n", "E405");
+    assert_code("print 1 in 2\n", "E405");
+    assert_code("print len(5)\n", "E405");
+}
+
+#[test]
+fn unknown_methods_are_named() {
+    assert_code("x = [1]\nx.push(2)\n", "E407");
+    assert_code("s = 'a'\nprint s.upper()\n", "E407");
+    assert_code("x = [2, 1]\nx.sort(1)\n", "E524");
+    assert_code("x = [1]\nx.append(1, 2)\n", "E406");
+}
+
+#[test]
+fn an_unfilled_empty_list_is_not_guessed() {
+    assert_code("x = []\nprint x\n", "E402");
+    assert_code("print len([])\n", "E402");
+    // Fine once something fixes the item type.
+    ok("x = []\nx.append(1)\nprint x\n");
+    ok("x = []\nprint x == [1]\n");
+}
+
+#[test]
+fn for_loop_variables_follow_the_sequence() {
+    let m = ok(
+        "def f(s):\n    n = 0\n    for c in s:\n        n = n + ord(c)\n    return n\nprint f('ab')\n",
+    );
+    assert_eq!(param_type(&m, "f", "s"), Str);
+    assert_code("for i in range(3):\n    print i + 'a'\n", "E401");
+    assert_code("for i in range('a'):\n    pass\n", "E401");
+}
+
+#[test]
+fn loop_variables_are_not_assigned_after_the_loop() {
+    assert_code("for i in range(3):\n    pass\nprint i\n", "E310");
+    ok("i = -1\nfor i in range(3):\n    pass\nprint i\n");
+}
+
+#[test]
+fn builtins_of_the_0_2_profile() {
+    ok("print ord('a'), chr(97), range(3), range(1, 3), range(5, 0, -2)\n");
+    assert_code("print ord(97)\n", "E401");
+    assert_code("print chr('a')\n", "E401");
+    assert_code("print range(1, 2, 3, 4)\n", "E406");
+    assert_code("print range('a')\n", "E401");
+}
+
+#[test]
+fn membership_types() {
+    ok("print 'a' in 'abc', 2 in [1, 2], 3 not in [1]\n");
+    assert_code("print 1 in 'abc'\n", "E401");
+    assert_code("print 'a' in [1]\n", "E401");
 }

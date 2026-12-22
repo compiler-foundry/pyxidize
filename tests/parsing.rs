@@ -136,3 +136,30 @@ fn parse_tree_is_inspectable() {
     let json = serde_json::to_string(&module).unwrap();
     assert!(json.contains("\"kind\":\"return\""));
 }
+
+#[test]
+fn sequences_and_for_loops_parse() {
+    for src in [
+        "x = [1, 2, 3,]\n",
+        "x = []\nx.append(1)\n",
+        "s = 'abc'\nprint s[0], s[-1], s[1:], s[:2], s[:], s[1:2]\n",
+        "x = [1]\nx[0] = 2\nx[1:] = [3]\nx[:] = []\n",
+        "x = [1]\nx.append(2)\nprint x.index(2)\n",
+        "for i in range(3):\n    print i\nelse:\n    print 'done'\n",
+        "for c in 'abc': print c\n",
+        "print `1 + 2`\n",
+        "print 1 in [1], 2 not in [1]\n",
+        "g = [[1]]\nprint g[0][0]\n",
+    ] {
+        ok(src);
+    }
+}
+
+#[test]
+fn sequence_syntax_errors() {
+    assert_code("x = [1]\nx.append = 2\n", "E518");
+    assert_code("x = [1]\nx.append(1) = 2\n", "E208");
+    assert_code("for i in range(3) print i\n", "E205");
+    assert_code("for i range(3):\n    pass\n", "E205");
+    assert_code("x = [1]\nprint x[1, 2]\n", "E511");
+}

@@ -84,6 +84,8 @@ pub fn fixture_bindings() -> BindingSet {
 
 pub struct Run {
     pub stdout: String,
+    /// The bytes written to standard output.
+    pub raw: Vec<u8>,
     pub stderr: String,
     pub code: Option<i32>,
 }
@@ -110,6 +112,7 @@ pub fn build_and_run(name: &str, src: &str, bindings: &BindingSet) -> Run {
     let output = Command::new(&out.binary).output().expect("run binary");
     Run {
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        raw: output.stdout.clone(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         code: output.status.code(),
     }
