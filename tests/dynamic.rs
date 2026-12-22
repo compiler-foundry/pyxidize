@@ -188,3 +188,19 @@ fn unassigned_names_raise_name_error() {
         "5\n",
     );
 }
+
+#[test]
+fn bindings_work_in_dynamic_mode() {
+    // A bound Rust function takes and returns plain i64; dynamic mode
+    // converts at the call and raises TypeError for a non-int argument.
+    let src = "x = 'a'\nx = 12\nprint gcd(x, 18)\ny = gcd(7, 21) * 'ab'\nprint y\nx = 'no'\nprint gcd(x, 2)\n";
+    let r = build_and_run("dyn_bind", src, &fixture_bindings());
+    assert_eq!(r.code, Some(1), "{}", r.stderr);
+    assert_eq!(r.stdout, "6\nababababababab\n");
+    assert!(
+        r.stderr
+            .ends_with("line 7\nTypeError: illegal argument type for built-in operation\n"),
+        "{}",
+        r.stderr
+    );
+}
