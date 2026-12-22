@@ -204,9 +204,10 @@ fn infinite_loops_with_return_do_not_fall_off() {
 #[test]
 fn bindings_are_typed() {
     let source = pyxidize::SourceFile::new("t.py", "print gcd(4, 'x')\n");
-    let err = pyxidize::check(
+    let err = pyxidize::check_with(
         &source,
         &fixture_bindings(),
+        pyxidize::semantics::Mode::Typed,
         &mut pyxidize::events::NoopObserver,
     )
     .unwrap_err();

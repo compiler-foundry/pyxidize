@@ -44,13 +44,59 @@ use super::tir::{self, Builtin, GlobalStorage, ListMethod, VarRef};
 
 const MODULE_SCOPE: &str = "<module>";
 
-/// Analyzes a parsed module.
+/// Analyzes a parsed module in [`tir::Mode::Auto`]: typed when the
+/// program fits the typed profile, dynamic otherwise.
 pub fn analyze<O: Observer>(
     module: &ast::Module,
     bindings: &BindingSet,
     observer: &mut O,
 ) -> Result<tir::TypedModule, Diagnostics> {
-    let mut a = Analyzer::new(module, bindings);
+    analyze_with(module, bindings, tir::Mode::Auto, observer)
+}
+
+/// Diagnostics that only say the program does not fit the typed profile;
+/// in auto mode they send the program to dynamic mode instead.
+const DYNAMIC_FALLBACK: &[&str] = &["E401", "E402", "E403", "E404", "E405", "E310", "E410"];
+
+/// Analyzes a parsed module in the given mode (decision D27).
+pub fn analyze_with<O: Observer>(
+    module: &ast::Module,
+    bindings: &BindingSet,
+    mode: tir::Mode,
+    observer: &mut O,
+) -> Result<tir::TypedModule, Diagnostics> {
+    match mode {
+        tir::Mode::Typed => analyze_once(module, bindings, false, None, observer),
+        tir::Mode::Dynamic => analyze_once(
+            module,
+            bindings,
+            true,
+            Some("dynamic mode was requested".to_string()),
+            observer,
+        ),
+        tir::Mode::Auto => match analyze_once(module, bindings, false, None, observer) {
+            Ok(m) => Ok(m),
+            Err(d) if !d.is_empty() && d.iter().all(|x| DYNAMIC_FALLBACK.contains(&x.code)) => {
+                let first = d.iter().next().expect("not empty");
+                let reason = format!(
+                    "the program does not fit the typed profile: {} (line {})",
+                    first.message, first.span.line
+                );
+                analyze_once(module, bindings, true, Some(reason), observer)
+            }
+            Err(d) => Err(d),
+        },
+    }
+}
+
+fn analyze_once<O: Observer>(
+    module: &ast::Module,
+    bindings: &BindingSet,
+    dynamic: bool,
+    reason: Option<String>,
+    observer: &mut O,
+) -> Result<tir::TypedModule, Diagnostics> {
+    let mut a = Analyzer::new(module, bindings, dynamic);
     a.collect();
     if a.diags.has_errors() {
         a.emit_unsupported(observer);
@@ -81,6 +127,16 @@ pub fn analyze<O: Observer>(
         return Err(a.diags.sorted());
     }
     let typed = a.build(body, functions);
+    observer.on_event(CompilerEvent::RepresentationSelected {
+        subject: "program".into(),
+        representation: if dynamic {
+            "dynamic mode: every value is a pyxidize_rt::value::Value checked at run time".into()
+        } else {
+            "typed mode: every name has one inferred Rust type".into()
+        },
+        reason: reason.unwrap_or_else(|| "every name has exactly one inferred type".into()),
+        location: None,
+    });
     a.emit_events(&typed, observer);
     Ok(typed)
 }
@@ -96,6 +152,8 @@ enum Shape {
     Str,
     None,
     List(usize),
+    /// Dynamic mode: any value.
+    Value,
 }
 
 impl Shape {
@@ -199,6 +257,11 @@ struct Analyzer<'m> {
     unsupported: Vec<(String, &'static str, Span)>,
     loop_depth: usize,
     defined_functions: HashSet<String>,
+    /// Dynamic mode (decision D27): every slot is a `Value`.
+    dynamic: bool,
+    /// Dynamic mode: (scope, name) of variables that may be read before
+    /// assignment, stored as checked `Option`s.
+    maybe_unassigned: HashSet<(String, String)>,
 }
 
 fn is_const_true(e: &tir::Expr) -> bool {
@@ -210,7 +273,7 @@ fn is_const_true(e: &tir::Expr) -> bool {
 }
 
 impl<'m> Analyzer<'m> {
-    fn new(module: &'m ast::Module, bindings: &'m BindingSet) -> Self {
+    fn new(module: &'m ast::Module, bindings: &'m BindingSet, dynamic: bool) -> Self {
         Analyzer {
             module,
             bindings,
@@ -227,6 +290,8 @@ impl<'m> Analyzer<'m> {
             unsupported: Vec::new(),
             loop_depth: 0,
             defined_functions: HashSet::new(),
+            dynamic,
+            maybe_unassigned: HashSet::new(),
         }
     }
 
@@ -247,6 +312,19 @@ impl<'m> Analyzer<'m> {
         self.unsupported.push((construct.to_string(), code, span));
     }
 
+    /// A construct that only dynamic mode compiles. In auto mode this sends
+    /// the program to dynamic mode; in typed mode it is an error.
+    fn needs_dynamic(&mut self, construct: &str, span: Span) {
+        self.diags.push(
+            Diagnostic::error(
+                "E410",
+                format!("{construct} need the dynamic runtime, but typed mode was requested"),
+                span,
+            )
+            .with_note("compile in auto or dynamic mode (the default is auto)"),
+        );
+    }
+
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
@@ -264,7 +342,11 @@ impl<'m> Analyzer<'m> {
         let id = self.slots.len();
         self.slots.push(Slot {
             parent: id,
-            ty: None,
+            ty: if self.dynamic {
+                Some(Shape::Value)
+            } else {
+                None
+            },
             origin: String::new(),
         });
         id
@@ -276,11 +358,13 @@ impl<'m> Analyzer<'m> {
             ValueType::Str => Shape::Str,
             ValueType::None => Shape::None,
             ValueType::List(item) => Shape::List(self.concrete(*item, origin.clone())),
+            ValueType::Value => Shape::Value,
         };
         self.with_shape(shape, origin)
     }
 
     fn with_shape(&mut self, shape: Shape, origin: String) -> usize {
+        let shape = if self.dynamic { Shape::Value } else { shape };
         let id = self.new_slot();
         self.slots[id].ty = Some(shape);
         self.slots[id].origin = origin;
@@ -320,6 +404,7 @@ impl<'m> Analyzer<'m> {
             Shape::Str => ValueType::Str,
             Shape::None => ValueType::None,
             Shape::List(item) => ValueType::list(self.ty_depth(item, depth + 1)?),
+            Shape::Value => ValueType::Value,
         })
     }
 
@@ -338,6 +423,7 @@ impl<'m> Analyzer<'m> {
             Some(Shape::Str) => "str".into(),
             Some(Shape::None) => "None".into(),
             Some(Shape::List(item)) => format!("list of {}", self.type_name_depth(item, depth + 1)),
+            Some(Shape::Value) => "value".into(),
         }
     }
 
@@ -360,6 +446,9 @@ impl<'m> Analyzer<'m> {
 
     /// Joins two slots. `context` describes where, for the error message.
     fn unify(&mut self, a: usize, b: usize, span: Span, context: &str) -> bool {
+        if self.dynamic {
+            return true;
+        }
         let ra = self.find(a);
         let rb = self.find(b);
         if ra == rb {
@@ -1366,6 +1455,25 @@ impl<'m> Analyzer<'m> {
                 method,
                 args,
             } => self.lower_method_call(receiver, method, args, span, ctx),
+            ast::ExprKind::Tuple { items } => {
+                if !self.dynamic {
+                    self.needs_dynamic("tuples", span);
+                }
+                let items: Vec<tir::Expr> = items.iter().map(|e| self.lower_expr(e, ctx)).collect();
+                let slot = self.new_slot();
+                self.mk(tir::ExprKind::Tuple { items }, slot, span)
+            }
+            ast::ExprKind::Dict { pairs } => {
+                if !self.dynamic {
+                    self.needs_dynamic("dictionaries", span);
+                }
+                let pairs: Vec<(tir::Expr, tir::Expr)> = pairs
+                    .iter()
+                    .map(|(k, v)| (self.lower_expr(k, ctx), self.lower_expr(v, ctx)))
+                    .collect();
+                let slot = self.new_slot();
+                self.mk(tir::ExprKind::Dict { pairs }, slot, span)
+            }
             ast::ExprKind::Repr { value } => {
                 let value = self.lower_expr(value, ctx);
                 self.not_none(&value, "a backquoted value");
@@ -1404,15 +1512,17 @@ impl<'m> Analyzer<'m> {
                     method.span,
                 )
                 .with_note(format!("lists have {}", names.join(", ")))
+                .with_note("dictionaries have has_key, items, keys and values")
                 .with_note("strings have no methods in Python 1.0.1; the `string` module comes with `import` in 0.5.0"),
             );
             let slot = self.new_slot();
             return self.mk(tir::ExprKind::NoneValue, slot, span);
         };
         let name = m.name();
+        if m.is_dict_method() && !self.dynamic {
+            self.needs_dynamic("dictionary methods", method.span);
+        }
         let expected = match m {
-            ListMethod::Insert => 2,
-            ListMethod::Reverse => 0,
             ListMethod::Sort if lowered.len() == 1 => {
                 self.unsupported(
                     "sorting with a comparison function",
@@ -1423,8 +1533,7 @@ impl<'m> Analyzer<'m> {
                 let slot = self.new_slot();
                 return self.mk(tir::ExprKind::NoneValue, slot, span);
             }
-            ListMethod::Sort => 0,
-            _ => 1,
+            other => other.arity(),
         };
         let item = self.new_slot();
         let list = self.list_of(item, format!("`.{name}()` is a list method, at {at}"));
@@ -1454,7 +1563,12 @@ impl<'m> Analyzer<'m> {
                     );
                     Some(&lowered[1])
                 }
-                ListMethod::Reverse | ListMethod::Sort => None,
+                ListMethod::Reverse
+                | ListMethod::Sort
+                | ListMethod::Keys
+                | ListMethod::Values
+                | ListMethod::Items
+                | ListMethod::HasKey => None,
                 _ => Some(&lowered[0]),
             };
             if let Some(a) = item_arg {
@@ -1463,7 +1577,8 @@ impl<'m> Analyzer<'m> {
             }
         }
         let ty = match m {
-            ListMethod::Index | ListMethod::Count => ValueType::Int,
+            ListMethod::Index | ListMethod::Count | ListMethod::HasKey => ValueType::Int,
+            ListMethod::Keys | ListMethod::Values | ListMethod::Items => ValueType::Value,
             _ => ValueType::None,
         };
         let slot = self.concrete(ty.clone(), format!("`.{name}()` returns {ty}"));
@@ -1703,6 +1818,11 @@ impl<'m> Analyzer<'m> {
     // ----- phase 3: solving -----------------------------------------------------
 
     fn solve(&mut self) {
+        if self.dynamic {
+            // Every value is checked at run time.
+            self.deferred.clear();
+            return;
+        }
         let mut done = vec![false; self.deferred.len()];
         loop {
             let mut progress = false;
@@ -2134,8 +2254,12 @@ impl<'m> Analyzer<'m> {
             } else {
                 GlobalStorage::ModuleLocal
             };
+            let checked = self
+                .maybe_unassigned
+                .contains(&(MODULE_SCOPE.to_string(), name.clone()));
             globals.push(tir::GlobalVar {
-                mutable: self.mutable(MODULE_SCOPE, &name),
+                mutable: self.mutable(MODULE_SCOPE, &name) || checked,
+                checked,
                 name,
                 ty,
                 storage,
@@ -2151,15 +2275,20 @@ impl<'m> Analyzer<'m> {
                     name: n.clone(),
                     ty: self.ty(*s).unwrap_or(ValueType::None),
                     mutable: self.assigned(&fname, n),
+                    checked: false,
                 })
                 .collect();
             let locals = self.funcs[i].locals.clone();
             f.locals = locals
                 .iter()
-                .map(|(n, s)| tir::LocalVar {
-                    name: n.clone(),
-                    ty: self.ty(*s).unwrap_or(ValueType::None),
-                    mutable: self.mutable(&fname, n),
+                .map(|(n, s)| {
+                    let checked = self.maybe_unassigned.contains(&(fname.clone(), n.clone()));
+                    tir::LocalVar {
+                        name: n.clone(),
+                        ty: self.ty(*s).unwrap_or(ValueType::None),
+                        mutable: self.mutable(&fname, n) || checked,
+                        checked,
+                    }
                 })
                 .collect();
             let ret = self.funcs[i].ret;
@@ -2184,6 +2313,11 @@ impl<'m> Analyzer<'m> {
         }
         tir::TypedModule {
             file: self.module.file.clone(),
+            mode: if self.dynamic {
+                tir::Mode::Dynamic
+            } else {
+                tir::Mode::Typed
+            },
             globals,
             functions,
             body,
@@ -2196,6 +2330,7 @@ impl<'m> Analyzer<'m> {
 
     fn check_definite_assignment(&mut self, body: &[tir::Stmt], functions: &[tir::Function]) {
         let mut reported = HashSet::new();
+        let mut diags = Diagnostics::new();
         let mut state = Some(BTreeSet::new());
         da_block(
             body,
@@ -2208,7 +2343,7 @@ impl<'m> Analyzer<'m> {
                     None
                 }
             },
-            &mut self.diags,
+            &mut diags,
         );
         for (i, f) in functions.iter().enumerate() {
             let params: BTreeSet<String> =
@@ -2226,8 +2361,15 @@ impl<'m> Analyzer<'m> {
                         None
                     }
                 },
-                &mut self.diags,
+                &mut diags,
             );
+        }
+        if self.dynamic {
+            // Python 1.0.1 raises NameError at run time; these variables
+            // become checked `Option`s.
+            self.maybe_unassigned = reported;
+        } else {
+            self.diags.extend(diags);
         }
     }
 
@@ -2329,6 +2471,10 @@ impl<'m> Analyzer<'m> {
                 ValueType::None => (
                     "() (the function returns PyResult<()>)",
                     "procedures return None, which can only be used as a statement",
+                ),
+                ValueType::Value => (
+                    "pyxidize_rt::value::Value, checked at run time",
+                    "dynamic mode: values of any type, with 1.0.1's run-time type errors",
                 ),
                 ValueType::List(_) => (
                     "pyxidize_rt::List<T>, a shared growable vector (Rc<RefCell<Vec<T>>>), cloned as a handle when a variable is read",

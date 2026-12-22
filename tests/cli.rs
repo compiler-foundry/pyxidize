@@ -34,10 +34,21 @@ fn check_reports_success_and_failure() {
     let bad = pyxidize()
         .arg("check")
         .arg(root().join("examples/rejected/type_conflict.py"))
+        .arg("--mode")
+        .arg("typed")
         .output()
         .unwrap();
     assert_eq!(bad.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&bad.stderr).contains("error[E401]"));
+
+    // The default, auto mode, compiles the same program dynamically.
+    let auto = pyxidize()
+        .arg("check")
+        .arg(root().join("examples/rejected/type_conflict.py"))
+        .output()
+        .unwrap();
+    assert_eq!(auto.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&auto.stdout).contains("dynamic mode"));
 }
 
 #[test]

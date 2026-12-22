@@ -20,6 +20,9 @@ pub enum ValueType {
     /// A mutable list whose items all have one type. Lists are shared, as
     /// in Python 1.0.1: assigning a list does not copy it.
     List(Box<ValueType>),
+    /// Any value, checked at run time: every value of a program compiled in
+    /// dynamic mode (decision D27).
+    Value,
 }
 
 impl ValueType {
@@ -35,6 +38,7 @@ impl ValueType {
             ValueType::Str => "str".to_string(),
             ValueType::None => "None".to_string(),
             ValueType::List(item) => format!("list of {}", item.name()),
+            ValueType::Value => "value".to_string(),
         }
     }
 
@@ -45,13 +49,14 @@ impl ValueType {
             ValueType::Str => "String".to_string(),
             ValueType::None => "()".to_string(),
             ValueType::List(item) => format!("pyxidize_rt::List<{}>", item.rust_type()),
+            ValueType::Value => "pyxidize_rt::value::Value".to_string(),
         }
     }
 
     /// Whether reading a variable of this type copies a handle (`clone()`),
     /// rather than the bits of a `Copy` value.
     pub fn is_cloned(&self) -> bool {
-        matches!(self, ValueType::Str | ValueType::List(_))
+        matches!(self, ValueType::Str | ValueType::List(_) | ValueType::Value)
     }
 
     /// The Rust type used for a parameter of an external binding.

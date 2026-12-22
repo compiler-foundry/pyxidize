@@ -4,7 +4,10 @@
 //! running Cargo are host operations (see [`crate::host`]). Generation is
 //! deterministic: the same input always gives byte-identical files.
 
+mod dynamic;
 mod writer;
+
+use std::collections::HashSet;
 
 use serde::Serialize;
 
@@ -133,6 +136,8 @@ pub fn generate<O: Observer>(
         labels: 0,
         returns: ValueType::None,
         map: Vec::new(),
+        dynamic: module.mode == tir::Mode::Dynamic,
+        checked: HashSet::new(),
     };
     g.emit_main();
     let main_rs = g.w.finish();
@@ -237,6 +242,25 @@ fn runtime_manifest() -> String {
     s
 }
 
+/// A local variable's declaration; a checked one (dynamic mode) starts as
+/// `None` and is read through `pv::local`.
+fn local_decl(name: &str, ty: &ValueType, mutable: bool, checked: bool) -> String {
+    if checked {
+        format!(
+            "let mut {}: Option<{}> = None;",
+            rust_ident(name),
+            ty.rust_type()
+        )
+    } else {
+        format!(
+            "let {}{}: {};",
+            if mutable { "mut " } else { "" },
+            rust_ident(name),
+            ty.rust_type()
+        )
+    }
+}
+
 fn toml_string(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
@@ -336,6 +360,8 @@ const RESERVED: &[&str] = &[
     "Default",
     "Box",
     "Vec",
+    "pv",
+    "Value",
 ];
 
 /// The Rust name for a Python name. Reserved names, and names that already
@@ -362,6 +388,11 @@ struct Gen<'a> {
     labels: usize,
     returns: ValueType,
     map: Vec<MapEntry>,
+    /// Dynamic mode (decision D27).
+    dynamic: bool,
+    /// Dynamic mode: variables of the current scope stored as checked
+    /// `Option`s.
+    checked: HashSet<String>,
 }
 
 /// Whether evaluating the expression touches the execution context
@@ -432,6 +463,9 @@ impl<'a> Gen<'a> {
         self.w.line("use pyxidize_runtime as pyxidize_rt;");
         self.w.blank();
         self.w.line("use pyxidize_rt::{Out, PyResult};");
+        if self.dynamic {
+            self.w.line("use pyxidize_rt::value::{self as pv, Value};");
+        }
         self.w.blank();
         self.w.line(&format!(
             "const SOURCE_FILE: &str = {:?};",
@@ -515,17 +549,23 @@ impl<'a> Gen<'a> {
             params.join(", "),
             f.returns.rust_type()
         ));
+        self.checked = f
+            .locals
+            .iter()
+            .filter(|l| l.checked)
+            .map(|l| l.name.clone())
+            .collect();
         for l in &f.locals {
-            self.w.line(&format!(
-                "let {}{}: {};",
-                if l.mutable { "mut " } else { "" },
-                rust_ident(&l.name),
-                l.ty.rust_type()
-            ));
+            let decl = local_decl(&l.name, &l.ty, l.mutable, l.checked);
+            self.w.line(&decl);
         }
         self.emit_block(&f.body);
         if f.falls_off_end {
-            self.w.line("Ok(())");
+            if self.dynamic {
+                self.w.line("Ok(Value::None)");
+            } else {
+                self.w.line("Ok(())");
+            }
         }
         self.w.close("}");
     }
@@ -536,19 +576,20 @@ impl<'a> Gen<'a> {
         self.labels = 0;
         self.w.line("/// The module body.");
         self.w.open("fn run(cx: &mut Ctx) -> PyResult<()> {");
-        let locals: Vec<String> = self
+        let module_locals: Vec<&tir::GlobalVar> = self
             .module
             .globals
             .iter()
             .filter(|g| g.storage == GlobalStorage::ModuleLocal)
-            .map(|g| {
-                format!(
-                    "let {}{}: {};",
-                    if g.mutable { "mut " } else { "" },
-                    rust_ident(&g.name),
-                    g.ty.rust_type()
-                )
-            })
+            .collect();
+        self.checked = module_locals
+            .iter()
+            .filter(|g| g.checked)
+            .map(|g| g.name.clone())
+            .collect();
+        let locals: Vec<String> = module_locals
+            .iter()
+            .map(|g| local_decl(&g.name, &g.ty, g.mutable, g.checked))
             .collect();
         for l in locals {
             self.w.line(&l);
@@ -566,6 +607,9 @@ impl<'a> Gen<'a> {
     }
 
     fn emit_stmt(&mut self, s: &Stmt) {
+        if self.dynamic {
+            return self.d_stmt(s);
+        }
         let line = s.span.line;
         match &s.kind {
             StmtKind::If { .. } | StmtKind::While { .. } | StmtKind::For { .. } => {}
@@ -592,6 +636,7 @@ impl<'a> Gen<'a> {
                     let v = self.out_arg(value);
                     self.w.line(&format!("cx.out.expr_repr({v});"));
                 }
+                ValueType::Value => unreachable!("dynamic values use the dynamic generator"),
             },
             StmtKind::Assign { targets, value } => {
                 if let [Target::Var { var }] = targets.as_slice() {
@@ -1028,6 +1073,9 @@ impl<'a> Gen<'a> {
                 method,
                 args,
             } => self.method_call(receiver, *method, args, line),
+            ExprKind::Tuple { .. } | ExprKind::Dict { .. } => {
+                unreachable!("tuples and dictionaries are compiled in dynamic mode")
+            }
             ExprKind::Repr { value } => match value.ty {
                 ValueType::Str => format!("pyxidize_rt::repr_str({})", self.str_ref(value)),
                 ValueType::List(_) => format!("pyxidize_rt::repr(&{})", self.list_operand(value)),
@@ -1077,6 +1125,9 @@ impl<'a> Gen<'a> {
             ListMethod::Count => format!("{recv}.count(&{})", vals[0]),
             ListMethod::Reverse => format!("{recv}.reverse()"),
             ListMethod::Sort => format!("{recv}.sort()"),
+            ListMethod::Keys | ListMethod::Values | ListMethod::Items | ListMethod::HasKey => {
+                unreachable!("dictionary methods are compiled in dynamic mode")
+            }
         };
         if lets.is_empty() {
             call

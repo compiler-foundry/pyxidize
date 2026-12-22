@@ -12,9 +12,24 @@ use crate::syntax::ast::{BinOp, BoolOp, CmpOp, UnaryOp};
 
 use super::ValueType;
 
+/// How the program is compiled (decision D27).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// Use the typed profile when the program fits it, otherwise dynamic.
+    #[default]
+    Auto,
+    /// Every name has one inferred type; plain Rust types.
+    Typed,
+    /// Every value is a run-time checked `Value`.
+    Dynamic,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct TypedModule {
     pub file: String,
+    /// `Typed` or `Dynamic` (never `Auto`).
+    pub mode: Mode,
     /// Module-level variables, in order of first appearance.
     pub globals: Vec<GlobalVar>,
     pub functions: Vec<Function>,
@@ -45,6 +60,9 @@ pub struct GlobalVar {
     pub ty: ValueType,
     pub storage: GlobalStorage,
     pub mutable: bool,
+    /// Dynamic mode: may be read before assignment, so it is stored as an
+    /// `Option` and a read checks it (`NameError`, as in 1.0.1).
+    pub checked: bool,
     pub span: Span,
 }
 
@@ -53,6 +71,8 @@ pub struct LocalVar {
     pub name: String,
     pub ty: ValueType,
     pub mutable: bool,
+    /// Dynamic mode: may be read before assignment (see [`GlobalVar`]).
+    pub checked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -251,9 +271,39 @@ pub enum ListMethod {
     Count,
     Reverse,
     Sort,
+    /// Dictionary methods (dynamic mode only).
+    Keys,
+    Values,
+    Items,
+    HasKey,
 }
 
 impl ListMethod {
+    /// The dictionary methods of 1.0.1 (`Objects/mappingobject.c`).
+    pub const DICT: [ListMethod; 4] = [
+        ListMethod::HasKey,
+        ListMethod::Items,
+        ListMethod::Keys,
+        ListMethod::Values,
+    ];
+
+    pub fn is_dict_method(self) -> bool {
+        ListMethod::DICT.contains(&self)
+    }
+
+    /// The number of arguments the method takes.
+    pub fn arity(self) -> usize {
+        match self {
+            ListMethod::Insert => 2,
+            ListMethod::Reverse
+            | ListMethod::Sort
+            | ListMethod::Keys
+            | ListMethod::Values
+            | ListMethod::Items => 0,
+            _ => 1,
+        }
+    }
+
     pub const ALL: [ListMethod; 7] = [
         ListMethod::Append,
         ListMethod::Count,
@@ -265,7 +315,10 @@ impl ListMethod {
     ];
 
     pub fn from_name(name: &str) -> Option<ListMethod> {
-        ListMethod::ALL.into_iter().find(|m| m.name() == name)
+        ListMethod::ALL
+            .into_iter()
+            .chain(ListMethod::DICT)
+            .find(|m| m.name() == name)
     }
 
     pub fn name(self) -> &'static str {
@@ -277,6 +330,10 @@ impl ListMethod {
             ListMethod::Count => "count",
             ListMethod::Reverse => "reverse",
             ListMethod::Sort => "sort",
+            ListMethod::Keys => "keys",
+            ListMethod::Values => "values",
+            ListMethod::Items => "items",
+            ListMethod::HasKey => "has_key",
         }
     }
 }
@@ -365,6 +422,14 @@ pub enum ExprKind {
     Repr {
         value: Box<Expr>,
     },
+    /// A tuple display (dynamic mode only).
+    Tuple {
+        items: Vec<Expr>,
+    },
+    /// A dictionary display (dynamic mode only).
+    Dict {
+        pairs: Vec<(Expr, Expr)>,
+    },
 }
 
 impl Expr {
@@ -389,7 +454,9 @@ impl Expr {
             ExprKind::CallFunction { args, .. }
             | ExprKind::CallBinding { args, .. }
             | ExprKind::CallBuiltin { args, .. }
-            | ExprKind::List { items: args } => args.iter().collect(),
+            | ExprKind::List { items: args }
+            | ExprKind::Tuple { items: args } => args.iter().collect(),
+            ExprKind::Dict { pairs } => pairs.iter().flat_map(|(k, v)| [k, v]).collect(),
             ExprKind::Index { seq, index } => vec![seq, index],
             ExprKind::Slice { seq, lower, upper } => {
                 let mut v = vec![seq.as_ref()];
@@ -425,7 +492,9 @@ impl Expr {
             ExprKind::CallFunction { args, .. }
             | ExprKind::CallBinding { args, .. }
             | ExprKind::CallBuiltin { args, .. }
-            | ExprKind::List { items: args } => args.iter_mut().collect(),
+            | ExprKind::List { items: args }
+            | ExprKind::Tuple { items: args } => args.iter_mut().collect(),
+            ExprKind::Dict { pairs } => pairs.iter_mut().flat_map(|(k, v)| [k, v]).collect(),
             ExprKind::Index { seq, index } => vec![seq, index],
             ExprKind::Slice { seq, lower, upper } => {
                 let mut v = vec![seq.as_mut()];

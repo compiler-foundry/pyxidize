@@ -262,6 +262,31 @@ impl Ord for Value {
     }
 }
 
+/// `a < b` and the other ordering tests, by [`compare`].
+pub fn lt(a: &Value, b: &Value) -> bool {
+    compare(a, b) == Ordering::Less
+}
+
+pub fn le(a: &Value, b: &Value) -> bool {
+    compare(a, b) != Ordering::Greater
+}
+
+pub fn eq(a: &Value, b: &Value) -> bool {
+    compare(a, b) == Ordering::Equal
+}
+
+pub fn ne(a: &Value, b: &Value) -> bool {
+    compare(a, b) != Ordering::Equal
+}
+
+pub fn gt(a: &Value, b: &Value) -> bool {
+    compare(a, b) == Ordering::Greater
+}
+
+pub fn ge(a: &Value, b: &Value) -> bool {
+    compare(a, b) != Ordering::Less
+}
+
 /// `item in seq` (ceval.c cmp_member).
 pub fn contains(item: &Value, seq: &Value, line: u32) -> PyResult<bool> {
     match seq {
@@ -624,7 +649,20 @@ pub fn call_method(recv: &Value, name: &str, args: &[Value], line: u32) -> PyRes
 }
 
 // ---------------------------------------------------------------------------
-// Built-in functions
+// Built-in functions and bindings
+
+/// An int argument for a Rust binding.
+pub fn to_int(v: &Value, line: u32) -> PyResult<i64> {
+    v.as_int().ok_or_else(|| bad_argument(line))
+}
+
+/// A string argument for a Rust binding.
+pub fn to_text(v: &Value, line: u32) -> PyResult<Rc<str>> {
+    match v {
+        Value::Str(s) => Ok(s.clone()),
+        _ => Err(bad_argument(line)),
+    }
+}
 
 pub fn abs(v: &Value, line: u32) -> PyResult<Value> {
     match v {

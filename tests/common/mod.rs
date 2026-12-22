@@ -9,7 +9,20 @@ use pyxidize::host::{BuildProfile, CargoBuildHost, FsProjectWriter, write_and_bu
 use pyxidize::semantics::{TypedModule, ValueType};
 use pyxidize::{Diagnostics, GenOptions, SourceFile};
 
+/// Checks a program in typed mode, where type problems are errors.
 pub fn check(src: &str) -> Result<TypedModule, Diagnostics> {
+    let source = SourceFile::new("test.py", src);
+    let module = pyxidize::parse(&source, &mut NoopObserver)?;
+    pyxidize::semantics::analyze_with(
+        &module,
+        &BindingSet::new(),
+        pyxidize::semantics::Mode::Typed,
+        &mut NoopObserver,
+    )
+}
+
+/// Checks a program in auto mode (the default).
+pub fn check_auto(src: &str) -> Result<TypedModule, Diagnostics> {
     let source = SourceFile::new("test.py", src);
     pyxidize::check(&source, &BindingSet::new(), &mut NoopObserver)
 }

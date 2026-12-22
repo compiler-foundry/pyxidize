@@ -1,0 +1,517 @@
+//! Code generation for dynamic mode (decision D27): every Python value is a
+//! `pyxidize_rt::value::Value` (written `Value`, with the runtime module as
+//! `pv`), and every operation is a runtime call that checks types and raises
+//! 1.0.1's errors.
+
+use crate::semantics::ValueType;
+use crate::semantics::tir::{
+    self, Builtin, ExprKind, ForIter, ListMethod, Stmt, StmtKind, Target, VarRef,
+};
+use crate::syntax::ast::{BinOp, BoolOp, CmpOp, UnaryOp};
+
+use super::{Gen, paren, rust_ident, uses_cx};
+
+impl<'a> Gen<'a> {
+    pub(super) fn d_stmt(&mut self, s: &Stmt) {
+        let line = s.span.line;
+        match &s.kind {
+            StmtKind::If { .. } | StmtKind::While { .. } | StmtKind::For { .. } => {}
+            _ => self.comment_for(s.span, "statement"),
+        }
+        match &s.kind {
+            StmtKind::Pass => {}
+            StmtKind::Expr { value } => {
+                if matches!(value.kind, ExprKind::NoneValue) {
+                    return;
+                }
+                let v = self.d_hoisted(value);
+                self.w.line(&format!("cx.out.expr_value(&{v});"));
+            }
+            StmtKind::Assign { targets, value } => {
+                if let [Target::Var { var }] = targets.as_slice() {
+                    let v = if matches!(var, VarRef::Shared { .. }) {
+                        self.d_hoisted(value)
+                    } else {
+                        self.d_value(value)
+                    };
+                    let assign = self.d_assign_var(var, v);
+                    self.w.line(&assign);
+                } else {
+                    let t = self.tmp("v");
+                    let v = self.d_value(value);
+                    self.w.line(&format!("let {t} = {v};"));
+                    let n = targets.len();
+                    for (i, target) in targets.iter().enumerate() {
+                        let val = if i + 1 < n {
+                            format!("{t}.clone()")
+                        } else {
+                            t.clone()
+                        };
+                        self.d_target(target, val, line);
+                    }
+                }
+            }
+            StmtKind::Print {
+                items,
+                trailing_comma,
+            } => {
+                for item in items {
+                    let v = self.d_hoisted(item);
+                    self.w.line(&format!("cx.out.item_value(&{v});"));
+                }
+                if !trailing_comma {
+                    self.w.line("cx.out.newline();");
+                }
+            }
+            StmtKind::Break => match self.loops.last().cloned().flatten() {
+                Some(label) => self.w.line(&format!("break '{label};")),
+                None => self.w.line("break;"),
+            },
+            StmtKind::Continue => self.w.line("continue;"),
+            StmtKind::Return { value } => match value {
+                Some(v) if !matches!(v.kind, ExprKind::NoneValue) => {
+                    let v = self.d_value(v);
+                    self.w.line(&format!("return Ok({v});"));
+                }
+                _ => self.w.line("return Ok(Value::None);"),
+            },
+            StmtKind::If { branches, orelse } => {
+                for (i, (test, body)) in branches.iter().enumerate() {
+                    self.comment_for(if i == 0 { s.span } else { test.span }, "statement");
+                    let c = self.d_cond(test);
+                    if i == 0 {
+                        self.w.open(&format!("if {c} {{"));
+                    } else {
+                        self.w.reopen(&format!("}} else if {c} {{"));
+                    }
+                    self.d_block(body);
+                }
+                if let Some(body) = orelse {
+                    self.w.reopen("} else {");
+                    self.d_block(body);
+                }
+                self.w.close("}");
+            }
+            StmtKind::While {
+                test,
+                body,
+                orelse,
+                infinite,
+            } => {
+                self.comment_for(s.span, "statement");
+                if *infinite {
+                    self.loops.push(None);
+                    self.w.open("loop {");
+                    self.d_block(body);
+                    self.w.close("}");
+                    self.loops.pop();
+                } else {
+                    let label = orelse.as_ref().map(|_| {
+                        self.labels += 1;
+                        format!("pyx_while_{}", self.labels)
+                    });
+                    if let Some(l) = &label {
+                        self.w.open(&format!("'{l}: {{"));
+                    }
+                    let c = self.d_cond(test);
+                    self.loops.push(label.clone());
+                    self.w.open(&format!("while {c} {{"));
+                    self.d_block(body);
+                    self.w.close("}");
+                    self.loops.pop();
+                    if let Some(orelse) = orelse {
+                        self.w
+                            .line("// else: runs when the loop ends without `break`");
+                        self.d_block(orelse);
+                        self.w.close("}");
+                    }
+                }
+            }
+            StmtKind::For {
+                target,
+                iter,
+                body,
+                orelse,
+            } => {
+                self.comment_for(s.span, "statement");
+                let label = orelse.as_ref().map(|_| {
+                    self.labels += 1;
+                    format!("pyx_for_{}", self.labels)
+                });
+                if let Some(l) = &label {
+                    self.w.open(&format!("'{l}: {{"));
+                }
+                let x = self.tmp("x");
+                let item = match iter {
+                    ForIter::Range { start, stop, step } => {
+                        let a = self.d_value(start);
+                        let b = self.d_value(stop);
+                        let c = self.d_value(step);
+                        self.w.open(&format!(
+                            "for {x} in pv::range_iter(&[{a}, {b}, {c}], {line})? {{"
+                        ));
+                        format!("Value::Int({x})")
+                    }
+                    ForIter::Seq { seq } => {
+                        let st = self.tmp("s");
+                        let n = self.tmp("n");
+                        let v = self.d_value(seq);
+                        self.w.line(&format!("let {st} = {v};"));
+                        self.w.line(&format!("let mut {n} = 0;"));
+                        self.w.open(&format!(
+                            "while let Some({x}) = pv::loop_item(&{st}, {n}, {line})? {{"
+                        ));
+                        self.w.line(&format!("{n} += 1;"));
+                        x.clone()
+                    }
+                };
+                let assign = self.d_assign_var(target, item);
+                self.w.line(&assign);
+                self.loops.push(label.clone());
+                self.d_block(body);
+                self.loops.pop();
+                self.w.close("}");
+                if let Some(orelse) = orelse {
+                    self.w
+                        .line("// else: runs when the loop ends without `break`");
+                    self.d_block(orelse);
+                    self.w.close("}");
+                }
+            }
+        }
+    }
+
+    fn d_block(&mut self, stmts: &[Stmt]) {
+        for s in stmts {
+            self.d_stmt(s);
+        }
+    }
+
+    fn is_checked(&self, var: &VarRef) -> bool {
+        match var {
+            VarRef::Local { name } | VarRef::ModuleLocal { name } => self.checked.contains(name),
+            VarRef::Shared { .. } => false,
+        }
+    }
+
+    fn d_assign_var(&self, var: &VarRef, value: String) -> String {
+        match var {
+            VarRef::Shared { name } => format!("cx.g.{} = Some({value});", rust_ident(name)),
+            VarRef::Local { name } | VarRef::ModuleLocal { name } => {
+                if self.is_checked(var) {
+                    format!("{} = Some({value});", rust_ident(name))
+                } else {
+                    format!("{} = {value};", rust_ident(name))
+                }
+            }
+        }
+    }
+
+    fn d_target(&mut self, target: &Target, value: String, line: u32) {
+        match target {
+            Target::Var { var } => {
+                let assign = self.d_assign_var(var, value);
+                self.w.line(&assign);
+            }
+            Target::Item { seq, index } => {
+                let s = self.d_value(seq);
+                let i = self.d_value(index);
+                self.w
+                    .line(&format!("pv::setitem(&{s}, &{i}, {value}, {line})?;"));
+            }
+            Target::Slice { seq, lower, upper } => {
+                let s = self.d_value(seq);
+                let lo = self.d_bound(lower.as_ref());
+                let hi = self.d_bound(upper.as_ref());
+                self.w.line(&format!(
+                    "pv::setslice(&{s}, {lo}, {hi}, &{value}, {line})?;"
+                ));
+            }
+        }
+    }
+
+    fn d_bound(&mut self, b: Option<&tir::Expr>) -> String {
+        match b {
+            Some(e) => format!("Some(&{})", self.d_value(e)),
+            None => "None".to_string(),
+        }
+    }
+
+    /// Evaluates into a temporary when the expression uses the context, so
+    /// that the statement that follows can borrow `cx` mutably.
+    fn d_hoisted(&mut self, e: &tir::Expr) -> String {
+        let v = self.d_value(e);
+        if uses_cx(e) {
+            let t = self.tmp("v");
+            self.w.line(&format!("let {t} = {v};"));
+            t
+        } else {
+            v
+        }
+    }
+
+    /// An owned `Value`.
+    pub(super) fn d_value(&mut self, e: &tir::Expr) -> String {
+        let line = e.span.line;
+        match &e.kind {
+            ExprKind::Int { value } => format!("Value::Int({value})"),
+            ExprKind::Str { value } => format!("Value::str({value:?})"),
+            ExprKind::NoneValue => "Value::None".to_string(),
+            ExprKind::Var { var } => match var {
+                VarRef::Local { name } | VarRef::ModuleLocal { name } => {
+                    if self.is_checked(var) {
+                        format!("pv::local(&{}, {name:?}, {line})?", rust_ident(name))
+                    } else {
+                        format!("{}.clone()", rust_ident(name))
+                    }
+                }
+                VarRef::Shared { name } => format!(
+                    "pyxidize_rt::global(&cx.g.{}, {name:?}, {line})?",
+                    rust_ident(name)
+                ),
+            },
+            ExprKind::Unary { op, operand } => {
+                let v = self.d_value(operand);
+                let f = match op {
+                    UnaryOp::Neg => "neg",
+                    UnaryOp::Pos => "pos",
+                };
+                format!("pv::{f}(&{v}, {line})?")
+            }
+            ExprKind::Binary { op, left, right } => {
+                let f = match op {
+                    BinOp::Add => "add",
+                    BinOp::Sub => "sub",
+                    BinOp::Mul => "mul",
+                    BinOp::Div => "div",
+                    BinOp::Mod => "rem",
+                };
+                let l = self.d_value(left);
+                let r = self.d_value(right);
+                format!("pv::{f}(&{l}, &{r}, {line})?")
+            }
+            ExprKind::Compare { .. } => {
+                let c = self.d_cond(e);
+                format!("Value::from({c})")
+            }
+            ExprKind::Not { operand } => {
+                let c = self.d_cond(operand);
+                format!("Value::from(!{})", paren(&c))
+            }
+            ExprKind::BoolOp { op, left, right } => {
+                let t = self.tmp("b");
+                let l = self.d_value(left);
+                let r = self.d_value(right);
+                match op {
+                    BoolOp::And => {
+                        format!("{{ let {t} = {l}; if {t}.truth() {{ {r} }} else {{ {t} }} }}")
+                    }
+                    BoolOp::Or => {
+                        format!("{{ let {t} = {l}; if {t}.truth() {{ {t} }} else {{ {r} }} }}")
+                    }
+                }
+            }
+            ExprKind::CallFunction { name, args } => {
+                let call_args: Vec<String> = args.iter().map(|a| self.d_value(a)).collect();
+                if args.iter().any(uses_cx) {
+                    let mut lets = String::new();
+                    let mut names = Vec::new();
+                    for v in call_args {
+                        let t = self.tmp("a");
+                        lets.push_str(&format!("let {t} = {v}; "));
+                        names.push(t);
+                    }
+                    format!(
+                        "{{ {lets}{}(cx, {})? }}",
+                        rust_ident(name),
+                        names.join(", ")
+                    )
+                } else {
+                    let mut all = vec!["cx".to_string()];
+                    all.extend(call_args);
+                    format!("{}({})?", rust_ident(name), all.join(", "))
+                }
+            }
+            ExprKind::CallBinding {
+                name,
+                rust_path,
+                args,
+            } => {
+                let binding = self.module.bindings.iter().find(|b| &b.name == name);
+                let params: Vec<ValueType> = binding.map(|b| b.params.clone()).unwrap_or_default();
+                let mut lets = String::new();
+                let mut vals = Vec::new();
+                for (a, ty) in args.iter().zip(params.iter()) {
+                    let v = self.d_value(a);
+                    let t = self.tmp("a");
+                    match ty {
+                        ValueType::Str => {
+                            lets.push_str(&format!("let {t} = pv::to_text(&{v}, {line})?; "));
+                            vals.push(format!("&{t}"));
+                        }
+                        _ => {
+                            lets.push_str(&format!("let {t} = pv::to_int(&{v}, {line})?; "));
+                            vals.push(t);
+                        }
+                    }
+                }
+                let call = format!("{rust_path}({})", vals.join(", "));
+                let returns = binding
+                    .map(|b| b.returns.clone())
+                    .unwrap_or(ValueType::None);
+                let result = match returns {
+                    ValueType::None => format!("{{ {call}; Value::None }}"),
+                    ValueType::Str => format!("Value::from(String::from({call}))"),
+                    _ => format!("Value::Int({call})"),
+                };
+                format!("{{ {lets}{result} }}")
+            }
+            ExprKind::CallBuiltin { builtin, args } => {
+                let vals: Vec<String> = args.iter().map(|a| self.d_value(a)).collect();
+                match builtin {
+                    Builtin::Len => format!("pv::len(&{}, {line})?", vals[0]),
+                    Builtin::Abs => format!("pv::abs(&{}, {line})?", vals[0]),
+                    Builtin::Str => format!("pv::str_value(&{})", vals[0]),
+                    Builtin::Ord => format!("pv::ord(&{}, {line})?", vals[0]),
+                    Builtin::Chr => format!("pv::chr(&{}, {line})?", vals[0]),
+                    Builtin::Range => format!("pv::range(&[{}], {line})?", vals.join(", ")),
+                }
+            }
+            ExprKind::List { items } => {
+                let vals: Vec<String> = items.iter().map(|i| self.d_value(i)).collect();
+                format!("Value::list(vec![{}])", vals.join(", "))
+            }
+            ExprKind::Tuple { items } => {
+                let vals: Vec<String> = items.iter().map(|i| self.d_value(i)).collect();
+                format!("Value::tuple(vec![{}])", vals.join(", "))
+            }
+            ExprKind::Dict { pairs } => {
+                let vals: Vec<String> = pairs
+                    .iter()
+                    .map(|(k, v)| {
+                        let k = self.d_value(k);
+                        let v = self.d_value(v);
+                        format!("({k}, {v})")
+                    })
+                    .collect();
+                format!(
+                    "Value::Dict(pv::Dict::from_pairs(vec![{}], {line})?)",
+                    vals.join(", ")
+                )
+            }
+            ExprKind::Index { seq, index } => {
+                let s = self.d_value(seq);
+                let i = self.d_value(index);
+                format!("pv::getitem(&{s}, &{i}, {line})?")
+            }
+            ExprKind::Slice { seq, lower, upper } => {
+                let s = self.d_value(seq);
+                let lo = self.d_bound(lower.as_deref());
+                let hi = self.d_bound(upper.as_deref());
+                format!("pv::getslice(&{s}, {lo}, {hi}, {line})?")
+            }
+            ExprKind::MethodCall {
+                receiver,
+                method,
+                args,
+            } => {
+                // The object is evaluated before the arguments, as in 1.0.1.
+                let r = self.d_value(receiver);
+                let vals: Vec<String> = args.iter().map(|a| self.d_value(a)).collect();
+                let name = method_name(*method);
+                if uses_cx(receiver) || args.iter().any(uses_cx) {
+                    let tr = self.tmp("r");
+                    let ta = self.tmp("a");
+                    format!(
+                        "{{ let {tr} = {r}; let {ta} = [{}]; pv::call_method(&{tr}, {name:?}, &{ta}, {line})? }}",
+                        vals.join(", ")
+                    )
+                } else {
+                    format!(
+                        "pv::call_method(&{r}, {name:?}, &[{}], {line})?",
+                        vals.join(", ")
+                    )
+                }
+            }
+            ExprKind::Repr { value } => {
+                let v = self.d_value(value);
+                format!("pv::repr_value(&{v})")
+            }
+        }
+    }
+
+    /// A `bool` for a condition.
+    fn d_cond(&mut self, e: &tir::Expr) -> String {
+        match &e.kind {
+            ExprKind::Compare { first, rest } => self.d_compare(first, rest),
+            ExprKind::Not { operand } => {
+                let c = self.d_cond(operand);
+                format!("!{}", paren(&c))
+            }
+            ExprKind::BoolOp { op, left, right } => {
+                let l = self.d_cond(left);
+                let r = self.d_cond(right);
+                let sym = match op {
+                    BoolOp::And => "&&",
+                    BoolOp::Or => "||",
+                };
+                format!("{} {sym} {}", paren(&l), paren(&r))
+            }
+            ExprKind::Int { value } => (*value != 0).to_string(),
+            _ => {
+                let v = self.d_value(e);
+                format!("{}.truth()", paren(&v))
+            }
+        }
+    }
+
+    fn d_compare(&mut self, first: &tir::Expr, rest: &[(CmpOp, tir::Expr)]) -> String {
+        let line = first.span.line;
+        if let [(op, right)] = rest {
+            let l = self.d_value(first);
+            let r = self.d_value(right);
+            return pair(*op, &format!("&{l}"), &format!("&{r}"), line);
+        }
+        // A chain: each operand evaluated once, left to right, stopping at
+        // the first false comparison.
+        let first_t = self.tmp("c");
+        let first_v = self.d_value(first);
+        let mut out = format!("{{ let {first_t} = {first_v}; ");
+        let mut closers = String::new();
+        let mut prev = first_t;
+        for (i, (op, operand)) in rest.iter().enumerate() {
+            let t = self.tmp("c");
+            let v = self.d_value(operand);
+            out.push_str(&format!("let {t} = {v}; "));
+            let test = pair(*op, &format!("&{prev}"), &format!("&{t}"), line);
+            if i + 1 == rest.len() {
+                out.push_str(&test);
+            } else {
+                out.push_str(&format!("if {test} {{ "));
+                closers.push_str(" } else { false }");
+            }
+            prev = t;
+        }
+        out.push_str(&closers);
+        out.push_str(" }");
+        out
+    }
+}
+
+/// One comparison of two `&Value` expressions.
+fn pair(op: CmpOp, l: &str, r: &str, line: u32) -> String {
+    match op {
+        CmpOp::Lt => format!("pv::lt({l}, {r})"),
+        CmpOp::Le => format!("pv::le({l}, {r})"),
+        CmpOp::Eq => format!("pv::eq({l}, {r})"),
+        CmpOp::Ne => format!("pv::ne({l}, {r})"),
+        CmpOp::Gt => format!("pv::gt({l}, {r})"),
+        CmpOp::Ge => format!("pv::ge({l}, {r})"),
+        CmpOp::In => format!("pv::contains({l}, {r}, {line})?"),
+        CmpOp::NotIn => format!("!pv::contains({l}, {r}, {line})?"),
+    }
+}
+
+fn method_name(m: ListMethod) -> &'static str {
+    m.name()
+}
