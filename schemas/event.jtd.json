@@ -33,7 +33,10 @@
         "subject": { "enum": ["variable", "global", "parameter", "return"] },
         "scope": { "type": "string" },
         "name": { "type": "string" },
-        "ty": { "enum": ["int", "str", "None"] },
+        "ty": {
+          "type": "string",
+          "metadata": { "description": "A type name: int, str, None, or list of T (for example \"list of list of int\")." }
+        },
         "location": { "ref": "location" },
         "reason": { "type": "string" }
       }
@@ -42,7 +45,10 @@
       "properties": {
         "name": { "type": "string" },
         "params": { "elements": { "type": "string" } },
-        "returns": { "enum": ["int", "str", "None"] },
+        "returns": {
+          "type": "string",
+          "metadata": { "description": "A type name, as for type_resolved.ty." }
+        },
         "locals": { "type": "uint32" },
         "location": { "ref": "location" }
       }
