@@ -77,7 +77,7 @@ a pending line ended at exit and before tracebacks.
 The format follows `Python/traceback.c`, but only the line where the error
 happened is tracked.
 
-## D12. One crate, generated runtime copied into each project
+## D12. One crate, generated runtime copied into each project (revised by D26)
 
 The generated program depends only on its own `pyxidize_rt.rs` and binding
 crates, so it builds offline and does not depend on the compiler's version.
@@ -190,6 +190,19 @@ item and slice assignment, `+` and `*` on lists, and `in`/`not in` for
 strings and lists. `is` waits for the dynamic runtime, where identity means
 something. `sort()` with a comparison function waits for functions as values
 (0.6.0).
+
+## D26. Generated projects carry a copy of the runtime crate
+
+Decided 2026-12-22, for 0.3.0 (carries out D18). The runtime is now a crate,
+`pyxidize-runtime` (`runtime/` in the workspace; its source is in
+`src/runtime/` so that it ships inside the `pyxidize` package). `emit` writes
+a copy of it into `pyxidize-runtime/` in the generated project, and the
+program depends on it by path. Depending on a crates.io version instead
+would need the network on the first build, which breaks the offline rule;
+the copy keeps every project self-contained and pinned to the compiler that
+made it. A crates.io option can come later, once the runtime is published.
+The generated `main.rs` says `use pyxidize_runtime as pyxidize_rt;`, so
+generated code reads as before.
 
 ## Open questions for the maintainer
 

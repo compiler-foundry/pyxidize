@@ -30,7 +30,7 @@ pyxidize build SOURCE --out-dir DIR [OPTIONS]
 |---|---|
 | `Cargo.toml` | A standalone package with its own `[workspace]` |
 | `src/main.rs` | The generated program |
-| `src/pyxidize_rt.rs` | Run-time support, copied into every project |
+| `pyxidize-runtime/` | A copy of the `pyxidize-runtime` crate (run-time support), so the project builds offline |
 | `pyxidize-map.json` | The source map |
 | `.pyxidize-generated` | The marker that allows regeneration |
 

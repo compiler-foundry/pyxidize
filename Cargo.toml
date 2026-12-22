@@ -23,6 +23,9 @@ include = [
 [lib]
 path = "src/lib.rs"
 
+[workspace]
+members = [".", "runtime"]
+
 [[bin]]
 name = "pyxidize"
 path = "src/main.rs"

@@ -117,9 +117,9 @@ A generated project contains:
 - `src/main.rs`: one Rust function per Python function, `run()` for the
   module body, and `main()`; every statement is preceded by a
   `// py N: source text` comment;
-- `src/pyxidize_rt.rs`: the runtime support (checked arithmetic, `print`
-  soft spaces, string conversion, tracebacks), copied from
-  `src/codegen/template/`;
+- `pyxidize-runtime/`: a copy of the `pyxidize-runtime` crate (checked
+  arithmetic, lists, `print` soft spaces, string conversion, tracebacks),
+  whose source the compiler embeds from `src/runtime/` (decision D26);
 - `pyxidize-map.json`: the source map (generated line → Python line and
   column; schema in `schemas/source-map.jtd.json`);
 - `.pyxidize-generated`: the marker that allows later regeneration.
@@ -133,8 +133,8 @@ The modules are shaped to become crates when a second user appears:
 
 - `pyxidize-syntax` (source, diagnostics, tokenizer, parser, AST): useful
   alone for tools that read 1.0.1 code;
-- `pyxidize-runtime` (today's `pyxidize_rt.rs`, later the dynamic `Value`
-  runtime);
+- `pyxidize-runtime`: done in 0.3.0 (`runtime/` in the workspace; the
+  dynamic `Value` runtime grows there);
 - `pyxidize-codegen` with profiles as plug-ins;
 - `pyxidize` keeps the CLI and the stage-chaining API.
 

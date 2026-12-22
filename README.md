@@ -128,7 +128,8 @@ Lines of compiler decisions; `-` for standard output), `--package NAME`,
 `--debug`.
 
 **Output locations.** `emit` and `build` write `Cargo.toml`, `src/main.rs`,
-`src/pyxidize_rt.rs`, `pyxidize-map.json` and a `.pyxidize-generated` marker
+a `pyxidize-runtime/` copy of the runtime crate, `pyxidize-map.json` and a
+`.pyxidize-generated` marker
 into `DIR`. `build` compiles into `DIR/target` and prints
 `DIR/target/release/<package>` (or `debug` with `--debug`). The package name
 comes from the source file name (`fib.py` → `fib`).

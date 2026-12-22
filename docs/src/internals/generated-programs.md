@@ -10,9 +10,11 @@ out/fib/
 ├── .pyxidize-generated     marker: allows `emit` to write here again
 ├── Cargo.toml              standalone package with its own [workspace]
 ├── pyxidize-map.json       source map
+├── pyxidize-runtime/       copy of the pyxidize-runtime crate (path dependency)
+│   ├── Cargo.toml
+│   └── src/lib.rs
 └── src/
-    ├── main.rs             the program
-    └── pyxidize_rt.rs      run-time support
+    └── main.rs             the program (`use pyxidize_runtime as pyxidize_rt;`)
 ```
 
 ## `main.rs`
@@ -53,7 +55,7 @@ Module variables that no function uses are plain Rust locals of `run`.
 Python names are kept; names that clash with Rust keywords or with the
 program's own names (`cx`, `run`, `main`, …) get a `_py` suffix.
 
-## `pyxidize_rt.rs`
+## The runtime crate
 
 The runtime module implements what the profile keeps from 1.0.1:
 

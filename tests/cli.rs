@@ -69,7 +69,8 @@ fn emit_writes_project_and_refuses_foreign_directories() {
         ".pyxidize-generated",
         "Cargo.toml",
         "src/main.rs",
-        "src/pyxidize_rt.rs",
+        "pyxidize-runtime/Cargo.toml",
+        "pyxidize-runtime/src/lib.rs",
         "pyxidize-map.json",
     ] {
         assert!(out_dir.join(f).is_file(), "missing {f}");
