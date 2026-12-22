@@ -43,7 +43,12 @@ pub fn param_type(m: &TypedModule, func: &str, param: &str) -> ValueType {
         .iter()
         .find(|f| f.name == func)
         .expect("function");
-    f.params.iter().find(|p| p.name == param).expect("param").ty
+    f.params
+        .iter()
+        .find(|p| p.name == param)
+        .expect("param")
+        .ty
+        .clone()
 }
 
 pub fn return_type(m: &TypedModule, func: &str) -> ValueType {
@@ -52,6 +57,7 @@ pub fn return_type(m: &TypedModule, func: &str) -> ValueType {
         .find(|f| f.name == func)
         .expect("function")
         .returns
+        .clone()
 }
 
 pub fn repo_root() -> PathBuf {
@@ -78,6 +84,8 @@ pub fn fixture_bindings() -> BindingSet {
 
 pub struct Run {
     pub stdout: String,
+    /// The bytes written to standard output.
+    pub raw: Vec<u8>,
     pub stderr: String,
     pub code: Option<i32>,
 }
@@ -104,6 +112,7 @@ pub fn build_and_run(name: &str, src: &str, bindings: &BindingSet) -> Run {
     let output = Command::new(&out.binary).output().expect("run binary");
     Run {
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        raw: output.stdout.clone(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         code: output.status.code(),
     }

@@ -1,8 +1,9 @@
 //! The compilation profile: how dynamic Python 1.0.1 semantics are resolved
 //! into Rust representations for this release.
 //!
-//! A profile is a named, versioned set of decisions. 0.1.0 has exactly one,
-//! [`Profile::V0_1`]; it is recorded in every generated program and its
+//! A profile is a named, versioned set of decisions. Each release has
+//! exactly one, [`Profile::CURRENT`]; it is recorded in every generated
+//! program and its
 //! decisions are reported as `representation_selected` events. Future
 //! releases can add profiles (for example a dynamic-value profile that runs
 //! any 1.0.1 script) without changing the front end.
@@ -18,15 +19,27 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// The profile of 0.1.0: ints, ASCII strings and None.
     pub const V0_1: Profile = Profile {
         name: "pyxidize-0.1",
         python: "1.0.1",
         summary: "statically typed subset: int (i64, checked), str (ASCII), None for procedures",
     };
+
+    /// The profile of 0.2.0: adds lists, `for` loops, indexing and slicing,
+    /// and byte strings.
+    pub const V0_2: Profile = Profile {
+        name: "pyxidize-0.2",
+        python: "1.0.1",
+        summary: "statically typed subset: int (i64, checked), str (bytes), lists of one type (shared), None for procedures",
+    };
+
+    /// The profile this release compiles with.
+    pub const CURRENT: Profile = Profile::V0_2;
 }
 
 impl Default for Profile {
     fn default() -> Self {
-        Profile::V0_1
+        Profile::CURRENT
     }
 }

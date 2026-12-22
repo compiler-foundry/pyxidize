@@ -16,11 +16,13 @@ and `= note:` lines with reasons.
 | E308 | Undefined name, often `True`/`False` | Define it; use `1`/`0` |
 | E309 | Module code calls `f()` above `def f` | Move the call below the `def` |
 | E310 | Variable assigned only on some paths | Assign it before the `if`, or in every branch |
-| E401 | One name with two types | Use separate names, or convert with `str()` |
-| E402 | Nothing fixes a type (e.g. an uncalled function's parameter) | Call the function, or use the parameter in an operation |
+| E401 | One name with two types; a list with two item types; `s[0] = 'x'` on a string | Use separate names, convert with `str()`, build a new string |
+| E402 | Nothing fixes a type (an uncalled function's parameter, an empty list nothing fills) | Call the function, use the parameter, or append to the list |
 | E403 | `a * b` with both types unknown | Fix one operand's type elsewhere |
 | E404 | A procedure's result used as a value | Make the function `return` a value, or call it as a statement |
+| E405 | Indexing, `len()`, `in` or `for` on an int | Use a str or a list |
 | E406 | Wrong argument count | Match the definition |
+| E407 | Not a list method (`x.push`, `s.upper()`) | Use 1.0.1's list methods; string functions come with `import string` in 0.5.0 |
 | E5xx | Valid 1.0.1, outside the profile | Rewrite with supported constructs (see language.md) |
 
 The full table is in the book: `docs/src/language/diagnostics.md`.

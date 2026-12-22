@@ -60,5 +60,13 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## New in 0.2.0
+
+0.2.0 adds lists (shared between names, as in
+1.0.1, each with one inferred item type) and their methods, `for` loops over
+lists, strings and `range()`, indexing and slicing, `in` and `not in`,
+backquotes, `ord()` and `chr()`, and byte strings. The
+[language profile](language/profile.md) describes 0.2.0.
+
 Start with [Getting started](guide/getting-started.md), or read
 [the language profile](language/profile.md) for the exact rules.

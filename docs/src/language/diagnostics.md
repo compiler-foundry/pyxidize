@@ -19,7 +19,7 @@ Ranges:
 - `E2xx`: syntax that is not Python 1.0.1;
 - `E3xx`: names and scopes;
 - `E4xx`: types;
-- `E5xx`: valid Python 1.0.1 outside the 0.1.0 profile;
+- `E5xx`: valid Python 1.0.1 outside the current profile;
 - `E6xx`: reserved for binding errors.
 
 ## E1xx: lexical
@@ -45,7 +45,7 @@ Ranges:
 | E205 | Invalid syntax (the message says what was expected). |
 | E206 | Unexpected indentation. |
 | E207 | `else`, `elif`, `except` or `finally` without a matching statement. |
-| E208 | Assignment to something other than a name. |
+| E208 | Assignment to something other than a name, an item or a slice (for example a function call). |
 | E209 | A block was expected after `:`. |
 | E210 | Adjacent string literals; 1.0.1 does not join them. |
 | E211 | `return` outside a function. |
@@ -71,34 +71,43 @@ Ranges:
 |---|---|
 | E401 | Type conflict: one name, parameter or result would need two types. The notes give the reason for each. |
 | E402 | A type cannot be inferred: nothing in the program fixes it. |
-| E403 | An ambiguous `*`: it could be int × int, str × int or int × str. |
+| E403 | An ambiguous `*`: it could be int × int, str × int, int × str, list × int or int × list. |
 | E404 | None (a procedure's result) used where a value is needed. |
+| E405 | Indexing, slicing, `len()`, `in` or a `for` loop on a value that is neither a string nor a list. |
 | E406 | Wrong number of arguments. |
+| E407 | A method that lists do not have (strings have no methods in 1.0.1). |
 
-## E5xx: outside the 0.1.0 profile
+Since 0.2.0, `E401` also covers a list with items of two types, a list that
+would contain itself, and changing a string in place (`s[0] = 'x'`), and
+`E402` covers an empty list that nothing fills.
+
+## E5xx: outside the profile
 
 These programs are valid Python 1.0.1; a later Pyxidize may accept them.
+Codes that a later release made unnecessary are kept, marked *retired*, and
+never reused.
 
 | Code | Construct |
 |---|---|
 | E501 | Floating-point literals |
 | E502 | Long integer literals (`10L`) |
 | E503 | Decimal literals with a leading zero and an 8 or 9 (1.0.1 reads them as floats) |
-| E504 | Non-ASCII characters in strings |
-| E510 | `for`, `try` and `class` statements |
+| E504 | *Retired in 0.2.0* (non-ASCII characters in strings; strings are byte strings now) |
+| E510 | `try` and `class` statements (`for` was accepted in 0.2.0) |
 | E511 | Tuples |
 | E512 | `del`, `import`, `from`, `raise`, `exec`, `access` |
 | E513 | `*args` and tuple parameters |
 | E514 | `lambda` |
-| E515 | `in`, `not in`, `is` |
+| E515 | `is` and `is not` (`in` and `not in` were accepted in 0.2.0) |
 | E516 | Bitwise operators: `\|`, `^`, `&`, `<<`, `>>`, `~` |
 | E517 | Calling the result of an expression |
-| E518 | Attribute access |
-| E519 | Indexing and slicing |
-| E520 | Lists and dictionaries |
-| E521 | Backquote string conversion |
+| E518 | Attribute access other than a list method call |
+| E519 | *Retired in 0.2.0* (indexing and slicing) |
+| E520 | Dictionaries (lists were accepted in 0.2.0) |
+| E521 | *Retired in 0.2.0* (backquote string conversion) |
 | E522 | Conditional function definitions |
 | E523 | Nested function definitions |
-| E524 | Functions used as values, or variables called as functions |
+| E524 | Functions used as values, variables called as functions, or `sort()` with a comparison function |
+| E525 | An item or slice as the target of a `for` loop (`for a[0] in x:`) |
 
 Each `E5xx` also produces an `unsupported_construct` event.

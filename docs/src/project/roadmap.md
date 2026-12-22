@@ -1,0 +1,120 @@
+# Roadmap
+
+Pyxidize grows from the typed subset of 0.1.0 toward the real goal: running
+any Python 1.0.1-era script as a native Rust binary. The releases up to
+0.10.0 take it there in steps, and 0.10.0 measures the result against
+Python 1.0.1's own test suite. Each one keeps the same pipeline (parse, analyze,
+generate, build), the same diagnostics style, and the rule that behaviour
+comes from Python 1.0.1, not from modern Python.
+
+This is a plan, not a promise of dates. Pyxidize is a solo project for now,
+and the order may change as the work teaches us things.
+
+## 0.2.0: loops and lists
+
+Released on 2026-12-22.
+
+- `for` loops over `range()`, lists and strings.
+- Lists of one type, with indexing and slicing, item and slice assignment,
+  and the seven 1.0.1 list methods (decision D25).
+- Indexing and slicing for strings.
+- `len()` for lists as well as strings.
+- The built-ins `ord()` and `chr()`, and backquote string conversion.
+- `in` and `not in` for strings and lists (D25).
+- Strings become byte strings (D22).
+
+The `string` module (`split`, `join`, `strip`, `upper`, `lower`, `atoi`)
+waits for `import` in 0.5.0, so scripts keep writing `import string` as they
+did in 1994 (see decision D17).
+
+Programs still have one type per name, as in 0.1.0. This release makes
+ordinary small scripts (counting, searching, building lists) work without
+rewriting `for` as `while`.
+
+## 0.3.0: the dynamic runtime
+
+- A value type that can hold anything, so a variable can change type, as it
+  can in Python 1.0.1.
+- `None` as an ordinary value: stored, passed, compared and printed.
+- Tuples and dictionaries. Dictionaries keep insertion order, a documented
+  difference from 1.0.1 (decision D19).
+- The runtime moves into its own crate, `pyxidize-runtime`, which compiled
+  programs depend on instead of a copied module (decision D18).
+
+This is the big turn from "typed subset" to "real Python". Static type
+inference stays, but as an optimisation: where a type can be proven, the
+generated Rust keeps using plain `i64` and `String`.
+
+The dynamic runtime comes at 0.3.0 and not later on purpose: exceptions and
+classes are much easier to build on it than on fixed types.
+
+## 0.4.0: errors and numbers
+
+- `try`, `except`, `finally` and `raise`, with 1.0.1's exception rules
+  (exceptions in 1.0.1 are strings).
+- Floating-point numbers.
+- Long integers (`10L`).
+- `%` string formatting.
+
+## 0.5.0: programs
+
+- Classes and methods.
+- `import` of your own modules.
+- A small standard library: `sys`, `string` and `math`. The `string` module
+  brings `split`, `join`, `strip`, `upper`, `lower` and `atoi`.
+
+With 0.5.0, most small and medium 1.0.1-era scripts should compile.
+
+## 0.6.0: full functions
+
+- `lambda`, and the built-ins `map()`, `filter()`, `reduce()` and `apply()`.
+- `*args` (1.0.1 writes it as the last parameter: `def f(a, *rest):`) and
+  tuple parameters (`def f((x, y)):`).
+- `global`, `del`, and tuple unpacking in assignments and `for` loops.
+
+Scopes stay exactly as in 1.0.1: a name is local, global or built-in, with
+no nested scopes. A `lambda` inside a function cannot see that function's
+variables, and old scripts pass them in by hand.
+
+1.0.1 has no default argument values (`def f(x=1):` is a syntax error in
+1.0.1), so Pyxidize does not add them to the Python 1 profile.
+
+## 0.7.0: command-line tools
+
+- File objects: `open()`, `read()`, `readline()`, `readlines()`, `write()`
+  and `close()`.
+- `sys.argv`, `sys.stdin`, `sys.stdout`, `sys.stderr` and `sys.exit()`.
+- `os` and `posix`, `time`, `getopt` and `glob`.
+
+With 0.7.0, the typical 1994 Unix script (read files, take options, print a
+report) should compile and run.
+
+## 0.8.0: text and binary data
+
+- The old `regex` module and `regsub`, with their Emacs-style patterns.
+  Python 1.0.1 has no `re` module.
+- `struct` and `array`.
+
+## 0.9.0: dynamic features
+
+- `getattr()`, `setattr()`, `hasattr()`, `dir()` and `__dict__`.
+- A decision on `eval`, `exec` and `execfile()`. They need a small
+  interpreter built into each binary. The alternative is to refuse them at
+  compile time with a clear diagnostic. This release picks one and records
+  why.
+
+## 0.10.0: conformance and speed
+
+- Run Python 1.0.1's own `Lib/test` suite and the `Demo/` scripts through
+  Pyxidize, and publish the pass rate with each release from then on.
+- Compile values to plain Rust types (`i64`, `f64`, `String`, `Vec`)
+  wherever the compiler can prove the type, so typed code runs at Rust
+  speed while the rest stays dynamic.
+
+## After 0.10.0
+
+Sockets, threads and the GUI modules (`stdwin`) come later, because most
+1.0.1-era scripts do not use them. The [architecture](../internals/architecture.md)
+chapter describes the longer path. Once Python 1 works end to end, the same
+libraries can carry a Python 2.x front end, and later an up-to-date
+Python 3.x one.

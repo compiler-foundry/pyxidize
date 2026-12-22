@@ -1,7 +1,7 @@
 //! Recursive-descent parser for the supported subset of Python 1.0.1.
 //!
 //! The grammar follows 1.0.1's `Grammar/Grammar`. Valid 1.0.1 constructs
-//! outside the 0.1.0 profile are recognised and rejected with an `E5xx`
+//! outside the 0.2.0 profile are recognised and rejected with an `E5xx`
 //! diagnostic that names the construct; syntax that 1.0.1 itself would
 //! reject gets an `E2xx` diagnostic. After an error the parser skips to the
 //! end of the logical line (and over a block that follows), so one run can
@@ -158,7 +158,7 @@ impl Parser {
         span: Span,
         hint: &str,
     ) -> Reported {
-        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.1.0 profile");
+        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.2.0 profile");
         let mut d = Diagnostic::error(code, reason.clone(), span);
         if !hint.is_empty() {
             d = d.with_note(hint);
@@ -244,9 +244,9 @@ impl Parser {
             TokenKind::Keyword("if") => self.if_stmt().map(|s| out.push(s)),
             TokenKind::Keyword("while") => self.while_stmt().map(|s| out.push(s)),
             TokenKind::Keyword("def") => self.funcdef().map(|s| out.push(s)),
-            TokenKind::Keyword(kw @ ("for" | "try" | "class")) => {
+            TokenKind::Keyword("for") => self.for_stmt().map(|s| out.push(s)),
+            TokenKind::Keyword(kw @ ("try" | "class")) => {
                 let (construct, hint) = match *kw {
-                    "for" => ("`for` loops", "use a `while` loop with a counter"),
                     "try" => ("`try` statements (exceptions)", ""),
                     _ => ("classes", ""),
                 };
@@ -392,19 +392,30 @@ impl Parser {
         let value = exprs.pop().expect("at least two expressions");
         let mut targets = Vec::new();
         for target in exprs {
+            let span = target.span;
             match target.kind {
-                ExprKind::Name { id } => targets.push(Name {
-                    id,
-                    span: target.span,
+                ExprKind::Name { id } => targets.push(Target::Name {
+                    name: Name { id, span },
                 }),
-                ExprKind::Call { .. } => {
-                    return Err(self.error("E208", "can't assign to a function call", target.span));
+                ExprKind::Index { seq, index } => targets.push(Target::Item {
+                    seq: *seq,
+                    index: *index,
+                    span,
+                }),
+                ExprKind::Slice { seq, lower, upper } => targets.push(Target::Slice {
+                    seq: *seq,
+                    lower: lower.map(|e| *e),
+                    upper: upper.map(|e| *e),
+                    span,
+                }),
+                ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+                    return Err(self.error("E208", "can't assign to a function call", span));
                 }
                 _ => {
                     return Err(self.error(
                         "E208",
-                        "can't assign to an expression; only names can be assigned",
-                        target.span,
+                        "can't assign to an expression; only names, items and slices can be assigned",
+                        span,
                     ));
                 }
             }
@@ -495,6 +506,62 @@ impl Parser {
         };
         Ok(Stmt {
             kind: StmtKind::While { test, body, orelse },
+            span: start.to(self.prev_span()),
+        })
+    }
+
+    fn for_stmt(&mut self) -> PResult<Stmt> {
+        let start = self.advance().span;
+        let target = self.expr()?;
+        if self.is_op(",") {
+            let span = self.span();
+            return Err(self.unsupported(
+                "tuple targets in `for` loops",
+                "E511",
+                span,
+                "loop over one name",
+            ));
+        }
+        let target = match target.kind {
+            ExprKind::Name { id } => Name {
+                id,
+                span: target.span,
+            },
+            ExprKind::Index { .. } | ExprKind::Slice { .. } => {
+                return Err(self.unsupported(
+                    "item or slice targets in `for` loops",
+                    "E525",
+                    target.span,
+                    "loop over a name and assign the item in the body",
+                ));
+            }
+            _ => {
+                return Err(self.error("E208", "can't assign to this expression", target.span));
+            }
+        };
+        if !self.eat_kw("in") {
+            return Err(self.syntax_error("expected `in`".into()));
+        }
+        let iter = self.test()?;
+        if self.is_op(",") {
+            let span = self.span();
+            return Err(self.unsupported("tuples", "E511", span, "loop over a list or a string"));
+        }
+        self.expect_op(":")?;
+        let body = self.suite()?;
+        let orelse = if self.eat_kw("else") {
+            self.expect_op(":")?;
+            Some(self.suite()?)
+        } else {
+            None
+        };
+        Ok(Stmt {
+            kind: StmtKind::For {
+                target,
+                iter,
+                body,
+                orelse,
+            },
             span: start.to(self.prev_span()),
         })
     }
@@ -605,13 +672,10 @@ impl Parser {
             TokenKind::Op("!=") | TokenKind::Op("<>") => CmpOp::Ne,
             TokenKind::Op("<=") => CmpOp::Le,
             TokenKind::Op(">=") => CmpOp::Ge,
-            TokenKind::Keyword("in") => {
-                let span = self.span();
-                return Err(self.unsupported("the `in` operator", "E515", span, ""));
-            }
+            TokenKind::Keyword("in") => CmpOp::In,
             TokenKind::Keyword("not") if matches!(self.peek_kind(1), TokenKind::Keyword("in")) => {
-                let span = self.span();
-                return Err(self.unsupported("the `not in` operator", "E515", span, ""));
+                self.advance();
+                CmpOp::NotIn
             }
             TokenKind::Keyword("is") => {
                 let span = self.span();
@@ -752,9 +816,85 @@ impl Parser {
         self.trailers(atom)
     }
 
+    fn call_args(&mut self) -> PResult<(Vec<Expr>, Span)> {
+        self.expect_op("(")?;
+        let mut args = Vec::new();
+        while !self.is_op(")") {
+            args.push(self.test()?);
+            if !self.eat_op(",") {
+                break;
+            }
+        }
+        let close = self.expect_op(")")?;
+        Ok((args, close))
+    }
+
     fn trailers(&mut self, atom: Expr) -> PResult<Expr> {
         let mut e = atom;
         loop {
+            if self.is_op(".") {
+                let dot = self.advance().span;
+                let method = self.name()?;
+                if !self.is_op("(") {
+                    return Err(self.unsupported(
+                        "attribute access",
+                        "E518",
+                        dot.to(method.span),
+                        "only method calls such as `items.append(x)` are supported",
+                    ));
+                }
+                let (args, close) = self.call_args()?;
+                let span = e.span.to(close);
+                e = Expr {
+                    kind: ExprKind::MethodCall {
+                        receiver: Box::new(e),
+                        method,
+                        args,
+                    },
+                    span,
+                };
+                continue;
+            }
+            if self.is_op("[") {
+                self.advance();
+                let lower = if self.is_op(":") {
+                    None
+                } else {
+                    Some(Box::new(self.test()?))
+                };
+                if self.eat_op(":") {
+                    let upper = if self.is_op("]") {
+                        None
+                    } else {
+                        Some(Box::new(self.test()?))
+                    };
+                    let close = self.expect_op("]")?;
+                    let span = e.span.to(close);
+                    e = Expr {
+                        kind: ExprKind::Slice {
+                            seq: Box::new(e),
+                            lower,
+                            upper,
+                        },
+                        span,
+                    };
+                } else {
+                    if self.is_op(",") {
+                        let span = self.span();
+                        return Err(self.unsupported("tuples", "E511", span, ""));
+                    }
+                    let close = self.expect_op("]")?;
+                    let span = e.span.to(close);
+                    e = Expr {
+                        kind: ExprKind::Index {
+                            seq: Box::new(e),
+                            index: lower.expect("an index before `]`"),
+                        },
+                        span,
+                    };
+                }
+                continue;
+            }
             if self.is_op("(") {
                 let ExprKind::Name { id } = &e.kind else {
                     let span = self.span();
@@ -783,12 +923,6 @@ impl Parser {
                     kind: ExprKind::Call { func, args },
                     span,
                 };
-            } else if self.is_op(".") {
-                let span = self.span();
-                return Err(self.unsupported("attribute access", "E518", span, ""));
-            } else if self.is_op("[") {
-                let span = self.span();
-                return Err(self.unsupported("indexing and slicing", "E519", span, ""));
             } else {
                 return Ok(e);
             }
@@ -844,14 +978,37 @@ impl Parser {
                     span: token.span.to(close),
                 })
             }
-            TokenKind::Op("[") => Err(self.unsupported("lists", "E520", token.span, "")),
+            TokenKind::Op("[") => {
+                self.advance();
+                let mut items = Vec::new();
+                while !self.is_op("]") {
+                    items.push(self.test()?);
+                    if !self.eat_op(",") {
+                        break;
+                    }
+                }
+                let close = self.expect_op("]")?;
+                Ok(Expr {
+                    kind: ExprKind::List { items },
+                    span: token.span.to(close),
+                })
+            }
             TokenKind::Op("{") => Err(self.unsupported("dictionaries", "E520", token.span, "")),
-            TokenKind::Op("`") => Err(self.unsupported(
-                "backquote string conversion",
-                "E521",
-                token.span,
-                "use the built-in `str()`",
-            )),
+            TokenKind::Op("`") => {
+                self.advance();
+                let value = self.test()?;
+                if self.is_op(",") {
+                    let span = self.span();
+                    return Err(self.unsupported("tuples", "E511", span, ""));
+                }
+                let close = self.expect_op("`")?;
+                Ok(Expr {
+                    kind: ExprKind::Repr {
+                        value: Box::new(value),
+                    },
+                    span: token.span.to(close),
+                })
+            }
             TokenKind::Keyword("lambda") => {
                 Err(self.unsupported("lambda expressions", "E514", token.span, ""))
             }

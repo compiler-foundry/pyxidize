@@ -92,6 +92,23 @@ in place, tested and replaceable.
 
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
+
+## New in 0.2.0
+
+0.2.0 is the first step of the [roadmap](#roadmap). It adds:
+
+- **Lists:** list displays, indexing, slicing, item and slice assignment,
+  `+` and `*`, comparison, and all seven 1.0.1 list methods (`append`,
+  `insert`, `remove`, `index`, `count`, `reverse`, `sort`). Lists are shared
+  between names, as in 1.0.1, and each holds one inferred item type.
+- **`for` loops** over lists, strings and `range()`, with `else`, reading
+  the sequence by index as 1.0.1 does.
+- **Strings as sequences:** indexing, slicing, `for c in s`, `c in s`,
+  `ord()`, `chr()`, and backquotes. Strings are byte strings now, so any
+  byte from 0 to 255 works.
+- New run-time errors with 1.0.1's messages: `IndexError`, `ValueError`,
+  `TypeError`.
+
 ## Install and use
 
 Pyxidize needs a Rust toolchain (edition 2024, Rust 1.85 or later; the
@@ -184,14 +201,54 @@ let project = pyxidize::generate(&typed, &src, &Default::default(), &mut events)
 // project.files holds Cargo.toml, src/main.rs, ...; pyxidize::host writes and builds it.
 ```
 
+## Roadmap
+
+The next releases move from the typed subset toward running any 1.0.1-era
+script:
+
+- **0.2.0, loops and lists (released 2026-12-22):** `for` with
+  `range()`, lists of one type and their methods, indexing and slicing for
+  lists and strings, `in`, `len()`, `ord()`, `chr()` and backquotes. The
+  `string` module waits for `import` in 0.5.0.
+- **0.3.0, the dynamic runtime:** a value type that can hold anything, so a
+  variable can change type and `None` works normally; tuples and
+  dictionaries (insertion-ordered). Static types stay, as an optimisation,
+  and the runtime becomes its own crate, `pyxidize-runtime`.
+- **0.4.0, errors and numbers:** `try`/`except`/`finally`/`raise` with
+  1.0.1's exception rules, floats, long integers (`10L`) and `%` string
+  formatting.
+- **0.5.0, programs:** classes and methods, `import` of your own modules,
+  and a small standard library (`sys`, `string`, `math`).
+- **0.6.0, full functions:** `lambda`, `map()`, `filter()`, `reduce()` and
+  `apply()`, `*args`, tuple parameters, `global`, `del` and tuple
+  unpacking. Scopes stay as in 1.0.1: a `lambda` cannot see the enclosing
+  function's variables. (1.0.1 has no default argument values.)
+- **0.7.0, command-line tools:** file objects and `open()`, `sys.argv`,
+  `sys.stdin` and `sys.exit()`, `os` and `posix`, `time`, `getopt` and
+  `glob`.
+- **0.8.0, text and binary data:** the old `regex` and `regsub` modules
+  (1.0.1 has no `re`), plus `struct` and `array`.
+- **0.9.0, dynamic features:** `getattr()`, `setattr()`, `hasattr()`,
+  `dir()` and `__dict__`. This release also decides whether `eval`, `exec`
+  and `execfile()` get a small interpreter inside the binary or are refused
+  at compile time.
+- **0.10.0, conformance and speed:** run 1.0.1's own `Lib/test` suite and
+  `Demo/` scripts and publish the pass rate, then compile values to plain
+  Rust types wherever the compiler can prove them.
+
+Sockets, threads and the GUI modules (`stdwin`) come after 0.10.0.
+
+Details are in the [roadmap chapter](docs/src/project/roadmap.md).
+This is a plan, not a schedule; as a solo project, the order may change.
+
 ## Limitations
 
-0.1.0 compiles a subset, on purpose. Not supported yet: floats, long
-integers, tuples, lists, dictionaries, slicing, `for`, classes, exceptions
-(`try`/`raise`), imports, `eval`/`exec`, `lambda`, functions as values,
-bitwise operators, `in`/`is`, backquotes and the standard library. Every
-variable and function has a single type, and functions are not generic.
-Tracebacks show only the innermost line. Strings are ASCII.
+Pyxidize compiles a subset, on purpose. Not supported yet: floats, long
+integers, tuples, dictionaries, classes, exceptions (`try`/`raise`),
+imports, `del`, `eval`/`exec`, `lambda`, functions as values, bitwise
+operators, `is` and the standard library. Every variable and function has a
+single type, every list holds one type, and functions are not generic.
+Tracebacks show only the innermost line.
 
 The Python 1.0.1 reference was read from CPython's `v1.0.1` git tag because
 python.org was unreachable from the build environment; the official tarball
@@ -205,7 +262,7 @@ The manual is an [mdBook](https://rust-lang.github.io/mdBook/) in
 and read it locally with `mdbook serve docs --open`. Main chapters:
 
 - [Getting started](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/guide/getting-started.md)
-- [The 0.1.0 language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md):
+- [The language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md):
   the supported language and its semantics
 - [Diagnostics](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/diagnostics.md): every error code
 - [Architecture](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/architecture.md): stages,
@@ -213,6 +270,7 @@ and read it locally with `mdbook serve docs --open`. Main chapters:
 - [Decisions](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/decisions.md): the choices made, for review
 - [Historical reference](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/internals/historical-reference.md):
   where the 1.0.1 semantics come from
+- [Roadmap](docs/src/project/roadmap.md)
 - [Contributing](https://github.com/compiler-foundry/pyxidize/blob/main/CONTRIBUTING.md)
 - `schemas/`: JSON Type Definitions (RFC 8927) for events, bindings and
   source maps

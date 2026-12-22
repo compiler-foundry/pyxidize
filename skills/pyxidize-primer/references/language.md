@@ -1,26 +1,37 @@
-# Language (0.1.0 profile)
+# Language (0.2.0 profile, `pyxidize-0.2`)
+
+Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
+ASCII strings.
 
 ## Accepted
 
 - Literals: decimal, octal (`017`), hex (`0x1F`) ints within 64 bits;
-  single-quoted ASCII strings with C-style escapes.
-- Statements: assignment to names (`a = b = 1`), `print a, b` (trailing comma
-  keeps the line open), `if`/`elif`/`else`, `while`/`else`, `break`,
-  `continue`, `pass`, `def` at module top level, `return`, `global`, and
-  expression statements. `;` separates statements on one line.
+  single-quoted strings with C-style escapes; any byte (0.2.0).
+- Statements: assignment (`a = b = 1`; items and slices of lists in 0.2.0),
+  `print a, b` (trailing comma keeps the line open), `if`/`elif`/`else`,
+  `while`/`else`, `for x in seq:`/`else` (0.2.0), `break`, `continue`,
+  `pass`, `def` at module top level, `return`, `global`, and expression
+  statements. `;` separates statements on one line.
 - Operators: `or`, `and` (return an operand), `not` (gives 1/0), comparisons
-  `< > == != <> <= >=` (chainable, give 1/0), `+ -`, `* / %`, unary `- +`.
-- Built-ins: `len(str)`, `abs(int)`, `str(int or str)`.
+  `< > == != <> <= >=` and `in`, `not in` (0.2.0) (chainable, give 1/0),
+  `+ -`, `* / %`, unary `- +`, `s[i]`, `s[i:j]`, backquotes (0.2.0).
+- Built-ins: `len(str or list)`, `abs(int)`, `str(x)`, `ord(str)`,
+  `chr(int)`, `range(...)` (0.2.0).
+- List methods (0.2.0): `append`, `insert`, `remove`, `index`, `count`,
+  `reverse`, `sort()` (no comparison function). Strings have no methods.
 
 ## Types
 
 | Type | Comes from | Rust |
 |---|---|---|
-| int | int literals, arithmetic, comparisons, `len`, `abs` | `i64` |
-| str | string literals, `+` of strs, `str * int`, `str()` | `String` |
+| int | int literals, arithmetic, comparisons, `len`, `abs`, `ord` | `i64` |
+| str | string literals, `+` of strs, `str * int`, `str()`, `chr`, indexing a str | `String` |
+| list of T | `[a, b]`, `range()`, slicing, `+`/`*` of lists | `pyxidize_rt::List<T>` (shared) |
 | None | functions with no `return` value | `()` |
 
-- `+` needs both operands of one type; `*` is int*int, str*int or int*str.
+- `+` needs both operands of one type; `*` is int*int, or a str or list
+  times an int.
+- A list holds one type; `[]` gets its type from later use (`append`).
 - `and`/`or` operands must share a type. Comparisons too.
 - None cannot be stored, printed, passed or compared.
 
@@ -30,13 +41,18 @@
 - Overflow raises `OverflowError`; `x / 0` raises `ZeroDivisionError`.
 - `print 'a',` then `print 'b'` writes `a b`.
 - A line holding just `x` prints `x`'s value; a str prints quoted (`'hi'`).
+- Lists are shared: `b = a; b.append(1)` changes `a`. `a[:]` copies.
+- `s[-1]` is the last item; slices clamp and never raise.
+- `insert(-1, x)` inserts at the front (1.0.1 does not count from the end).
+- `c in s` on strings needs a one-byte `c`.
+- A `for` loop sees items appended during the loop.
 - Names assigned in a function are local unless declared `global` first.
-- Locals must be assigned on every path before use (else `E310`).
+- Locals must be assigned on every path before use (else `E310`); a `for`
+  loop variable does not count as assigned after the loop.
 - Module code may only call a function after its `def`.
 
-## Rejected in 0.1.0
+## Rejected in 0.2.0
 
-floats, longs, tuples, lists, dicts, indexing, slicing, `for`, classes,
-`try`/`raise`, imports, `lambda`, `in`/`is`, bitwise operators, backquotes,
-nested or conditional `def`, functions as values. Rewrite `for` loops as
-`while` loops with a counter.
+floats, longs, tuples, dicts, classes, `try`/`raise`, imports, `del`,
+`lambda`, `is`, bitwise operators, attribute access other than list method
+calls, nested or conditional `def`, functions as values, mixed-type lists.

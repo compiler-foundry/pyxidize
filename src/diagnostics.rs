@@ -5,7 +5,7 @@
 //! - `E2xx` syntax that is not Python 1.0.1,
 //! - `E3xx` names and scopes,
 //! - `E4xx` types,
-//! - `E5xx` valid Python 1.0.1 outside the 0.1.0 profile,
+//! - `E5xx` valid Python 1.0.1 outside the 0.2.0 profile,
 //! - `E6xx` external bindings.
 //!
 //! The full catalogue is in `docs/src/language/diagnostics.md`.
@@ -137,9 +137,21 @@ impl Diagnostics {
     }
 
     /// Diagnostics sorted by position, then code (stable for equal keys).
+    /// Sorts by position and drops exact repeats (the same code, message
+    /// and span reported twice by different checks).
     pub fn sorted(mut self) -> Self {
         self.items
             .sort_by(|a, b| (a.span.start, a.code).cmp(&(b.span.start, b.code)));
+        let mut seen: Vec<(Span, &'static str, String)> = Vec::new();
+        self.items.retain(|d| {
+            let key = (d.span, d.code, d.message.clone());
+            if seen.contains(&key) {
+                false
+            } else {
+                seen.push(key);
+                true
+            }
+        });
         self
     }
 

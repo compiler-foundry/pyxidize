@@ -1,7 +1,7 @@
 //! Syntax tree for the supported subset of Python 1.0.1.
 //!
 //! The tree records what was written, with spans, and nothing more: no
-//! types, no name resolution. Constructs outside the 0.1.0 profile are
+//! types, no name resolution. Constructs outside the typed profile are
 //! rejected by the parser with an `E5xx` diagnostic and do not appear here.
 
 use serde::Serialize;
@@ -44,9 +44,9 @@ pub enum StmtKind {
     Expr {
         value: Expr,
     },
-    /// `a = b = value`: one or more name targets.
+    /// `a = b[i] = value`: one or more targets, assigned left to right.
     Assign {
-        targets: Vec<Name>,
+        targets: Vec<Target>,
         value: Expr,
     },
     /// `print a, b` — `trailing_comma` suppresses the final newline.
@@ -73,7 +73,61 @@ pub enum StmtKind {
         body: Vec<Stmt>,
         orelse: Option<Vec<Stmt>>,
     },
+    /// `for target in iter:` with an optional `else` suite.
+    For {
+        target: Name,
+        iter: Expr,
+        body: Vec<Stmt>,
+        orelse: Option<Vec<Stmt>>,
+    },
     FuncDef(FuncDef),
+}
+
+/// The target of an assignment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Target {
+    Name {
+        name: Name,
+    },
+    /// `seq[index] = value`.
+    Item {
+        seq: Expr,
+        index: Expr,
+        span: Span,
+    },
+    /// `seq[lower:upper] = value`.
+    Slice {
+        seq: Expr,
+        lower: Option<Expr>,
+        upper: Option<Expr>,
+        span: Span,
+    },
+}
+
+impl Target {
+    pub fn span(&self) -> Span {
+        match self {
+            Target::Name { name } => name.span,
+            Target::Item { span, .. } | Target::Slice { span, .. } => *span,
+        }
+    }
+
+    /// Expressions the target evaluates (the sequence and indices).
+    pub fn exprs(&self) -> Vec<&Expr> {
+        match self {
+            Target::Name { .. } => Vec::new(),
+            Target::Item { seq, index, .. } => vec![seq, index],
+            Target::Slice {
+                seq, lower, upper, ..
+            } => {
+                let mut v = vec![seq];
+                v.extend(lower.iter());
+                v.extend(upper.iter());
+                v
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -130,9 +184,14 @@ pub enum CmpOp {
     Ne,
     Le,
     Ge,
+    /// Membership: `x in seq`.
+    In,
+    NotIn,
 }
 
 impl CmpOp {
+    /// The Rust operator for an ordering comparison; `in` and `not in`
+    /// have none (they become runtime calls).
     pub fn rust_symbol(self) -> &'static str {
         match self {
             CmpOp::Lt => "<",
@@ -141,7 +200,12 @@ impl CmpOp {
             CmpOp::Ne => "!=",
             CmpOp::Le => "<=",
             CmpOp::Ge => ">=",
+            CmpOp::In | CmpOp::NotIn => "",
         }
+    }
+
+    pub fn is_membership(self) -> bool {
+        matches!(self, CmpOp::In | CmpOp::NotIn)
     }
 }
 
@@ -191,4 +255,62 @@ pub enum ExprKind {
         func: Name,
         args: Vec<Expr>,
     },
+    /// A list display: `[a, b, c]`.
+    List {
+        items: Vec<Expr>,
+    },
+    /// `seq[index]`.
+    Index {
+        seq: Box<Expr>,
+        index: Box<Expr>,
+    },
+    /// `seq[lower:upper]`; either bound may be left out.
+    Slice {
+        seq: Box<Expr>,
+        lower: Option<Box<Expr>>,
+        upper: Option<Box<Expr>>,
+    },
+    /// A method call: `items.append(x)`.
+    MethodCall {
+        receiver: Box<Expr>,
+        method: Name,
+        args: Vec<Expr>,
+    },
+    /// Backquote string conversion: `` `x` ``.
+    Repr {
+        value: Box<Expr>,
+    },
+}
+
+impl Expr {
+    /// The direct subexpressions, in evaluation order.
+    pub fn children(&self) -> Vec<&Expr> {
+        match &self.kind {
+            ExprKind::Int { .. } | ExprKind::Str { .. } | ExprKind::Name { .. } => Vec::new(),
+            ExprKind::Unary { operand, .. }
+            | ExprKind::Not { operand }
+            | ExprKind::Repr { value: operand } => vec![operand],
+            ExprKind::Binary { left, right, .. } | ExprKind::BoolOp { left, right, .. } => {
+                vec![left, right]
+            }
+            ExprKind::Compare { first, rest } => {
+                let mut v = vec![first.as_ref()];
+                v.extend(rest.iter().map(|(_, e)| e));
+                v
+            }
+            ExprKind::Call { args, .. } | ExprKind::List { items: args } => args.iter().collect(),
+            ExprKind::Index { seq, index } => vec![seq, index],
+            ExprKind::Slice { seq, lower, upper } => {
+                let mut v = vec![seq.as_ref()];
+                v.extend(lower.iter().map(|e| e.as_ref()));
+                v.extend(upper.iter().map(|e| e.as_ref()));
+                v
+            }
+            ExprKind::MethodCall { receiver, args, .. } => {
+                let mut v = vec![receiver.as_ref()];
+                v.extend(args.iter());
+                v
+            }
+        }
+    }
 }

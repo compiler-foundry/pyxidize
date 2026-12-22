@@ -103,7 +103,7 @@ pub enum StmtKind {
         value: Expr,
     },
     Assign {
-        targets: Vec<VarRef>,
+        targets: Vec<Target>,
         value: Expr,
     },
     Print {
@@ -128,6 +128,78 @@ pub enum StmtKind {
         /// or `return`.
         infinite: bool,
     },
+    /// `for target in iter:`. Like 1.0.1's `FOR_LOOP`, a sequence is read
+    /// item by item by index, so items appended during the loop are seen.
+    For {
+        target: VarRef,
+        iter: ForIter,
+        body: Vec<Stmt>,
+        orelse: Option<Vec<Stmt>>,
+    },
+}
+
+/// What a `for` loop iterates over.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ForIter {
+    /// `range(...)` used directly: the list it would build is invisible to
+    /// the program, so the loop counts without building it.
+    Range {
+        start: Box<Expr>,
+        stop: Box<Expr>,
+        step: Box<Expr>,
+    },
+    /// A list or a string.
+    Seq { seq: Box<Expr> },
+}
+
+/// The target of an assignment.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Target {
+    Var {
+        var: VarRef,
+    },
+    /// `seq[index] = value` on a list.
+    Item {
+        seq: Expr,
+        index: Expr,
+    },
+    /// `seq[lower:upper] = value` on a list.
+    Slice {
+        seq: Expr,
+        lower: Option<Expr>,
+        upper: Option<Expr>,
+    },
+}
+
+impl Target {
+    /// Expressions the target evaluates, in order.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        match self {
+            Target::Var { .. } => Vec::new(),
+            Target::Item { seq, index } => vec![seq, index],
+            Target::Slice { seq, lower, upper } => {
+                let mut v = vec![seq];
+                v.extend(lower.iter());
+                v.extend(upper.iter());
+                v
+            }
+        }
+    }
+
+    pub fn exprs_mut(&mut self) -> Vec<&mut Expr> {
+        match self {
+            Target::Var { .. } => Vec::new(),
+            Target::Item { seq, index } => vec![seq, index],
+            Target::Slice { seq, lower, upper } => {
+                let mut v = vec![seq];
+                v.extend(lower.iter_mut());
+                v.extend(upper.iter_mut());
+                v
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -136,6 +208,11 @@ pub enum Builtin {
     Len,
     Abs,
     Str,
+    Ord,
+    Chr,
+    /// `range(stop)`, `range(start, stop)` or `range(start, stop, step)`;
+    /// the generated call always gets all three.
+    Range,
 }
 
 impl Builtin {
@@ -144,6 +221,9 @@ impl Builtin {
             "len" => Some(Builtin::Len),
             "abs" => Some(Builtin::Abs),
             "str" => Some(Builtin::Str),
+            "ord" => Some(Builtin::Ord),
+            "chr" => Some(Builtin::Chr),
+            "range" => Some(Builtin::Range),
             _ => None,
         }
     }
@@ -153,6 +233,50 @@ impl Builtin {
             Builtin::Len => "len",
             Builtin::Abs => "abs",
             Builtin::Str => "str",
+            Builtin::Ord => "ord",
+            Builtin::Chr => "chr",
+            Builtin::Range => "range",
+        }
+    }
+}
+
+/// The methods of a list in Python 1.0.1 (`Objects/listobject.c`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListMethod {
+    Append,
+    Insert,
+    Remove,
+    Index,
+    Count,
+    Reverse,
+    Sort,
+}
+
+impl ListMethod {
+    pub const ALL: [ListMethod; 7] = [
+        ListMethod::Append,
+        ListMethod::Count,
+        ListMethod::Index,
+        ListMethod::Insert,
+        ListMethod::Remove,
+        ListMethod::Reverse,
+        ListMethod::Sort,
+    ];
+
+    pub fn from_name(name: &str) -> Option<ListMethod> {
+        ListMethod::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ListMethod::Append => "append",
+            ListMethod::Insert => "insert",
+            ListMethod::Remove => "remove",
+            ListMethod::Index => "index",
+            ListMethod::Count => "count",
+            ListMethod::Reverse => "reverse",
+            ListMethod::Sort => "sort",
         }
     }
 }
@@ -217,4 +341,103 @@ pub enum ExprKind {
         builtin: Builtin,
         args: Vec<Expr>,
     },
+    /// A list display.
+    List {
+        items: Vec<Expr>,
+    },
+    /// `seq[index]` on a list or a string.
+    Index {
+        seq: Box<Expr>,
+        index: Box<Expr>,
+    },
+    /// `seq[lower:upper]` on a list or a string.
+    Slice {
+        seq: Box<Expr>,
+        lower: Option<Box<Expr>>,
+        upper: Option<Box<Expr>>,
+    },
+    MethodCall {
+        receiver: Box<Expr>,
+        method: ListMethod,
+        args: Vec<Expr>,
+    },
+    /// Backquotes: the value's string representation.
+    Repr {
+        value: Box<Expr>,
+    },
+}
+
+impl Expr {
+    /// The direct subexpressions, in evaluation order.
+    pub fn children(&self) -> Vec<&Expr> {
+        match &self.kind {
+            ExprKind::Int { .. }
+            | ExprKind::Str { .. }
+            | ExprKind::NoneValue
+            | ExprKind::Var { .. } => Vec::new(),
+            ExprKind::Unary { operand, .. }
+            | ExprKind::Not { operand }
+            | ExprKind::Repr { value: operand } => vec![operand],
+            ExprKind::Binary { left, right, .. } | ExprKind::BoolOp { left, right, .. } => {
+                vec![left, right]
+            }
+            ExprKind::Compare { first, rest } => {
+                let mut v = vec![first.as_ref()];
+                v.extend(rest.iter().map(|(_, e)| e));
+                v
+            }
+            ExprKind::CallFunction { args, .. }
+            | ExprKind::CallBinding { args, .. }
+            | ExprKind::CallBuiltin { args, .. }
+            | ExprKind::List { items: args } => args.iter().collect(),
+            ExprKind::Index { seq, index } => vec![seq, index],
+            ExprKind::Slice { seq, lower, upper } => {
+                let mut v = vec![seq.as_ref()];
+                v.extend(lower.iter().map(|e| e.as_ref()));
+                v.extend(upper.iter().map(|e| e.as_ref()));
+                v
+            }
+            ExprKind::MethodCall { receiver, args, .. } => {
+                let mut v = vec![receiver.as_ref()];
+                v.extend(args.iter());
+                v
+            }
+        }
+    }
+
+    pub fn children_mut(&mut self) -> Vec<&mut Expr> {
+        match &mut self.kind {
+            ExprKind::Int { .. }
+            | ExprKind::Str { .. }
+            | ExprKind::NoneValue
+            | ExprKind::Var { .. } => Vec::new(),
+            ExprKind::Unary { operand, .. }
+            | ExprKind::Not { operand }
+            | ExprKind::Repr { value: operand } => vec![operand],
+            ExprKind::Binary { left, right, .. } | ExprKind::BoolOp { left, right, .. } => {
+                vec![left, right]
+            }
+            ExprKind::Compare { first, rest } => {
+                let mut v = vec![first.as_mut()];
+                v.extend(rest.iter_mut().map(|(_, e)| e));
+                v
+            }
+            ExprKind::CallFunction { args, .. }
+            | ExprKind::CallBinding { args, .. }
+            | ExprKind::CallBuiltin { args, .. }
+            | ExprKind::List { items: args } => args.iter_mut().collect(),
+            ExprKind::Index { seq, index } => vec![seq, index],
+            ExprKind::Slice { seq, lower, upper } => {
+                let mut v = vec![seq.as_mut()];
+                v.extend(lower.iter_mut().map(|e| e.as_mut()));
+                v.extend(upper.iter_mut().map(|e| e.as_mut()));
+                v
+            }
+            ExprKind::MethodCall { receiver, args, .. } => {
+                let mut v = vec![receiver.as_mut()];
+                v.extend(args.iter_mut());
+                v
+            }
+        }
+    }
 }

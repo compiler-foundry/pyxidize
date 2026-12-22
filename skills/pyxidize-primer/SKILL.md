@@ -4,21 +4,22 @@ description: >
   Primer for working with Pyxidize, the compiler from a restricted subset of
   Python 1.0.1 to Rust. Use when writing, checking, compiling or debugging
   Python 1.0.1 programs with Pyxidize; when reading its diagnostics (codes
-  E101-E524); when declaring Rust bindings (bindings.json); when reading its
+  E101-E525); when declaring Rust bindings (bindings.json); when reading its
   compiler events; or when changing the Pyxidize code base itself. Triggers
   on: "pyxidize", "compile Python 1.0.1 to Rust", "Python 1 to Rust",
   "pyxidize check/emit/build", an error like "error[E401]".
 license: MIT
 metadata:
-  version: 0.1.0
+  version: 0.2.0
   repository: https://github.com/compiler-foundry/pyxidize
 ---
 
 # Pyxidize primer
 
 Pyxidize turns a Python 1.0.1 script into a Cargo project and a native
-binary. Version 0.1.0 accepts a **statically typed subset**: ints (i64),
-ASCII strings, functions, `if`/`elif`/`else`, `while`/`else`, `print`.
+binary. It accepts a **statically typed subset**: ints (i64), strings,
+functions, `if`/`elif`/`else`, `while`/`else`, `print`, and since 0.2.0
+lists, `for` loops, indexing and slicing.
 
 ## The five rules that matter most
 
@@ -26,8 +27,9 @@ ASCII strings, functions, `if`/`elif`/`else`, `while`/`else`, `print`.
    `True`/`False` (use `1`/`0`), no `**`, no `+=`, `print` is a statement,
    `/` on ints is floor division, and a bare expression statement prints its
    value.
-2. **One type per name.** Every variable, parameter and result is int, str
-   or None (procedures only). Types are inferred; nothing is guessed.
+2. **One type per name.** Every variable, parameter and result is int, str,
+   a list of one type, or None (procedures only). Types are inferred;
+   nothing is guessed.
 3. **Check before you build.** `pyxidize check FILE` is fast and prints every
    diagnostic; fix those first.
 4. **Never invent semantics.** Behaviour comes from the 1.0.1 sources or is
