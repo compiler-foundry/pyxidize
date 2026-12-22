@@ -12,11 +12,16 @@ and the order may change as the work teaches us things.
 
 ## 0.2.0: loops and lists
 
-- `for` loops over `range()`.
-- Lists of one type, with indexing and slicing.
+In development on the `wip` branch; the items below work there.
+
+- `for` loops over `range()`, lists and strings.
+- Lists of one type, with indexing and slicing, item and slice assignment,
+  and the seven 1.0.1 list methods (decision D25).
 - Indexing and slicing for strings.
 - `len()` for lists as well as strings.
 - The built-ins `ord()` and `chr()`, and backquote string conversion.
+- `in` and `not in` for strings and lists (D25).
+- Strings become byte strings (D22).
 
 The `string` module (`split`, `join`, `strip`, `upper`, `lower`, `atoi`)
 waits for `import` in 0.5.0, so scripts keep writing `import string` as they

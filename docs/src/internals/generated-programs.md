@@ -63,9 +63,34 @@ The runtime module implements what the profile keeps from 1.0.1:
 | `div`, `rem` | Floor division; remainder with the divisor's sign; `ZeroDivisionError` |
 | `concat`, `repeat` | String concatenation and repetition (negative counts give `''`) |
 | `global` | Reads a shared module variable, or raises `NameError` |
-| `repr_str` | 1.0.1's string conversion (quote choice, octal escapes) |
-| `Out` | Standard output with the `print` soft-space rule |
+| `repr_str`, `repr`, `Repr` | 1.0.1's string conversion (quote choice, octal escapes; `[1, 'a']` for lists) |
+| `len`, `str_index`, `str_slice`, `str_items`, `str_contains`, `ord`, `chr` | Byte strings as sequences (0.2.0) |
+| `List<T>` | A shared list: `get`, `set`, `slice`, `set_slice`, `concat`, `repeat`, `item` (for loops) and the 1.0.1 list methods (0.2.0) |
+| `range`, `range_list` | 1.0.1's `range()` count, as numbers to loop over or as a list (0.2.0) |
+| `Out` | Standard output with the `print` soft-space rule; bytes 128-255 written as single bytes |
 | `PyErr::report` | `Traceback (innermost last):` and the error line |
+
+A `for` loop over a list reads it by index each time round, as 1.0.1 does,
+so this program prints `1 2 3 4`:
+
+```python
+x = [1, 2]
+for v in x:
+    if v < 3:
+        x.append(v + 2)
+    print v,
+```
+
+The loop becomes:
+
+```rust
+// py 2: for v in x:
+let pyx_s2 = x.clone();
+let mut pyx_n3 = 0;
+while let Some(pyx_x1) = pyx_s2.item(pyx_n3) {
+    pyx_n3 += 1;
+    v = pyx_x1;
+```
 
 ## The source map
 

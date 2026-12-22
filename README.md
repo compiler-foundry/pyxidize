@@ -92,6 +92,23 @@ in place, tested and replaceable.
 
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
+
+## In development: 0.2.0
+
+The `wip` branch is building 0.2.0, the first step of the
+[roadmap](#roadmap). What works there today:
+
+- **Lists:** list displays, indexing, slicing, item and slice assignment,
+  `+` and `*`, comparison, and all seven 1.0.1 list methods (`append`,
+  `insert`, `remove`, `index`, `count`, `reverse`, `sort`). Lists are shared
+  between names, as in 1.0.1, and each holds one inferred item type.
+- **`for` loops** over lists, strings and `range()`, with `else`, reading
+  the sequence by index as 1.0.1 does.
+- **Strings as sequences:** indexing, slicing, `for c in s`, `c in s`,
+  `ord()`, `chr()`, and backquotes. Strings are byte strings now, so any
+  byte from 0 to 255 works.
+- New run-time errors with 1.0.1's messages: `IndexError`, `ValueError`,
+  `TypeError`.
 ## Install and use
 
 Pyxidize needs a Rust toolchain (edition 2024, Rust 1.85 or later; the
@@ -189,9 +206,10 @@ let project = pyxidize::generate(&typed, &src, &Default::default(), &mut events)
 The next releases move from the typed subset toward running any 1.0.1-era
 script:
 
-- **0.2.0, loops and lists:** `for` with `range()`, lists of one type,
-  indexing and slicing for lists and strings, `len()`, `ord()`, `chr()`
-  and backquotes. The `string` module waits for `import` in 0.5.0.
+- **0.2.0, loops and lists (in development on `wip`):** `for` with
+  `range()`, lists of one type and their methods, indexing and slicing for
+  lists and strings, `in`, `len()`, `ord()`, `chr()` and backquotes. The
+  `string` module waits for `import` in 0.5.0.
 - **0.3.0, the dynamic runtime:** a value type that can hold anything, so a
   variable can change type and `None` works normally; tuples and
   dictionaries (insertion-ordered). Static types stay, as an optimisation,
@@ -225,12 +243,14 @@ This is a plan, not a schedule; as a solo project, the order may change.
 
 ## Limitations
 
-0.1.0 compiles a subset, on purpose. Not supported yet: floats, long
-integers, tuples, lists, dictionaries, slicing, `for`, classes, exceptions
-(`try`/`raise`), imports, `eval`/`exec`, `lambda`, functions as values,
-bitwise operators, `in`/`is`, backquotes and the standard library. Every
-variable and function has a single type, and functions are not generic.
-Tracebacks show only the innermost line. Strings are ASCII.
+Pyxidize compiles a subset, on purpose. Not supported yet: floats, long
+integers, tuples, dictionaries, classes, exceptions (`try`/`raise`),
+imports, `del`, `eval`/`exec`, `lambda`, functions as values, bitwise
+operators, `is` and the standard library. Every variable and function has a
+single type, every list holds one type, and functions are not generic.
+Tracebacks show only the innermost line. In the released 0.1.0, lists,
+`for`, indexing, slicing, `in` and backquotes are not supported either, and
+strings are ASCII.
 
 The Python 1.0.1 reference was read from CPython's `v1.0.1` git tag because
 python.org was unreachable from the build environment; the official tarball

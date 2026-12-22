@@ -1,8 +1,12 @@
-# The 0.1.0 language profile
+# The language profile
 
-Pyxidize 0.1.0 compiles one profile, `pyxidize-0.1`: a statically typed subset
-of Python 1.0.1. This page says exactly what is accepted, what each construct
-means, where that meaning comes from, and what is rejected.
+Pyxidize compiles one profile per release. This page describes
+`pyxidize-0.2`, the profile of 0.2.0 (in development on the `wip` branch): a
+statically typed subset of Python 1.0.1. It says exactly what is accepted,
+what each construct means, where that meaning comes from, and what is
+rejected. 0.2.0 adds lists, `for` loops, indexing and slicing, `in` and
+`not in`, backquotes, `ord()`, `chr()` and `range()` to the 0.1.0 profile,
+and strings become byte strings.
 
 Each rule is tagged with its source:
 
@@ -31,29 +35,43 @@ Pyxidize follows 1.0.1.
   `0x`.
 - **[profile]** Integers must fit in a signed 64-bit integer (`E106`). Python
   1.0.1 used the C `long`, which was 32 bits on most machines of the time.
-- **[profile]** Strings are ASCII only (`E504`).
+- **[1.0.1]** Strings hold bytes, and any byte can appear in a literal,
+  through an escape such as `'\377'` or directly in the source file.
 - **[profile]** Not supported: floating-point literals (`E501`), long
   integers `10L` (`E502`). A decimal literal like `09` is read by 1.0.1 as a
   float, so it is rejected too (`E503`).
 
 ## Values and types
 
-There are three types:
+There are four kinds of type:
 
 | Type | Values | Rust representation |
 |---|---|---|
 | `int` | signed 64-bit integers | `i64`, checked arithmetic |
-| `str` | immutable ASCII strings | `String`, cloned when a variable is read |
+| `str` | immutable byte strings | `String` of characters 0 to 255, cloned when a variable is read |
+| `list of T` | mutable lists whose items all have type `T` | `pyxidize_rt::List<T>`, a shared handle (`Rc<RefCell<Vec<T>>>`) |
 | `None` | the result of a procedure | `()` |
 
+`T` can be any type but `None`, including another list: `[[1, 2], [3]]` is a
+`list of list of int`.
+
+- **[1.0.1]** Lists are shared: `b = a` and passing `a` to a function give
+  another name for the same list, so `b.append(1)` changes `a` too. `a[:]`
+  makes a copy.
+- **[profile]** Strings are byte strings (decision D22). A byte from 128 to
+  255 is held as the Unicode character with that number and written to
+  standard output as the single byte again, so output matches 1.0.1 byte for
+  byte.
 - **[1.0.1]** There is no Boolean type and no `True`/`False`. Comparisons and
   `not` give the ints `1` and `0`. Using `True` or `False` gives `E308` with a
   note saying so. **[profile]** The "Boolean literals" of this release are the
   ints `1` and `0`.
-- **[1.0.1]** Truth: `0` and `''` are false, everything else is true.
+- **[1.0.1]** Truth: `0`, `''` and `[]` are false, everything else is true.
 - **[profile]** Every variable, parameter and function result has exactly one
   type for the whole program. Programs that give a name two types are
   rejected (`E401`).
+- **[profile]** A list holds one type: `[1, 'a']` is rejected (`E401`), and
+  so is a list that contains itself.
 - **[profile]** `None` is only the result of a procedure (a function with no
   `return` value). It cannot be stored, printed, compared or passed (`E404`).
   The name `None` may be used in `return None` and as a statement.
@@ -62,10 +80,12 @@ There are three types:
 
 | Statement | Notes |
 |---|---|
-| `x = expr`, `a = b = expr` | Targets are names only. The value is evaluated once, then assigned left to right. |
+| `x = expr`, `a = b = expr` | The value is evaluated once, then assigned to the targets left to right. |
+| `a[i] = expr`, `a[i:j] = list` | Lists only; strings cannot be changed (`E401`). See *Lists* below. |
 | `print a, b` / `print a,` / `print` | See *Printing* below. |
 | `if`/`elif`/`else` | |
 | `while`/`else` | **[1.0.1]** The `else` suite runs when the loop ends without `break`. |
+| `for x in seq:`/`else` | Over a list, a string or `range(...)`. The target is one name (tuple targets are `E511`, item targets `E525`). See *`for` loops* below. |
 | `break`, `continue` | Inside loops only (`E212`). |
 | `def f(a, b):` | Positional parameters only, at the top level of the module. |
 | `return`, `return expr` | Inside functions only (`E211`). |
@@ -83,13 +103,20 @@ Operators, from lowest to highest precedence, as in 1.0.1's grammar:
 |---|---|
 | `or`, `and` | Both operands one type; **[1.0.1]** the result is the last operand evaluated. |
 | `not` | Any int or str; gives `1` or `0`. |
-| `<  >  ==  >=  <=  <>  !=` | Both operands one type (int or str). **[1.0.1]** Chains like `a < b <= c` evaluate each operand at most once, left to right, and stop at the first false comparison. `<>` and `!=` are the same. |
-| `+`, `-` | `int + int`, `str + str` (concatenation), `int - int`. |
-| `*`, `/`, `%` | `int * int`, `str * int`, `int * str`, `int / int`, `int % int`. |
+| `<  >  ==  >=  <=  <>  !=` | Both operands one type. **[1.0.1]** Chains like `a < b <= c` evaluate each operand at most once, left to right, and stop at the first false comparison. `<>` and `!=` are the same. |
+| `in`, `not in` | `str in str` (one byte, see below) and `T in list of T`. They chain with the other comparisons. |
+| `+`, `-` | `int + int`, `str + str` and `list + list` (concatenation), `int - int`. |
+| `*`, `/`, `%` | `int * int`, `str * int`, `int * str`, `list * int`, `int * list`, `int / int`, `int % int`. |
 | unary `-`, `+` | ints. |
-| `f(a, b)` | Calls of functions, built-ins and bindings by name. |
+| `s[i]`, `s[i:j]` | Indexing and slicing of strings and lists. |
+| `f(a, b)`, `a.append(x)` | Calls of functions, built-ins and bindings by name, and of list methods. |
+| `` `x` `` | **[1.0.1]** Backquotes give the string conversion of `x` (see *Printing*). |
 
-**[profile]** Strings compare byte by byte (they are ASCII).
+**[profile]** Strings compare byte by byte, with bytes as unsigned numbers.
+(1.0.1's `string_compare` compared the first byte as a C `char`, which is
+signed on some machines, so bytes from 128 up could sort first there.)
+**[1.0.1]** Lists compare item by item; when one list is the start of the
+other, the shorter is smaller.
 
 ### Integer arithmetic
 
@@ -120,10 +147,68 @@ Operators, from lowest to highest precedence, as in 1.0.1's grammar:
 
 | Function | Signature |
 |---|---|
-| `len(s)` | `str -> int` |
+| `len(s)` | `str -> int`, `list of T -> int` |
 | `abs(n)` | `int -> int` |
-| `str(x)` | `int -> str` or `str -> str` |
+| `str(x)` | any type but None `-> str`; for a list, its string conversion |
+| `ord(c)` | `str -> int`; **[1.0.1]** `ValueError: ord() arg must have length 1` unless `c` is one byte |
+| `chr(n)` | `int -> str`; **[1.0.1]** `ValueError: chr() arg not in range(256)` |
+| `range(stop)`, `range(start, stop)`, `range(start, stop, step)` | ints `-> list of int` |
 
+**[1.0.1]** `range()` counts as 1.0.1's `builtin_range`: with a positive step
+it stops before `stop`, with a negative step it stops after it, and a step of
+`0` raises `ValueError: zero step for range()`. **[profile]** In
+`for x in range(...)` the list is never built (nothing else can see it), so
+the loop counts without allocating; `range()` anywhere else builds the list.
+
+## Strings and lists as sequences
+
+- **[1.0.1]** `s[i]`: a negative index counts from the end once (`s[-1]` is
+  the last item). Out of range raises `IndexError: string index out of range`
+  or `IndexError: list index out of range`. Indexing a string gives a string
+  of one byte.
+- **[1.0.1]** `s[i:j]`: either bound may be left out. Negative bounds count
+  from the end once; then both are clamped to the sequence, and an end before
+  the start gives an empty result. Slicing never raises. Slicing a list gives
+  a new list.
+- **[1.0.1]** `c in s` for strings tests one byte: `c` must be a string of
+  length 1, otherwise `TypeError: string member test needs char left
+  operand`. For lists, `x in l` compares items with `==`.
+
+### Lists
+
+- **[1.0.1]** `a[i] = x` replaces an item; out of range raises `IndexError:
+  list assignment index out of range`.
+- **[1.0.1]** `a[i:j] = b` replaces the slice with the items of the list `b`,
+  which may be longer or shorter; `a[i:j] = a` copies `a` first.
+- **[1.0.1]** `a + b` and `a * n` make new lists; `a * n` with `n <= 0` is
+  `[]`.
+- **[1.0.1]** The list methods of 1.0.1 (`Objects/listobject.c`):
+
+| Method | Result | Notes |
+|---|---|---|
+| `a.append(x)` | None | |
+| `a.insert(i, x)` | None | **[1.0.1]** `i` is clamped to the list; a negative `i` is not counted from the end, so `insert(-1, x)` inserts at the front. |
+| `a.remove(x)` | None | Removes the first item equal to `x`; `ValueError: list.remove(x): x not in list` if there is none. |
+| `a.index(x)` | int | The position of the first equal item; `ValueError: list.index(x): x not in list`. |
+| `a.count(x)` | int | |
+| `a.reverse()` | None | |
+| `a.sort()` | None | Sorts in place, smallest first. **[profile]** `sort(f)` with a comparison function needs functions as values (`E524`). |
+
+- **[1.0.1]** Strings have no methods in Python 1.0.1; string functions live
+  in the `string` module, which comes with `import` in 0.5.0. An unknown
+  method is `E407`.
+
+## `for` loops
+
+- **[1.0.1]** `for x in seq:` assigns each item of `seq` to `x` in turn, then
+  runs the `else` suite if the loop did not end with `break`.
+- **[1.0.1]** Like 1.0.1's `FOR_LOOP` instruction, the loop reads a list by
+  index each time round, so items appended during the loop are visited too.
+  The sequence expression is evaluated once.
+- **[1.0.1]** The loop variable keeps its last value after the loop.
+  **[profile]** Because the loop may run zero times, the definite-assignment
+  check does not count it (or anything assigned in the body) as assigned
+  after the loop; assign it before the loop if it is read afterwards.
 Built-in names, function names and binding names cannot be assigned or used
 as parameters (`E305`, `E302`).
 
@@ -135,8 +220,8 @@ as parameters (`E305`, `E302`).
   `NameError` at run time. **[profile]** This is checked at run time only for
   variables that functions use; module-only variables and function locals
   must be *definitely assigned* on every path, checked at compile time
-  (`E310`). The analysis is conservative: assignments inside a `while` loop
-  do not count after the loop.
+  (`E310`). The analysis is conservative: assignments inside a `while` or
+  `for` loop do not count after the loop.
 - **[profile]** Functions are defined at the top level only: no nested or
   conditional `def` (`E523`, `E522`), and no redefinition (`E301`). A
   module-level call must come after the `def` (`E309`); inside function bodies
@@ -147,7 +232,8 @@ as parameters (`E305`, `E302`).
 **[1.0.1]** `print` follows the `softspace` rule of `Python/ceval.c`:
 
 - each item is preceded by a space unless output is at the start of a line;
-- ints are printed in decimal, strings as their raw text;
+- ints are printed in decimal, strings as their raw text, lists as their
+  string conversion;
 - after a string whose last character is whitespace other than a space,
   no space is written before the next item;
 - `print` without a trailing comma ends the line; with a trailing comma the
@@ -157,22 +243,30 @@ as parameters (`E305`, `E302`).
 
 **[1.0.1]** Expression statements print the string conversion: ints in
 decimal; strings quoted with `'`, or with `"` when the text contains `'` but
-no `"`, with the quote and backslash escaped and other control bytes written
-as three-digit octal (`'tab\011here'`).
+no `"`, with the quote and backslash escaped and bytes below 32 or from 127 up
+written as three-digit octal (`'tab\011here'`); lists as `[1, 2, 'a']`, with
+each item's string conversion. Backquotes give the same text.
 
 ## Type inference
 
 Python 1.0.1 has no type annotations, so every type is inferred:
 
 1. Each variable, parameter, function result and expression gets an
-   inference slot.
-2. Literals, operators, built-ins and bindings fix types; assignments,
-   call sites and `return` statements join slots (unification). Functions are
-   monomorphic: all calls of a function share its parameter types.
-3. `*` is resolved once one operand or the result is known.
-4. After solving, any variable, parameter or result without a type is an
-   error (`E402`), and an unresolved `*` is `E403`. Pyxidize never picks a
-   default type.
+   inference slot. Types are structural: a slot can be `list of` another
+   slot, so `[]` is a list whose item type is filled in later, for example by
+   an `append`.
+2. Literals, operators, built-ins, list methods and bindings fix types;
+   assignments, call sites, list items and `return` statements join slots
+   (unification). Functions are monomorphic: all calls of a function share
+   its parameter types.
+3. `*` is resolved once one operand or the result is known. Indexing,
+   slicing, `len()`, `in` and `for` work on strings and lists, so they are
+   resolved once the sequence's type is known; a value that is neither is
+   `E405`.
+4. After solving, any variable, parameter or result without a complete type
+   is an error (`E402`), and so is an unresolved `*` (`E403`) or a sequence
+   that could be a string or a list. An empty list that nothing fills is
+   `E402` too. Pyxidize never picks a default type.
 
 Diagnostics for conflicts name both reasons, for example:
 
@@ -220,10 +314,11 @@ def show(v):
     print v
 ```
 
-## Not in 0.1.0
+## Not in 0.2.0
 
-Floats, long integers, tuples, lists, dictionaries, slicing, `for`, classes,
-exceptions (`try`, `raise`), imports and modules, `eval`/`exec`, `lambda`,
-functions as values, default and keyword arguments, bitwise operators,
-`in`/`is`, backquotes, string formatting, and the standard library. See
-[Architecture](../internals/architecture.md) for how later versions can add them.
+Floats, long integers, tuples, dictionaries, `None` as a value, classes,
+exceptions (`try`, `raise`), imports and modules, `del`, `eval`/`exec`,
+`lambda`, functions as values, keyword arguments, bitwise operators, `is`,
+attribute access other than list method calls, string formatting, and the
+standard library. The [roadmap](../project/roadmap.md) says when each
+arrives.

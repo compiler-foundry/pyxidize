@@ -144,6 +144,53 @@ parameters; default values came in a later release. The Python 1 profile
 follows 1.0.1 and rejects them with a diagnostic, so code that compiles
 with Pyxidize also runs on 1.0.1. A Python 2.x front end would add them.
 
+## D22. Strings are byte strings
+
+Decided 2026-12-22, for 0.2.0. Python 1.0.1 strings hold bytes, and 0.2.0's
+`chr()` can make any byte from 0 to 255. The 0.1.0 rule "strings are ASCII"
+could not hold any more, so it is gone: string literals accept every byte
+(escapes and raw bytes in the source), and the generated program keeps each
+byte as the Rust `char` with the same number, inside an ordinary `String`.
+`len()`, indexing and slicing count characters, with a fast path for ASCII
+text; `print` writes each character back as one byte, so output matches
+1.0.1 byte for byte. Rust's ordering of such strings is the unsigned byte
+order. A dedicated byte-string type was the other option; it would have
+made every generated string operation noisier for a gain only in speed on
+non-ASCII text. The cost: a binding that returns text with characters above
+255 has them written as UTF-8.
+
+## D23. Lists are shared handles with one item type
+
+Decided 2026-12-22, for 0.2.0. Lists in 1.0.1 are mutable objects that names
+share, and programs rely on it (a function appends to the list it was
+given). Copying a `Vec` on assignment would silently change results, so a
+list is `pyxidize_rt::List<T>`, an `Rc<RefCell<Vec<T>>>` whose clone copies
+the handle. Inference stays static: every list has one item type, found
+structurally (`list of list of int`), and an empty list gets its item type
+from later use or is rejected (`E402`), never a default. Lists of mixed
+types wait for the dynamic runtime (0.3.0).
+
+## D24. `for` reads sequences by index; `range()` loops do not build a list
+
+Decided 2026-12-22, for 0.2.0. 1.0.1's `FOR_LOOP` instruction indexes the
+sequence again on each pass and stops at the end, so items appended during
+the loop are visited. The generated loop does the same (`while let Some(x) =
+list.item(i)`), not Rust's `for` over a snapshot. For `for x in
+range(...)` the list `range()` would build is invisible to the program, so
+the loop counts directly with 1.0.1's element count; the only difference is
+that a huge range cannot run out of memory.
+
+## D25. 0.2.0 also brings `in`, `not in` and the list methods
+
+Decided 2026-12-22. The roadmap named lists, `for`, indexing, slicing,
+`len()`, `ord()`, `chr()` and backquotes. Lists are not usable without their
+methods (`append` above all) and item assignment, and `x in list` is the
+usual way to search one, so 0.2.0 includes all seven 1.0.1 list methods,
+item and slice assignment, `+` and `*` on lists, and `in`/`not in` for
+strings and lists. `is` waits for the dynamic runtime, where identity means
+something. `sort()` with a comparison function waits for functions as values
+(0.6.0).
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

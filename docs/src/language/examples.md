@@ -74,6 +74,36 @@ Output:
 {{#include ../../../examples/accepted/gcd_binding.expected}}
 ```
 
+### `sieve.py`
+
+The sieve of Eratosthenes: lists, `for` loops over `range()`, and item
+assignment (0.2.0).
+
+```python
+{{#include ../../../examples/accepted/sieve.py}}
+```
+
+Output:
+
+```text
+{{#include ../../../examples/accepted/sieve.expected}}
+```
+
+### `words.py`
+
+Strings as sequences: splitting, indexing, slicing, `ord()`/`chr()`, `in`,
+and list methods (0.2.0).
+
+```python
+{{#include ../../../examples/accepted/words.py}}
+```
+
+Output:
+
+```text
+{{#include ../../../examples/accepted/words.expected}}
+```
+
 ## Rejected
 
 Each of these stops with the diagnostics named. Run `pyxidize check` on one to see the messages.
@@ -112,6 +142,12 @@ Each of these stops with the diagnostics named. Run `pyxidize check` on one to s
 
 ```python
 {{#include ../../../examples/rejected/not_python_1.py}}
+```
+
+### `list_types.py` (E401)
+
+```python
+{{#include ../../../examples/rejected/list_types.py}}
 ```
 
 ### `unsupported.py` (E501, E510, E520)
