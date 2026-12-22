@@ -13,6 +13,8 @@
 
 #![allow(dead_code)]
 
+pub mod value;
+
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::io::{self, Write};
@@ -28,6 +30,8 @@ pub enum ErrorKind {
     IndexError,
     ValueError,
     TypeError,
+    KeyError,
+    AttributeError,
 }
 
 impl ErrorKind {
@@ -40,6 +44,8 @@ impl ErrorKind {
             ErrorKind::IndexError => "IndexError",
             ErrorKind::ValueError => "ValueError",
             ErrorKind::TypeError => "TypeError",
+            ErrorKind::KeyError => "KeyError",
+            ErrorKind::AttributeError => "AttributeError",
         }
     }
 }

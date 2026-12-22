@@ -23,6 +23,9 @@ use writer::Writer;
 /// The runtime support module copied into every generated project.
 pub const RUNTIME_SOURCE: &str = include_str!("../runtime/lib.rs");
 
+/// The runtime's dynamic-value module (0.3.0).
+pub const RUNTIME_VALUE_SOURCE: &str = include_str!("../runtime/value.rs");
+
 /// The version of the `pyxidize-runtime` crate whose source is embedded
 /// (kept equal to `runtime/Cargo.toml` by a test).
 pub const RUNTIME_VERSION: &str = "0.3.0";
@@ -158,6 +161,10 @@ pub fn generate<O: Observer>(
         GeneratedFile {
             path: format!("{RUNTIME_DIR}/src/lib.rs"),
             contents: RUNTIME_SOURCE.to_string(),
+        },
+        GeneratedFile {
+            path: format!("{RUNTIME_DIR}/src/value.rs"),
+            contents: RUNTIME_VALUE_SOURCE.to_string(),
         },
     ];
     let source_map = SourceMap {
