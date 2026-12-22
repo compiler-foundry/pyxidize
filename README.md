@@ -109,6 +109,19 @@ The full definition is in [the language profile](https://github.com/compiler-fou
 - New run-time errors with 1.0.1's messages: `IndexError`, `ValueError`,
   `TypeError`.
 
+## In development: 0.3.0
+
+The `wip` branch is building 0.3.0, the dynamic runtime:
+
+- **Dynamic mode:** programs where a name changes type or `None` is used as
+  a value now compile. Every value is checked at run time, with Python
+  1.0.1's error messages. By default Pyxidize still uses plain Rust types
+  when the whole program fits the typed profile (`--mode auto`).
+- **Tuples and dictionaries**, with 1.0.1's dictionary methods; dictionaries
+  keep insertion order.
+- **`pyxidize-runtime`** is now its own crate, copied into each generated
+  project so builds stay offline.
+
 ## Install and use
 
 Pyxidize needs a Rust toolchain (edition 2024, Rust 1.85 or later; the
@@ -159,7 +172,7 @@ cargo run -- build examples/accepted/gcd_binding.py --out-dir out/gcd \
 out/gcd/target/release/gcd-binding
 
 # Rejected programs, with diagnostics
-cargo run -- check examples/rejected/type_conflict.py
+cargo run -- check examples/typed/type_conflict.py --mode typed
 cargo run -- check examples/rejected/not_python_1.py
 
 # Compiler decisions as JSON Lines
@@ -211,7 +224,7 @@ script:
   `range()`, lists of one type and their methods, indexing and slicing for
   lists and strings, `in`, `len()`, `ord()`, `chr()` and backquotes. The
   `string` module waits for `import` in 0.5.0.
-- **0.3.0, the dynamic runtime:** a value type that can hold anything, so a
+- **0.3.0, the dynamic runtime (in development on `wip`):** a value type that can hold anything, so a
   variable can change type and `None` works normally; tuples and
   dictionaries (insertion-ordered). Static types stay, as an optimisation,
   and the runtime becomes its own crate, `pyxidize-runtime`.
@@ -245,10 +258,11 @@ This is a plan, not a schedule; as a solo project, the order may change.
 ## Limitations
 
 Pyxidize compiles a subset, on purpose. Not supported yet: floats, long
-integers, tuples, dictionaries, classes, exceptions (`try`/`raise`),
-imports, `del`, `eval`/`exec`, `lambda`, functions as values, bitwise
-operators, `is` and the standard library. Every variable and function has a
-single type, every list holds one type, and functions are not generic.
+integers, unpacking, classes, exceptions (`try`/`raise`), imports, `del`,
+`eval`/`exec`, `lambda`, functions as values, bitwise operators, `is`,
+string formatting and the standard library. In typed mode every variable
+has a single type; programs that need more are compiled in dynamic mode,
+as a whole.
 Tracebacks show only the innermost line.
 
 The Python 1.0.1 reference was read from CPython's `v1.0.1` git tag because

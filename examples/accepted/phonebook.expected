@@ -1,0 +1,6 @@
+('555-0102', 'Cusco')
+None
+ann lives in Lima
+{'Lima': ['ann', 'cy'], 'Cusco': ['bob']}
+3 entries; first is ('ann', ('555-0101', 'Lima'))
+3 people

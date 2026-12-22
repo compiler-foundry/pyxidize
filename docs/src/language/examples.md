@@ -104,33 +104,60 @@ Output:
 {{#include ../../../examples/accepted/words.expected}}
 ```
 
-## Rejected
+### `phonebook.py`
 
-Each of these stops with the diagnostics named. Run `pyxidize check` on one to see the messages.
+Dictionaries, tuples and `None`, compiled in dynamic mode (0.3.0).
+
+```python
+{{#include ../../../examples/accepted/phonebook.py}}
+```
+
+Output:
+
+```text
+{{#include ../../../examples/accepted/phonebook.expected}}
+```
+
+## Rejected in typed mode
+
+These programs break the typed profile's rules. `pyxidize check --mode typed`
+stops with the diagnostics named; in the default auto mode they compile in
+dynamic mode instead, and the problem, if any, shows at run time.
 
 ### `type_conflict.py` (E401)
 
 ```python
-{{#include ../../../examples/rejected/type_conflict.py}}
+{{#include ../../../examples/typed/type_conflict.py}}
 ```
 
 ### `ambiguous.py` (E402)
 
 ```python
-{{#include ../../../examples/rejected/ambiguous.py}}
+{{#include ../../../examples/typed/ambiguous.py}}
 ```
 
 ### `procedure_value.py` (E404)
 
 ```python
-{{#include ../../../examples/rejected/procedure_value.py}}
+{{#include ../../../examples/typed/procedure_value.py}}
 ```
 
 ### `maybe_unassigned.py` (E310)
 
 ```python
-{{#include ../../../examples/rejected/maybe_unassigned.py}}
+{{#include ../../../examples/typed/maybe_unassigned.py}}
 ```
+
+### `list_types.py` (E401)
+
+```python
+{{#include ../../../examples/typed/list_types.py}}
+```
+
+## Rejected
+
+Each of these stops with the diagnostics named, in every mode. Run
+`pyxidize check` on one to see the messages.
 
 ### `true_false.py` (E308)
 
@@ -144,13 +171,7 @@ Each of these stops with the diagnostics named. Run `pyxidize check` on one to s
 {{#include ../../../examples/rejected/not_python_1.py}}
 ```
 
-### `list_types.py` (E401)
-
-```python
-{{#include ../../../examples/rejected/list_types.py}}
-```
-
-### `unsupported.py` (E501, E510, E520)
+### `unsupported.py` (E501, E510, E512)
 
 ```python
 {{#include ../../../examples/rejected/unsupported.py}}

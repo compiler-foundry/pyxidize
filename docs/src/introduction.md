@@ -68,5 +68,12 @@ lists, strings and `range()`, indexing and slicing, `in` and `not in`,
 backquotes, `ord()` and `chr()`, and byte strings. The
 [language profile](language/profile.md) describes 0.2.0.
 
+## In development: 0.3.0
+
+The `wip` branch is building 0.3.0: a dynamic mode where every value is
+checked at run time, so names can change type and `None` is a value, plus
+tuples and dictionaries. Programs that fit the typed profile still compile
+to plain Rust types.
+
 Start with [Getting started](guide/getting-started.md), or read
 [the language profile](language/profile.md) for the exact rules.

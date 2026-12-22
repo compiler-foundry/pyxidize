@@ -17,9 +17,12 @@ metadata:
 # Pyxidize primer
 
 Pyxidize turns a Python 1.0.1 script into a Cargo project and a native
-binary. It accepts a **statically typed subset**: ints (i64), strings,
-functions, `if`/`elif`/`else`, `while`/`else`, `print`, and since 0.2.0
-lists, `for` loops, indexing and slicing.
+binary. It accepts ints (i64), strings, functions, `if`/`elif`/`else`,
+`while`/`else`, `print`, and since 0.2.0 lists, `for` loops, indexing and
+slicing. On the `wip` branch (0.3.0, unreleased) it also takes tuples,
+dictionaries and `None` as a value, in **dynamic mode**: a program that does
+not fit the typed rules is compiled with run-time checked values instead
+(`--mode auto`, the default; `--mode typed` keeps 0.2.0's strictness).
 
 ## The five rules that matter most
 
@@ -27,9 +30,11 @@ lists, `for` loops, indexing and slicing.
    `True`/`False` (use `1`/`0`), no `**`, no `+=`, `print` is a statement,
    `/` on ints is floor division, and a bare expression statement prints its
    value.
-2. **One type per name.** Every variable, parameter and result is int, str,
-   a list of one type, or None (procedures only). Types are inferred;
-   nothing is guessed.
+2. **One type per name, or dynamic mode.** In typed mode every variable,
+   parameter and result is int, str, a list of one type, or None
+   (procedures only), inferred and never guessed. In 0.3.0 a program that
+   breaks this compiles in dynamic mode, where errors show at run time;
+   `pyxidize check` prints which mode it picked.
 3. **Check before you build.** `pyxidize check FILE` is fast and prints every
    diagnostic; fix those first.
 4. **Never invent semantics.** Behaviour comes from the 1.0.1 sources or is

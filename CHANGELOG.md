@@ -3,6 +3,25 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased: 0.3.0 (in development on `wip`)
+
+The dynamic runtime. Profile `pyxidize-0.3`.
+
+- Dynamic mode (decision D27): every value is a run-time checked `Value`,
+  so a name can change type and `None` is an ordinary value. Auto mode, the
+  default, compiles a program typed when it fits the typed profile and
+  dynamically otherwise; `--mode typed|dynamic` chooses. Library:
+  `analyze_with`, `check_with`, `compile_with`.
+- Tuples and dictionaries (insertion-ordered, D19), with `keys()`,
+  `values()`, `items()` and `has_key()`.
+- 1.0.1's run-time `TypeError`s, `KeyError` and `AttributeError`, its
+  comparison of mixed types by type name, and `NameError` for unassigned
+  variables in dynamic mode.
+- The runtime is its own crate, `pyxidize-runtime`; generated projects carry
+  a copy of it, so they still build offline (D26).
+- New diagnostic `E410`; `E511` now means unpacking only; `E520` is retired;
+  `d[1, 2]` is reported as a syntax error, as 1.0.1 does.
+
 ## 0.2.0 (2026-12-22)
 
 Loops and lists. Profile `pyxidize-0.2`.

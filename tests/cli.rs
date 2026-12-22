@@ -33,7 +33,7 @@ fn check_reports_success_and_failure() {
 
     let bad = pyxidize()
         .arg("check")
-        .arg(root().join("examples/rejected/type_conflict.py"))
+        .arg(root().join("examples/typed/type_conflict.py"))
         .arg("--mode")
         .arg("typed")
         .output()
@@ -44,7 +44,7 @@ fn check_reports_success_and_failure() {
     // The default, auto mode, compiles the same program dynamically.
     let auto = pyxidize()
         .arg("check")
-        .arg(root().join("examples/rejected/type_conflict.py"))
+        .arg(root().join("examples/typed/type_conflict.py"))
         .output()
         .unwrap();
     assert_eq!(auto.status.code(), Some(0));

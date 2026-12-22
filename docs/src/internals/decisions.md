@@ -204,6 +204,22 @@ made it. A crates.io option can come later, once the runtime is published.
 The generated `main.rs` says `use pyxidize_runtime as pyxidize_rt;`, so
 generated code reads as before.
 
+## D27. Two modes, typed and dynamic, chosen per program
+
+Decided 2026-12-22, for 0.3.0 (carries out D20). The typed profile stays
+exactly as in 0.2.0. A program it rejects only for type reasons (`E310`,
+`E401` to `E405`, or a construct such as a tuple that has no static type,
+`E410`) is compiled in dynamic mode, where every value is a
+`pyxidize_rt::value::Value` and every operation checks types at run time
+with 1.0.1's messages. Auto mode is the default; `--mode typed` keeps 0.2.0's
+strictness and `--mode dynamic` forces the dynamic runtime. The mode is
+chosen for the whole program: mixing typed and dynamic values in one program
+needs conversions at every boundary, which is the 0.10.0 item "compile values
+to plain Rust types wherever the compiler can prove them". New language
+features (exceptions, classes) will be built for dynamic mode first. In
+dynamic mode, reading an unassigned variable raises `NameError` at run time,
+as in 1.0.1, instead of `E310`.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

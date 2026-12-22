@@ -75,7 +75,12 @@ Ranges:
 | E404 | None (a procedure's result) used where a value is needed. |
 | E405 | Indexing, slicing, `len()`, `in` or a `for` loop on a value that is neither a string nor a list. |
 | E406 | Wrong number of arguments. |
-| E407 | A method that lists do not have (strings have no methods in 1.0.1). |
+| E407 | A method that neither lists nor dictionaries have (strings have no methods in 1.0.1). |
+| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods), when typed mode was requested. |
+
+In auto mode (the default), `E310`, `E401` to `E405` and `E410` do not stop
+the program: it is compiled in dynamic mode instead, where these problems
+become run-time checks (decision D27). They are errors with `--mode typed`.
 
 Since 0.2.0, `E401` also covers a list with items of two types, a list that
 would contain itself, and changing a string in place (`s[0] = 'x'`), and
@@ -94,7 +99,7 @@ never reused.
 | E503 | Decimal literals with a leading zero and an 8 or 9 (1.0.1 reads them as floats) |
 | E504 | *Retired in 0.2.0* (non-ASCII characters in strings; strings are byte strings now) |
 | E510 | `try` and `class` statements (`for` was accepted in 0.2.0) |
-| E511 | Tuples |
+| E511 | Unpacking: assigning to a tuple or list of names, or a tuple as a `for` target (tuples themselves were accepted in 0.3.0) |
 | E512 | `del`, `import`, `from`, `raise`, `exec`, `access` |
 | E513 | `*args` and tuple parameters |
 | E514 | `lambda` |
@@ -103,7 +108,7 @@ never reused.
 | E517 | Calling the result of an expression |
 | E518 | Attribute access other than a list method call |
 | E519 | *Retired in 0.2.0* (indexing and slicing) |
-| E520 | Dictionaries (lists were accepted in 0.2.0) |
+| E520 | *Retired in 0.3.0* (dictionaries) |
 | E521 | *Retired in 0.2.0* (backquote string conversion) |
 | E522 | Conditional function definitions |
 | E523 | Nested function definitions |

@@ -1,12 +1,24 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.2`, the profile of 0.2.0: a
-statically typed subset of Python 1.0.1. It says exactly what is accepted,
-what each construct means, where that meaning comes from, and what is
-rejected. 0.2.0 adds lists, `for` loops, indexing and slicing, `in` and
-`not in`, backquotes, `ord()`, `chr()` and `range()` to the 0.1.0 profile,
-and strings become byte strings.
+`pyxidize-0.3`, the profile of 0.3.0 (in development on the `wip` branch).
+It says exactly what is accepted, what each construct means, where that
+meaning comes from, and what is rejected.
+
+0.3.0 has two modes (decision D27):
+
+- **Typed mode** compiles a statically typed subset: every name has one
+  inferred type, and values are plain Rust `i64`, `String` and lists. This
+  is the 0.2.0 profile, and most of this page describes it.
+- **Dynamic mode** compiles programs that the typed subset cannot: a name
+  that holds values of different types, `None` used as a value, tuples and
+  dictionaries. Every value is a run-time checked `Value`, and type errors
+  happen at run time, with 1.0.1's messages. See *Dynamic mode* below.
+
+By default (`--mode auto`) Pyxidize uses typed mode when the program fits it
+and dynamic mode otherwise. `--mode typed` makes every type problem a
+compile-time error, as in 0.2.0; `--mode dynamic` always compiles
+dynamically.
 
 Each rule is tagged with its source:
 
@@ -314,11 +326,51 @@ def show(v):
     print v
 ```
 
-## Not in 0.2.0
+## Dynamic mode
 
-Floats, long integers, tuples, dictionaries, `None` as a value, classes,
-exceptions (`try`, `raise`), imports and modules, `del`, `eval`/`exec`,
-`lambda`, functions as values, keyword arguments, bitwise operators, `is`,
-attribute access other than list method calls, string formatting, and the
-standard library. The [roadmap](../project/roadmap.md) says when each
+In dynamic mode the rules on types above do not apply; Python 1.0.1's run-time
+rules do.
+
+- **[1.0.1]** Any name can hold any value, and `None` is an ordinary value:
+  it can be stored, passed, returned, compared (it equals only itself) and
+  printed (`None`). A procedure returns `None`.
+- **[1.0.1]** Tuples: `(1, 2)`, `1, 2`, `(1,)` and `()`, in expressions,
+  assignments and `return a, b`. They support indexing, slicing, `len()`,
+  `in`, `+`, `*`, comparison and `for`; they cannot be changed. They print
+  as `(1, 2)` and `(1,)`. Assigning to a tuple of names (`a, b = t`) is
+  unpacking, which comes in 0.6.0 (`E511`).
+- **[1.0.1]** Dictionaries: `{}` and `{k: v, ...}`, `d[k]`, `d[k] = v`,
+  `len()`, comparison, and the methods `keys()`, `values()`, `items()` and
+  `has_key(k)`. Keys can be ints, strings, `None` and tuples of those; a
+  list or dictionary as a key raises `TypeError: unhashable type`. A missing
+  key raises `KeyError` with the key. **[profile]** Dictionaries keep the
+  order in which keys were first added (decision D19); 1.0.1 used its hash
+  order, which programs could not rely on.
+- **[1.0.1]** Values of different types compare by the names of their types
+  (`None` < `dictionary` < `int` < `list` < `string` < `tuple`), so lists of
+  mixed values can be sorted.
+- **[1.0.1]** Operations check their operands at run time and raise 1.0.1's
+  errors: `TypeError: number coercion failed` for `1 + 'a'`, `TypeError:
+  illegal argument type for built-in operation` for `'a' + 1`, `TypeError:
+  bad operand type(s) for -`, `TypeError: can't multiply sequence with
+  non-int`, `TypeError: len() of unsized object`, `TypeError: loop over
+  non-sequence`, `TypeError: unsubscriptable object`, `TypeError: can't
+  assign to this subscripted object`, and for methods `TypeError:
+  attribute-less object` (ints, strings, tuples, `None`) or `AttributeError`
+  with the name (lists and dictionaries).
+- **[1.0.1]** Reading a variable before it is assigned raises `NameError`
+  with its name at run time, instead of the compile-time `E310` of typed
+  mode.
+- **[profile]** `%` on a string (string formatting) raises `TypeError:
+  string formatting with % is not supported yet (pyxidize 0.4.0)`.
+- **[profile]** The program is compiled in one mode as a whole: when any part
+  needs dynamic mode, every value of the program is a `Value`. Using plain
+  Rust types for the parts that could be typed is the 0.10.0 roadmap item.
+
+## Not in 0.3.0
+
+Floats, long integers, unpacking assignment, classes, exceptions (`try`,
+`raise`), imports and modules, `del`, `eval`/`exec`, `lambda`, functions as
+values, keyword arguments, bitwise operators, `is`, attribute access other
+than method calls, string formatting, and the standard library. The [roadmap](../project/roadmap.md) says when each
 arrives.

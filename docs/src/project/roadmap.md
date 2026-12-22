@@ -33,6 +33,8 @@ rewriting `for` as `while`.
 
 ## 0.3.0: the dynamic runtime
 
+In development on the `wip` branch; the items below work there.
+
 - A value type that can hold anything, so a variable can change type, as it
   can in Python 1.0.1.
 - `None` as an ordinary value: stored, passed, compared and printed.
