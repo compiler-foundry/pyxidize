@@ -10,7 +10,7 @@ description: >
   "pyxidize check/emit/build", an error like "error[E401]".
 license: MIT
 metadata:
-  version: 0.2.0
+  version: 0.3.0
   repository: https://github.com/compiler-foundry/pyxidize
 ---
 
@@ -18,10 +18,10 @@ metadata:
 
 Pyxidize turns a Python 1.0.1 script into a Cargo project and a native
 binary. It accepts ints (i64), strings, functions, `if`/`elif`/`else`,
-`while`/`else`, `print`, and since 0.2.0 lists, `for` loops, indexing and
-slicing. On the `wip` branch (0.3.0, unreleased) it also takes tuples,
-dictionaries and `None` as a value, in **dynamic mode**: a program that does
-not fit the typed rules is compiled with run-time checked values instead
+`while`/`else`, `print`, lists, `for` loops, indexing and slicing (0.2.0),
+and tuples, dictionaries and `None` as a value (0.3.0). Those last three
+need **dynamic mode**: a program that does not fit the typed rules is
+compiled with run-time checked values instead
 (`--mode auto`, the default; `--mode typed` keeps 0.2.0's strictness).
 
 ## The five rules that matter most

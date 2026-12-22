@@ -11,7 +11,7 @@ use pyxidize::host::{BuildProfile, CargoBuildHost, FsProjectWriter, ProjectSink,
 use pyxidize::{GenOptions, SourceFile};
 
 const USAGE: &str = "\
-pyxidize 0.2.0: compile a restricted subset of Python 1.0.1 to Rust
+pyxidize 0.3.0: compile a restricted subset of Python 1.0.1 to Rust
 
 USAGE:
     pyxidize check SOURCE [OPTIONS]

@@ -93,9 +93,23 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
+## New in 0.3.0
+
+0.3.0 adds the dynamic runtime:
+
+- **Dynamic mode:** programs where a name changes type or `None` is used as
+  a value now compile. Every value is checked at run time, with Python
+  1.0.1's error messages. By default Pyxidize still uses plain Rust types
+  when the whole program fits the typed profile (`--mode auto`);
+  `--mode typed` keeps 0.2.0's strict checks.
+- **Tuples and dictionaries**, with 1.0.1's dictionary methods; dictionaries
+  keep insertion order.
+- **`pyxidize-runtime`** is now its own crate, copied into each generated
+  project so builds stay offline.
+
 ## New in 0.2.0
 
-0.2.0 is the first step of the [roadmap](#roadmap). It adds:
+0.2.0, the first step of the [roadmap](#roadmap), added:
 
 - **Lists:** list displays, indexing, slicing, item and slice assignment,
   `+` and `*`, comparison, and all seven 1.0.1 list methods (`append`,
@@ -108,19 +122,6 @@ The full definition is in [the language profile](https://github.com/compiler-fou
   byte from 0 to 255 works.
 - New run-time errors with 1.0.1's messages: `IndexError`, `ValueError`,
   `TypeError`.
-
-## In development: 0.3.0
-
-The `wip` branch is building 0.3.0, the dynamic runtime:
-
-- **Dynamic mode:** programs where a name changes type or `None` is used as
-  a value now compile. Every value is checked at run time, with Python
-  1.0.1's error messages. By default Pyxidize still uses plain Rust types
-  when the whole program fits the typed profile (`--mode auto`).
-- **Tuples and dictionaries**, with 1.0.1's dictionary methods; dictionaries
-  keep insertion order.
-- **`pyxidize-runtime`** is now its own crate, copied into each generated
-  project so builds stay offline.
 
 ## Install and use
 
@@ -224,7 +225,7 @@ script:
   `range()`, lists of one type and their methods, indexing and slicing for
   lists and strings, `in`, `len()`, `ord()`, `chr()` and backquotes. The
   `string` module waits for `import` in 0.5.0.
-- **0.3.0, the dynamic runtime (in development on `wip`):** a value type that can hold anything, so a
+- **0.3.0, the dynamic runtime (released 2026-12-22):** a value type that can hold anything, so a
   variable can change type and `None` works normally; tuples and
   dictionaries (insertion-ordered). Static types stay, as an optimisation,
   and the runtime becomes its own crate, `pyxidize-runtime`.
