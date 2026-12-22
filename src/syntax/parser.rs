@@ -1002,6 +1002,20 @@ impl Parser {
                     span: token.span,
                 })
             }
+            TokenKind::Float(text) => {
+                self.advance();
+                Ok(Expr {
+                    kind: ExprKind::Float { text },
+                    span: token.span,
+                })
+            }
+            TokenKind::Long(text) => {
+                self.advance();
+                Ok(Expr {
+                    kind: ExprKind::Long { text },
+                    span: token.span,
+                })
+            }
             TokenKind::Str(value) => {
                 self.advance();
                 if matches!(self.kind(), TokenKind::Str(_)) {

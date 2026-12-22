@@ -253,6 +253,16 @@ pub enum Builtin {
     /// `range(stop)`, `range(start, stop)` or `range(start, stop, step)`;
     /// the generated call always gets all three.
     Range,
+    // Numbers (0.4.0, dynamic mode only).
+    Float,
+    Int,
+    Long,
+    Divmod,
+    Pow,
+    /// `round(x)` or `round(x, n)`.
+    Round,
+    Hex,
+    Oct,
 }
 
 impl Builtin {
@@ -264,6 +274,14 @@ impl Builtin {
             "ord" => Some(Builtin::Ord),
             "chr" => Some(Builtin::Chr),
             "range" => Some(Builtin::Range),
+            "float" => Some(Builtin::Float),
+            "int" => Some(Builtin::Int),
+            "long" => Some(Builtin::Long),
+            "divmod" => Some(Builtin::Divmod),
+            "pow" => Some(Builtin::Pow),
+            "round" => Some(Builtin::Round),
+            "hex" => Some(Builtin::Hex),
+            "oct" => Some(Builtin::Oct),
             _ => None,
         }
     }
@@ -276,6 +294,37 @@ impl Builtin {
             Builtin::Ord => "ord",
             Builtin::Chr => "chr",
             Builtin::Range => "range",
+            Builtin::Float => "float",
+            Builtin::Int => "int",
+            Builtin::Long => "long",
+            Builtin::Divmod => "divmod",
+            Builtin::Pow => "pow",
+            Builtin::Round => "round",
+            Builtin::Hex => "hex",
+            Builtin::Oct => "oct",
+        }
+    }
+
+    /// Built-ins that only dynamic mode compiles (D27).
+    pub fn is_dynamic_only(self) -> bool {
+        !matches!(
+            self,
+            Builtin::Len
+                | Builtin::Abs
+                | Builtin::Str
+                | Builtin::Ord
+                | Builtin::Chr
+                | Builtin::Range
+        )
+    }
+
+    /// The numbers of arguments it takes.
+    pub fn arity(self) -> std::ops::RangeInclusive<usize> {
+        match self {
+            Builtin::Range => 1..=3,
+            Builtin::Round => 1..=2,
+            Builtin::Divmod | Builtin::Pow => 2..=2,
+            _ => 1..=1,
         }
     }
 }
@@ -374,6 +423,14 @@ pub enum ExprKind {
     Int {
         value: i64,
     },
+    /// A float literal (dynamic mode), as written.
+    Float {
+        text: String,
+    },
+    /// A long integer literal (dynamic mode), as written.
+    Long {
+        text: String,
+    },
     Str {
         value: String,
     },
@@ -457,6 +514,8 @@ impl Expr {
     pub fn children(&self) -> Vec<&Expr> {
         match &self.kind {
             ExprKind::Int { .. }
+            | ExprKind::Float { .. }
+            | ExprKind::Long { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
             | ExprKind::Var { .. } => Vec::new(),
@@ -495,6 +554,8 @@ impl Expr {
     pub fn children_mut(&mut self) -> Vec<&mut Expr> {
         match &mut self.kind {
             ExprKind::Int { .. }
+            | ExprKind::Float { .. }
+            | ExprKind::Long { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
             | ExprKind::Var { .. } => Vec::new(),

@@ -19,6 +19,10 @@ pub enum TokenKind {
     Name(String),
     Keyword(&'static str),
     Int(i64),
+    /// A float literal, as written (`1.5`, `1e10`, `2.`).
+    Float(String),
+    /// A long integer literal, as written (`10L`, `0x1fL`).
+    Long(String),
     Str(String),
     /// An operator or delimiter, such as `+`, `<>` or `(`.
     Op(&'static str),
@@ -35,6 +39,8 @@ impl TokenKind {
             TokenKind::Name(n) => format!("name `{n}`"),
             TokenKind::Keyword(k) => format!("keyword `{k}`"),
             TokenKind::Int(i) => format!("integer `{i}`"),
+            TokenKind::Float(f) => format!("float `{f}`"),
+            TokenKind::Long(l) => format!("long integer `{l}`"),
             TokenKind::Str(_) => "string literal".to_string(),
             TokenKind::Op(o) => format!("`{o}`"),
             TokenKind::Newline => "end of line".to_string(),

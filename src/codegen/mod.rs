@@ -29,9 +29,17 @@ pub const RUNTIME_SOURCE: &str = include_str!("../runtime/lib.rs");
 /// The runtime's dynamic-value module (0.3.0).
 pub const RUNTIME_VALUE_SOURCE: &str = include_str!("../runtime/value.rs");
 
+/// Every source file of the runtime crate, by its name under `src/`.
+pub const RUNTIME_FILES: &[(&str, &str)] = &[
+    ("lib.rs", RUNTIME_SOURCE),
+    ("value.rs", RUNTIME_VALUE_SOURCE),
+    ("long.rs", include_str!("../runtime/long.rs")),
+    ("fmt.rs", include_str!("../runtime/fmt.rs")),
+];
+
 /// The version of the `pyxidize-runtime` crate whose source is embedded
 /// (kept equal to `runtime/Cargo.toml` by a test).
-pub const RUNTIME_VERSION: &str = "0.3.0";
+pub const RUNTIME_VERSION: &str = "0.4.0";
 
 /// Where generated projects keep their copy of the runtime crate.
 pub const RUNTIME_DIR: &str = "pyxidize-runtime";
@@ -165,21 +173,19 @@ pub fn generate<O: Observer>(
             path: format!("{RUNTIME_DIR}/Cargo.toml"),
             contents: runtime_manifest(),
         },
-        GeneratedFile {
-            path: format!("{RUNTIME_DIR}/src/lib.rs"),
-            contents: RUNTIME_SOURCE.to_string(),
-        },
-        GeneratedFile {
-            path: format!("{RUNTIME_DIR}/src/value.rs"),
-            contents: RUNTIME_VALUE_SOURCE.to_string(),
-        },
     ];
+    let mut files = files;
+    for (name, contents) in RUNTIME_FILES {
+        files.push(GeneratedFile {
+            path: format!("{RUNTIME_DIR}/src/{name}"),
+            contents: contents.to_string(),
+        });
+    }
     let source_map = SourceMap {
         source: module.file.clone(),
         generated: "src/main.rs".to_string(),
         entries: g.map,
     };
-    let mut files = files;
     files.push(GeneratedFile {
         path: "pyxidize-map.json".to_string(),
         contents: serde_json::to_string_pretty(&source_map).expect("map serializes") + "\n",
@@ -920,6 +926,9 @@ impl<'a> Gen<'a> {
                 }
             }
             ExprKind::Str { value } => format!("String::from({value:?})"),
+            ExprKind::Float { .. } | ExprKind::Long { .. } => {
+                unreachable!("floats and longs compile in dynamic mode only (D27)")
+            }
             ExprKind::NoneValue => "()".to_string(),
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
@@ -1047,6 +1056,7 @@ impl<'a> Gen<'a> {
                         };
                         format!("pyxidize_rt::range_list({a}, {b}, {c}, {line})?")
                     }
+                    _ => unreachable!("number built-ins compile in dynamic mode only (D27)"),
                 }
             }
             ExprKind::List { items } => {

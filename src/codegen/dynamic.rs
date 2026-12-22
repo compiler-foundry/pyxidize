@@ -392,6 +392,11 @@ impl<'a> Gen<'a> {
         let line = e.span.line;
         match &e.kind {
             ExprKind::Int { value } => format!("Value::Int({value})"),
+            ExprKind::Float { text } => {
+                let x: f64 = text.parse().expect("the lexer checked the literal");
+                format!("Value::Float({x:?})")
+            }
+            ExprKind::Long { text } => format!("pv::long_lit({text:?})"),
             ExprKind::Str { value } => format!("Value::str({value:?})"),
             ExprKind::NoneValue => "Value::None".to_string(),
             ExprKind::Var { var } => match var {
@@ -512,6 +517,14 @@ impl<'a> Gen<'a> {
                     Builtin::Ord => format!("pv::ord(&{}, {line})?", vals[0]),
                     Builtin::Chr => format!("pv::chr(&{}, {line})?", vals[0]),
                     Builtin::Range => format!("pv::range(&[{}], {line})?", vals.join(", ")),
+                    Builtin::Float => format!("pv::float(&{}, {line})?", vals[0]),
+                    Builtin::Int => format!("pv::int(&{}, {line})?", vals[0]),
+                    Builtin::Long => format!("pv::long(&{}, {line})?", vals[0]),
+                    Builtin::Divmod => format!("pv::divmod(&{}, &{}, {line})?", vals[0], vals[1]),
+                    Builtin::Pow => format!("pv::pow(&{}, &{}, {line})?", vals[0], vals[1]),
+                    Builtin::Round => format!("pv::round(&[{}], {line})?", vals.join(", ")),
+                    Builtin::Hex => format!("pv::hex_oct(&{}, 16, {line})?", vals[0]),
+                    Builtin::Oct => format!("pv::hex_oct(&{}, 8, {line})?", vals[0]),
                 }
             }
             ExprKind::List { items } => {

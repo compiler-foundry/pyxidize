@@ -270,19 +270,20 @@ impl Lexer<'_> {
                 self.pos += 1;
             }
         }
-        // Floats and long integers are valid 1.0.1 but outside the profile.
+        // Floats, as 1.0.1's tokenizer reads them: digits, then a fraction
+        // (`2.` counts) and/or an exponent. A number starting with `0`
+        // other than `0` itself is octal and takes neither.
+        let digits = &self.src.text()[start..self.pos];
+        let may_float = !is_hex && (digits == "0" || !digits.starts_with('0'));
         let mut float = false;
-        if !is_hex
-            && self.peek() == Some(b'.')
-            && matches!(self.peek_at(1), Some(c) if c.is_ascii_digit() || c == b'e' || c == b'E')
-        {
+        if may_float && self.peek() == Some(b'.') {
             float = true;
             self.pos += 1;
             while matches!(self.peek(), Some(c) if c.is_ascii_digit()) {
                 self.pos += 1;
             }
         }
-        if !is_hex && matches!(self.peek(), Some(b'e' | b'E')) {
+        if (may_float && digits != "0" || float) && matches!(self.peek(), Some(b'e' | b'E')) {
             float = true;
             self.pos += 1;
             if matches!(self.peek(), Some(b'+' | b'-')) {
@@ -294,29 +295,35 @@ impl Lexer<'_> {
         }
         let text = &self.src.text()[start..self.pos];
         if float {
-            self.error(
-                "E501",
-                format!(
-                    "floating-point literal `{text}` is outside the 0.3.0 profile (integers only)"
-                ),
-                start,
-                self.pos,
-            );
-            self.push(TokenKind::Int(0), start, self.pos);
+            match text.parse::<f64>() {
+                Ok(x) if x.is_finite() => {
+                    self.push(TokenKind::Float(text.to_string()), start, self.pos)
+                }
+                Ok(_) => {
+                    self.error(
+                        "E107",
+                        format!("float literal `{text}` is too large"),
+                        start,
+                        self.pos,
+                    );
+                    self.push(TokenKind::Int(0), start, self.pos);
+                }
+                Err(_) => {
+                    self.error("E105", format!("invalid number `{text}`"), start, self.pos);
+                    self.push(TokenKind::Int(0), start, self.pos);
+                }
+            }
             return;
         }
         if matches!(self.peek(), Some(b'l' | b'L')) {
             self.pos += 1;
-            self.error(
-                "E502",
-                format!(
-                    "long integer literal `{}` is outside the 0.3.0 profile (64-bit integers only)",
-                    &self.src.text()[start..self.pos]
-                ),
-                start,
-                self.pos,
-            );
-            self.push(TokenKind::Int(0), start, self.pos);
+            let text = &self.src.text()[start..self.pos];
+            if text.len() <= 3 && is_hex {
+                self.error("E105", format!("invalid number `{text}`"), start, self.pos);
+                self.push(TokenKind::Int(0), start, self.pos);
+            } else {
+                self.push(TokenKind::Long(text.to_string()), start, self.pos);
+            }
             return;
         }
         if matches!(self.peek(), Some(c) if c.is_ascii_alphabetic() || c == b'_') {
@@ -517,6 +524,11 @@ mod tests {
         assert_eq!(kinds("0x1F")[0], TokenKind::Int(31));
         assert_eq!(kinds("017")[0], TokenKind::Int(15));
         assert_eq!(kinds("0")[0], TokenKind::Int(0));
+        assert_eq!(kinds("2.")[0], TokenKind::Float("2.".into()));
+        assert_eq!(kinds("0.5e-3")[0], TokenKind::Float("0.5e-3".into()));
+        assert_eq!(kinds("1E10")[0], TokenKind::Float("1E10".into()));
+        assert_eq!(kinds("10L")[0], TokenKind::Long("10L".into()));
+        assert_eq!(kinds("0x1fl")[0], TokenKind::Long("0x1fl".into()));
     }
 
     #[test]

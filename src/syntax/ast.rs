@@ -243,6 +243,14 @@ pub enum ExprKind {
     Int {
         value: i64,
     },
+    /// A float literal as written.
+    Float {
+        text: String,
+    },
+    /// A long integer literal as written (`10L`).
+    Long {
+        text: String,
+    },
     Str {
         value: String,
     },
@@ -315,7 +323,11 @@ impl Expr {
     /// The direct subexpressions, in evaluation order.
     pub fn children(&self) -> Vec<&Expr> {
         match &self.kind {
-            ExprKind::Int { .. } | ExprKind::Str { .. } | ExprKind::Name { .. } => Vec::new(),
+            ExprKind::Int { .. }
+            | ExprKind::Float { .. }
+            | ExprKind::Long { .. }
+            | ExprKind::Str { .. }
+            | ExprKind::Name { .. } => Vec::new(),
             ExprKind::Unary { operand, .. }
             | ExprKind::Not { operand }
             | ExprKind::Repr { value: operand } => vec![operand],

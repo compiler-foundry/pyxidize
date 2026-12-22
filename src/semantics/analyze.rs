@@ -342,7 +342,9 @@ impl<'m> Analyzer<'m> {
         self.diags.push(
             Diagnostic::error(
                 "E410",
-                format!("{construct} need the dynamic runtime, but typed mode was requested"),
+                format!(
+                    "the dynamic runtime is needed for {construct}, but typed mode was requested"
+                ),
                 span,
             )
             .with_note("compile in auto or dynamic mode (the default is auto)"),
@@ -1330,6 +1332,27 @@ impl<'m> Analyzer<'m> {
                 let slot = self.concrete(ValueType::Int, format!("integer literal at {at}"));
                 self.mk(tir::ExprKind::Int { value: *value }, slot, span)
             }
+            ast::ExprKind::Float { text } | ast::ExprKind::Long { text } => {
+                let float = matches!(e.kind, ast::ExprKind::Float { .. });
+                if !self.dynamic {
+                    self.needs_dynamic(
+                        if float {
+                            "floating-point numbers"
+                        } else {
+                            "long integers"
+                        },
+                        span,
+                    );
+                }
+                let slot = self.new_slot();
+                let text = text.clone();
+                let kind = if float {
+                    tir::ExprKind::Float { text }
+                } else {
+                    tir::ExprKind::Long { text }
+                };
+                self.mk(kind, slot, span)
+            }
             ast::ExprKind::Str { value } => {
                 let slot = self.concrete(ValueType::Str, format!("string literal at {at}"));
                 self.mk(
@@ -1390,6 +1413,13 @@ impl<'m> Analyzer<'m> {
                             span,
                         });
                         result
+                    }
+                    ast::BinOp::Mod
+                        if !self.dynamic && matches!(left.kind, tir::ExprKind::Str { .. }) =>
+                    {
+                        // `'...' % args`: string formatting.
+                        self.needs_dynamic("`%` string formatting", span);
+                        self.new_slot()
                     }
                     _ => {
                         for side in [&left, &right] {
@@ -1839,24 +1869,29 @@ impl<'m> Analyzer<'m> {
             );
         }
         if let Some(builtin) = Builtin::from_name(name) {
-            let arity_ok = match builtin {
-                Builtin::Range => (1..=3).contains(&lowered.len()),
-                _ => lowered.len() == 1,
-            };
+            if builtin.is_dynamic_only() && !self.dynamic {
+                self.needs_dynamic(&format!("the built-in `{name}()`"), span);
+            }
+            let arity = builtin.arity();
+            let arity_ok = arity.contains(&lowered.len());
             if !arity_ok {
-                if builtin == Builtin::Range {
+                if arity.start() != arity.end() {
                     self.error(
                         "E406",
                         format!(
-                            "`range` takes 1 to 3 arguments but {} {} given",
+                            "`{name}` takes {} to {} arguments but {} {} given",
+                            arity.start(),
+                            arity.end(),
                             lowered.len(),
                             if lowered.len() == 1 { "was" } else { "were" }
                         ),
                         span,
                     );
                 } else {
-                    arity_error(self, 1);
+                    arity_error(self, *arity.start());
                 }
+            } else if builtin.is_dynamic_only() {
+                // Checked at run time.
             } else {
                 let arg = &lowered[0];
                 match builtin {
@@ -1897,12 +1932,14 @@ impl<'m> Analyzer<'m> {
                             );
                         }
                     }
+                    _ => unreachable!("dynamic-only built-ins are checked at run time"),
                 }
             }
             let ty = match builtin {
                 Builtin::Len | Builtin::Abs | Builtin::Ord => ValueType::Int,
-                Builtin::Str | Builtin::Chr => ValueType::Str,
+                Builtin::Str | Builtin::Chr | Builtin::Hex | Builtin::Oct => ValueType::Str,
                 Builtin::Range => ValueType::list(ValueType::Int),
+                _ => ValueType::Value,
             };
             let slot = self.concrete(ty.clone(), format!("`{}()` returns {ty}", builtin.name()));
             return self.mk(
