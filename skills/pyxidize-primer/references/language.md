@@ -1,4 +1,4 @@
-# Language (0.3.0 profile, `pyxidize-0.3`)
+# Language (0.4.0 profile, `pyxidize-0.4`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -67,7 +67,7 @@ ASCII strings.
   failed`, `KeyError: k`, `AttributeError: name`, `NameError: x` for an
   unassigned local).
 
-## Exceptions and numbers (0.4.0, `wip` only; dynamic mode)
+## Exceptions and numbers (0.4.0; dynamic mode)
 
 - `raise E` / `raise E, v`; exceptions are strings. `try:` with `except E:`,
   `except E, v:`, `except (A, B):`, bare `except:` (last), or one `finally:`.

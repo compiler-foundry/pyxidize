@@ -3,7 +3,7 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## Unreleased: 0.4.0 (in development on `wip`)
+## 0.4.0 (2026-12-22)
 
 Errors and numbers, in dynamic mode. Profile `pyxidize-0.4`.
 

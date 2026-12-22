@@ -107,7 +107,7 @@ Output:
 ### `ledger.py`
 
 Exceptions, floats, long integers and `%` formatting, compiled in dynamic
-mode (0.4.0, in development on `wip`).
+mode (0.4.0).
 
 ```python
 {{#include ../../../examples/accepted/ledger.py}}
