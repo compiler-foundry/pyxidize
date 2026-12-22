@@ -16,7 +16,14 @@
 //!   functions are monomorphic);
 //! - `return` statements (all returns of a function have one type; a bare
 //!   `return` or reaching the end gives None);
-//! - built-ins and bindings (fixed signatures).
+//! - built-ins, list methods and bindings (fixed signatures);
+//! - list displays (every item has the list's item type).
+//!
+//! Types are structural: a slot is `int`, `str`, `None` or `list of` another
+//! slot, so `[]` gets a list type whose item type is filled in later, for
+//! example by an `append`. Indexing, slicing, `len()`, `in` and `for` work
+//! on both strings and lists; each is kept as a deferred constraint until
+//! the sequence's type is known.
 //!
 //! `*` is the one overloaded operator (int × int, str × int, int × str): it
 //! is kept as a deferred constraint and resolved once an operand or the
@@ -33,7 +40,7 @@ use crate::source::Span;
 use crate::syntax::ast;
 
 use super::ValueType;
-use super::tir::{self, Builtin, GlobalStorage, VarRef};
+use super::tir::{self, Builtin, GlobalStorage, ListMethod, VarRef};
 
 const MODULE_SCOPE: &str = "<module>";
 
@@ -81,12 +88,41 @@ pub fn analyze<O: Observer>(
 // ---------------------------------------------------------------------------
 // Inference slots
 
+/// The outermost shape of a slot's type. A list's item type is another
+/// slot, so list types are solved structurally.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    Int,
+    Str,
+    None,
+    List(usize),
+}
+
+impl Shape {
+    fn same_kind(self, other: Shape) -> bool {
+        std::mem::discriminant(&self) == std::mem::discriminant(&other)
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Slot {
     parent: usize,
-    ty: Option<ValueType>,
+    ty: Option<Shape>,
     /// Why the slot has its type, for diagnostics and events.
     origin: String,
+}
+
+/// What a sequence constraint is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SeqRole {
+    /// `seq[i]`: the item is a str for a str, the item type for a list.
+    Index,
+    /// `for x in seq`.
+    Iter,
+    /// `x in seq`: for a str, `x` must be a str (of length 1 at run time).
+    Member,
+    /// `len(seq)` and `seq[i:j]`: only needs a sequence.
+    Any,
 }
 
 #[derive(Clone, Debug)]
@@ -107,6 +143,15 @@ enum Deferred {
     /// `str()` needs to know its argument's type.
     Known {
         slot: usize,
+        span: Span,
+        what: String,
+    },
+    /// The value must be a str or a list; `item` (if any) is linked to the
+    /// sequence's item type once that is known.
+    Seq {
+        seq: usize,
+        item: Option<usize>,
+        role: SeqRole,
         span: Span,
         what: String,
     },
@@ -192,7 +237,7 @@ impl<'m> Analyzer<'m> {
     fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, note: &str) {
         let mut d = Diagnostic::error(
             code,
-            format!("{construct}: valid Python 1.0.1, but outside the 0.1.0 profile"),
+            format!("{construct}: valid Python 1.0.1, but outside the 0.2.0 profile"),
             span,
         );
         if !note.is_empty() {
@@ -205,7 +250,7 @@ impl<'m> Analyzer<'m> {
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.1.0 profile"),
+                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.2.0 profile"),
                 construct,
                 code: code.to_string(),
                 location: span.into(),
@@ -226,10 +271,25 @@ impl<'m> Analyzer<'m> {
     }
 
     fn concrete(&mut self, ty: ValueType, origin: String) -> usize {
+        let shape = match ty {
+            ValueType::Int => Shape::Int,
+            ValueType::Str => Shape::Str,
+            ValueType::None => Shape::None,
+            ValueType::List(item) => Shape::List(self.concrete(*item, origin.clone())),
+        };
+        self.with_shape(shape, origin)
+    }
+
+    fn with_shape(&mut self, shape: Shape, origin: String) -> usize {
         let id = self.new_slot();
-        self.slots[id].ty = Some(ty);
+        self.slots[id].ty = Some(shape);
         self.slots[id].origin = origin;
         id
+    }
+
+    /// A new slot holding a list whose items are in `item`.
+    fn list_of(&mut self, item: usize, origin: String) -> usize {
+        self.with_shape(Shape::List(item), origin)
     }
 
     fn find(&mut self, mut s: usize) -> usize {
@@ -241,9 +301,56 @@ impl<'m> Analyzer<'m> {
         s
     }
 
-    fn ty(&mut self, s: usize) -> Option<ValueType> {
+    fn shape(&mut self, s: usize) -> Option<Shape> {
         let r = self.find(s);
         self.slots[r].ty
+    }
+
+    /// The complete type of a slot, or `None` while any part is unknown.
+    fn ty(&mut self, s: usize) -> Option<ValueType> {
+        self.ty_depth(s, 0)
+    }
+
+    fn ty_depth(&mut self, s: usize, depth: usize) -> Option<ValueType> {
+        if depth > 64 {
+            return None;
+        }
+        Some(match self.shape(s)? {
+            Shape::Int => ValueType::Int,
+            Shape::Str => ValueType::Str,
+            Shape::None => ValueType::None,
+            Shape::List(item) => ValueType::list(self.ty_depth(item, depth + 1)?),
+        })
+    }
+
+    /// How a slot's type reads in a diagnostic; `?` marks unknown parts.
+    fn type_name(&mut self, s: usize) -> String {
+        self.type_name_depth(s, 0)
+    }
+
+    fn type_name_depth(&mut self, s: usize, depth: usize) -> String {
+        if depth > 64 {
+            return "...".into();
+        }
+        match self.shape(s) {
+            None => "?".into(),
+            Some(Shape::Int) => "int".into(),
+            Some(Shape::Str) => "str".into(),
+            Some(Shape::None) => "None".into(),
+            Some(Shape::List(item)) => format!("list of {}", self.type_name_depth(item, depth + 1)),
+        }
+    }
+
+    /// Whether the root `root` appears inside the type of `s`.
+    fn occurs(&mut self, root: usize, s: usize) -> bool {
+        let r = self.find(s);
+        if r == root {
+            return true;
+        }
+        match self.slots[r].ty {
+            Some(Shape::List(item)) => self.occurs(root, item),
+            _ => false,
+        }
     }
 
     fn origin(&mut self, s: usize) -> String {
@@ -259,7 +366,13 @@ impl<'m> Analyzer<'m> {
             return true;
         }
         match (self.slots[ra].ty, self.slots[rb].ty) {
-            (Some(ta), Some(tb)) if ta != tb => {
+            (Some(Shape::List(ia)), Some(Shape::List(ib))) => {
+                self.slots[rb].parent = ra;
+                self.unify(ia, ib, span, context)
+            }
+            (Some(sa), Some(sb)) if !sa.same_kind(sb) => {
+                let ta = self.type_name(ra);
+                let tb = self.type_name(rb);
                 let oa = self.slots[ra].origin.clone();
                 let ob = self.slots[rb].origin.clone();
                 let mut d = Diagnostic::error(
@@ -274,13 +387,25 @@ impl<'m> Analyzer<'m> {
                     d = d.with_note(format!("{tb}: {ob}"));
                 }
                 d = d.with_note(
-                    "the 0.1.0 profile gives every variable, parameter and result exactly one type",
+                    "the 0.2.0 profile gives every variable, parameter and result exactly one type",
                 );
                 self.diags.push(d);
                 false
             }
             (None, Some(_)) => {
+                if self.occurs(ra, rb) {
+                    self.infinite_type(span, context);
+                    return false;
+                }
                 self.slots[ra].parent = rb;
+                true
+            }
+            (Some(_), None) => {
+                if self.occurs(rb, ra) {
+                    self.infinite_type(span, context);
+                    return false;
+                }
+                self.slots[rb].parent = ra;
                 true
             }
             _ => {
@@ -288,6 +413,17 @@ impl<'m> Analyzer<'m> {
                 true
             }
         }
+    }
+
+    fn infinite_type(&mut self, span: Span, context: &str) {
+        self.diags.push(
+            Diagnostic::error(
+                "E401",
+                format!("type conflict in {context}: a list cannot contain itself"),
+                span,
+            )
+            .with_note("the 0.2.0 profile needs every list to hold values of one finite type"),
+        );
     }
 
     fn require(&mut self, slot: usize, ty: ValueType, origin: String, span: Span, context: &str) {
@@ -303,7 +439,9 @@ impl<'m> Analyzer<'m> {
         for stmt in &module.body {
             match &stmt.kind {
                 ast::StmtKind::FuncDef(def) => self.register_function(def),
-                ast::StmtKind::If { .. } | ast::StmtKind::While { .. } => {
+                ast::StmtKind::If { .. }
+                | ast::StmtKind::While { .. }
+                | ast::StmtKind::For { .. } => {
                     self.reject_nested_defs(std::slice::from_ref(stmt), true);
                 }
                 _ => {}
@@ -421,7 +559,8 @@ impl<'m> Analyzer<'m> {
                         self.reject_nested_defs(body, conditional);
                     }
                 }
-                ast::StmtKind::While { body, orelse, .. } => {
+                ast::StmtKind::While { body, orelse, .. }
+                | ast::StmtKind::For { body, orelse, .. } => {
                     self.reject_nested_defs(body, conditional);
                     if let Some(body) = orelse {
                         self.reject_nested_defs(body, conditional);
@@ -553,6 +692,19 @@ impl<'m> Analyzer<'m> {
                 }
                 ast::StmtKind::While { test, body, orelse } => {
                     expr_names(test, used);
+                    self.scan_globals(body, used, globals);
+                    if let Some(body) = orelse {
+                        self.scan_globals(body, used, globals);
+                    }
+                }
+                ast::StmtKind::For {
+                    target,
+                    iter,
+                    body,
+                    orelse,
+                } => {
+                    expr_names(iter, used);
+                    used.insert(target.id.clone());
                     self.scan_globals(body, used, globals);
                     if let Some(body) = orelse {
                         self.scan_globals(body, used, globals);
@@ -700,22 +852,14 @@ impl<'m> Analyzer<'m> {
             ast::StmtKind::Assign { targets, value } => {
                 let value = self.lower_expr(value, ctx);
                 self.not_none(&value, "an assigned value");
-                let mut vars = Vec::new();
+                let mut lowered = Vec::new();
                 for t in targets {
-                    match self.resolve_var(&t.id, ctx) {
-                        Some((var, slot)) => {
-                            let context = format!("assignment to `{}`", t.id);
-                            self.unify(slot, value.slot, t.span, &context);
-                            self.note_assignment(ctx, &var);
-                            vars.push(var);
-                        }
-                        None => {
-                            // Already reported while collecting (reserved name).
-                        }
+                    if let Some(target) = self.lower_target(t, &value, ctx) {
+                        lowered.push(target);
                     }
                 }
                 tir::StmtKind::Assign {
-                    targets: vars,
+                    targets: lowered,
                     value,
                 }
             }
@@ -804,9 +948,178 @@ impl<'m> Analyzer<'m> {
                     infinite,
                 }
             }
+            ast::StmtKind::For {
+                target,
+                iter,
+                body,
+                orelse,
+            } => {
+                let (var, slot) = self.resolve_var(&target.id, ctx)?;
+                let at = format!("line {}, column {}", iter.span.line, iter.span.column);
+                let iter = match self.range_args(iter) {
+                    Some(args) => {
+                        let mut bounds: Vec<tir::Expr> =
+                            args.iter().map(|a| self.lower_expr(a, ctx)).collect();
+                        for b in &bounds {
+                            self.require(
+                                b.slot,
+                                ValueType::Int,
+                                format!("`range()` takes ints at {at}"),
+                                b.span,
+                                "an argument of `range()`",
+                            );
+                        }
+                        let context = format!("the loop variable `{}`", target.id);
+                        self.require(
+                            slot,
+                            ValueType::Int,
+                            format!("a `for` loop over `range()` at {at} gives ints"),
+                            target.span,
+                            &context,
+                        );
+                        let span = iter.span;
+                        let int = |this: &mut Self, v: i64| {
+                            let s = this.concrete(ValueType::Int, format!("`range()` at {at}"));
+                            this.mk(tir::ExprKind::Int { value: v }, s, span)
+                        };
+                        let step = if bounds.len() == 3 {
+                            bounds.pop().expect("three bounds")
+                        } else {
+                            int(self, 1)
+                        };
+                        let stop = bounds.pop().expect("at least one bound");
+                        let start = bounds.pop().unwrap_or_else(|| int(self, 0));
+                        tir::ForIter::Range {
+                            start: Box::new(start),
+                            stop: Box::new(stop),
+                            step: Box::new(step),
+                        }
+                    }
+                    None => {
+                        let seq = self.lower_expr(iter, ctx);
+                        self.not_none(&seq, "the sequence of a `for` loop");
+                        self.deferred.push(Deferred::Seq {
+                            seq: seq.slot,
+                            item: Some(slot),
+                            role: SeqRole::Iter,
+                            span: seq.span,
+                            what: format!("the sequence of the `for` loop over `{}`", target.id),
+                        });
+                        tir::ForIter::Seq { seq: Box::new(seq) }
+                    }
+                };
+                self.loop_depth += 1;
+                self.note_assignment(ctx, &var);
+                let body = self.lower_block(body, ctx);
+                self.loop_depth -= 1;
+                let orelse = orelse.as_ref().map(|b| self.lower_block(b, ctx));
+                tir::StmtKind::For {
+                    target: var,
+                    iter,
+                    body,
+                    orelse,
+                }
+            }
             ast::StmtKind::FuncDef(_) => return None,
         };
         Some(tir::Stmt { kind, span })
+    }
+
+    /// The arguments of `for x in range(...)`, when the loop is over a
+    /// direct call of `range` with one to three arguments.
+    fn range_args<'e>(&self, iter: &'e ast::Expr) -> Option<&'e [ast::Expr]> {
+        match &iter.kind {
+            ast::ExprKind::Call { func, args }
+                if func.id == "range" && (1..=3).contains(&args.len()) =>
+            {
+                Some(args)
+            }
+            _ => None,
+        }
+    }
+
+    fn lower_target(
+        &mut self,
+        t: &ast::Target,
+        value: &tir::Expr,
+        ctx: Ctx,
+    ) -> Option<tir::Target> {
+        match t {
+            ast::Target::Name { name } => {
+                // `None` means it was already reported while collecting.
+                let (var, slot) = self.resolve_var(&name.id, ctx)?;
+                let context = format!("assignment to `{}`", name.id);
+                self.unify(slot, value.slot, name.span, &context);
+                self.note_assignment(ctx, &var);
+                Some(tir::Target::Var { var })
+            }
+            ast::Target::Item { seq, index, span } => {
+                let at = format!("line {}, column {}", span.line, span.column);
+                let seq = self.lower_expr(seq, ctx);
+                let index = self.lower_expr(index, ctx);
+                self.require_index(&index, &at);
+                let item = self.new_slot();
+                let list = self.list_of(
+                    item,
+                    format!("item assignment at {at} (only lists can be changed in place)"),
+                );
+                self.unify(
+                    seq.slot,
+                    list,
+                    seq.span,
+                    "item assignment (only lists can be changed in place; strings cannot)",
+                );
+                self.unify(
+                    item,
+                    value.slot,
+                    value.span,
+                    "the item assigned into a list",
+                );
+                Some(tir::Target::Item { seq, index })
+            }
+            ast::Target::Slice {
+                seq,
+                lower,
+                upper,
+                span,
+            } => {
+                let at = format!("line {}, column {}", span.line, span.column);
+                let seq = self.lower_expr(seq, ctx);
+                let lower = lower.as_ref().map(|e| self.lower_expr(e, ctx));
+                let upper = upper.as_ref().map(|e| self.lower_expr(e, ctx));
+                for b in lower.iter().chain(upper.iter()) {
+                    self.require_index(b, &at);
+                }
+                let item = self.new_slot();
+                let list = self.list_of(
+                    item,
+                    format!("slice assignment at {at} (only lists can be changed in place)"),
+                );
+                self.unify(
+                    seq.slot,
+                    list,
+                    seq.span,
+                    "slice assignment (only lists can be changed in place; strings cannot)",
+                );
+                self.unify(
+                    seq.slot,
+                    value.slot,
+                    value.span,
+                    "slice assignment (the new items must be a list of the same type)",
+                );
+                Some(tir::Target::Slice { seq, lower, upper })
+            }
+        }
+    }
+
+    fn require_index(&mut self, index: &tir::Expr, at: &str) {
+        self.require(
+            index.slot,
+            ValueType::Int,
+            format!("an index or slice bound at {at} must be an int"),
+            index.span,
+            "an index",
+        );
     }
 
     fn mk(&self, kind: tir::ExprKind, slot: usize, span: Span) -> tir::Expr {
@@ -914,12 +1227,25 @@ impl<'m> Analyzer<'m> {
                 let first = self.lower_expr(first, ctx);
                 self.not_none(&first, "a compared value");
                 let mut prev = first.slot;
+                let mut prev_span = first.span;
                 let mut lowered = Vec::new();
                 for (op, operand) in rest {
                     let operand = self.lower_expr(operand, ctx);
-                    let context = format!("a comparison at {at}");
-                    self.unify(prev, operand.slot, operand.span, &context);
+                    if op.is_membership() {
+                        self.not_none(&operand, "the right side of `in`");
+                        self.deferred.push(Deferred::Seq {
+                            seq: operand.slot,
+                            item: Some(prev),
+                            role: SeqRole::Member,
+                            span: prev_span.to(operand.span),
+                            what: "the right side of `in`".into(),
+                        });
+                    } else {
+                        let context = format!("a comparison at {at}");
+                        self.unify(prev, operand.slot, operand.span, &context);
+                    }
                     prev = operand.slot;
+                    prev_span = operand.span;
                     lowered.push((*op, operand));
                 }
                 let slot = self.concrete(
@@ -971,7 +1297,185 @@ impl<'m> Analyzer<'m> {
                 )
             }
             ast::ExprKind::Call { func, args } => self.lower_call(func, args, span, ctx),
+            ast::ExprKind::List { items } => {
+                let item = self.new_slot();
+                let mut lowered = Vec::new();
+                for (i, e) in items.iter().enumerate() {
+                    let e = self.lower_expr(e, ctx);
+                    self.not_none(&e, "a list item");
+                    let context = format!(
+                        "item {} of the list at {at} (a list holds one type in the 0.2.0 profile)",
+                        i + 1
+                    );
+                    self.unify(item, e.slot, e.span, &context);
+                    lowered.push(e);
+                }
+                let slot = self.list_of(item, format!("list display at {at}"));
+                self.mk(tir::ExprKind::List { items: lowered }, slot, span)
+            }
+            ast::ExprKind::Index { seq, index } => {
+                let seq = self.lower_expr(seq, ctx);
+                let index = self.lower_expr(index, ctx);
+                self.not_none(&seq, "an indexed value");
+                self.require_index(&index, &at);
+                let slot = self.new_slot();
+                self.deferred.push(Deferred::Seq {
+                    seq: seq.slot,
+                    item: Some(slot),
+                    role: SeqRole::Index,
+                    span: seq.span,
+                    what: "an indexed value".into(),
+                });
+                self.mk(
+                    tir::ExprKind::Index {
+                        seq: Box::new(seq),
+                        index: Box::new(index),
+                    },
+                    slot,
+                    span,
+                )
+            }
+            ast::ExprKind::Slice { seq, lower, upper } => {
+                let seq = self.lower_expr(seq, ctx);
+                self.not_none(&seq, "a sliced value");
+                let lower = lower.as_ref().map(|e| Box::new(self.lower_expr(e, ctx)));
+                let upper = upper.as_ref().map(|e| Box::new(self.lower_expr(e, ctx)));
+                for b in lower.iter().chain(upper.iter()) {
+                    self.require_index(b, &at);
+                }
+                self.deferred.push(Deferred::Seq {
+                    seq: seq.slot,
+                    item: None,
+                    role: SeqRole::Any,
+                    span: seq.span,
+                    what: "a sliced value".into(),
+                });
+                let slot = seq.slot;
+                self.mk(
+                    tir::ExprKind::Slice {
+                        seq: Box::new(seq),
+                        lower,
+                        upper,
+                    },
+                    slot,
+                    span,
+                )
+            }
+            ast::ExprKind::MethodCall {
+                receiver,
+                method,
+                args,
+            } => self.lower_method_call(receiver, method, args, span, ctx),
+            ast::ExprKind::Repr { value } => {
+                let value = self.lower_expr(value, ctx);
+                self.not_none(&value, "a backquoted value");
+                let slot = self.concrete(ValueType::Str, format!("backquotes give a str at {at}"));
+                self.mk(
+                    tir::ExprKind::Repr {
+                        value: Box::new(value),
+                    },
+                    slot,
+                    span,
+                )
+            }
         }
+    }
+
+    fn lower_method_call(
+        &mut self,
+        receiver: &ast::Expr,
+        method: &ast::Name,
+        args: &[ast::Expr],
+        span: Span,
+        ctx: Ctx,
+    ) -> tir::Expr {
+        let at = format!("line {}, column {}", span.line, span.column);
+        let receiver = self.lower_expr(receiver, ctx);
+        let lowered: Vec<tir::Expr> = args.iter().map(|a| self.lower_expr(a, ctx)).collect();
+        for a in &lowered {
+            self.not_none(a, "an argument");
+        }
+        let Some(m) = ListMethod::from_name(&method.id) else {
+            let names: Vec<&str> = ListMethod::ALL.iter().map(|m| m.name()).collect();
+            self.diags.push(
+                Diagnostic::error(
+                    "E407",
+                    format!("`{}` is not a list method in Python 1.0.1", method.id),
+                    method.span,
+                )
+                .with_note(format!("lists have {}", names.join(", ")))
+                .with_note("strings have no methods in Python 1.0.1; the `string` module comes with `import` in 0.5.0"),
+            );
+            let slot = self.new_slot();
+            return self.mk(tir::ExprKind::NoneValue, slot, span);
+        };
+        let name = m.name();
+        let expected = match m {
+            ListMethod::Insert => 2,
+            ListMethod::Reverse => 0,
+            ListMethod::Sort if lowered.len() == 1 => {
+                self.unsupported(
+                    "sorting with a comparison function",
+                    "E524",
+                    span,
+                    "functions are not values in the 0.2.0 profile; `sort()` with no argument works",
+                );
+                let slot = self.new_slot();
+                return self.mk(tir::ExprKind::NoneValue, slot, span);
+            }
+            ListMethod::Sort => 0,
+            _ => 1,
+        };
+        let item = self.new_slot();
+        let list = self.list_of(item, format!("`.{name}()` is a list method, at {at}"));
+        let context =
+            format!("the object of `.{name}()` (only lists have methods in Python 1.0.1)");
+        self.unify(receiver.slot, list, receiver.span, &context);
+        if lowered.len() != expected {
+            self.error(
+                "E406",
+                format!(
+                    "`.{name}()` takes {expected} argument{} but {} {} given",
+                    if expected == 1 { "" } else { "s" },
+                    lowered.len(),
+                    if lowered.len() == 1 { "was" } else { "were" }
+                ),
+                span,
+            );
+        } else {
+            let item_arg = match m {
+                ListMethod::Insert => {
+                    self.require(
+                        lowered[0].slot,
+                        ValueType::Int,
+                        format!("the position given to `.insert()` at {at}"),
+                        lowered[0].span,
+                        "the position of `.insert()`",
+                    );
+                    Some(&lowered[1])
+                }
+                ListMethod::Reverse | ListMethod::Sort => None,
+                _ => Some(&lowered[0]),
+            };
+            if let Some(a) = item_arg {
+                let context = format!("the argument of `.{name}()` and the list's items");
+                self.unify(item, a.slot, a.span, &context);
+            }
+        }
+        let ty = match m {
+            ListMethod::Index | ListMethod::Count => ValueType::Int,
+            _ => ValueType::None,
+        };
+        let slot = self.concrete(ty.clone(), format!("`.{name}()` returns {ty}"));
+        self.mk(
+            tir::ExprKind::MethodCall {
+                receiver: Box::new(receiver),
+                method: m,
+                args: lowered,
+            },
+            slot,
+            span,
+        )
     }
 
     fn lower_name(&mut self, id: &str, span: Span, ctx: Ctx) -> tir::Expr {
@@ -992,7 +1496,7 @@ impl<'m> Analyzer<'m> {
                 "using a function as a value",
                 "E524",
                 span,
-                "functions can only be called in the 0.1.0 profile",
+                "functions can only be called in the 0.2.0 profile",
             );
         } else {
             let mut d = Diagnostic::error("E308", format!("name `{id}` is not defined"), span);
@@ -1037,7 +1541,7 @@ impl<'m> Analyzer<'m> {
                 "calling a variable",
                 "E524",
                 func.span,
-                "functions are not values in the 0.1.0 profile",
+                "functions are not values in the 0.2.0 profile",
             );
             let slot = self.new_slot();
             return self.mk(tir::ExprKind::NoneValue, slot, span);
@@ -1082,7 +1586,7 @@ impl<'m> Analyzer<'m> {
                     let context = format!("argument {} of binding `{name}`", i + 1);
                     self.require(
                         arg.slot,
-                        *ty,
+                        ty.clone(),
                         format!("parameter {} of binding `{name}` is {ty}", i + 1),
                         arg.span,
                         &context,
@@ -1093,7 +1597,7 @@ impl<'m> Analyzer<'m> {
                 self.used_bindings.push(binding.name.clone());
             }
             let slot = self.concrete(
-                binding.returns,
+                binding.returns.clone(),
                 format!("binding `{name}` returns {}", binding.returns),
             );
             return self.mk(
@@ -1107,37 +1611,72 @@ impl<'m> Analyzer<'m> {
             );
         }
         if let Some(builtin) = Builtin::from_name(name) {
-            if lowered.len() != 1 {
-                arity_error(self, 1);
+            let arity_ok = match builtin {
+                Builtin::Range => (1..=3).contains(&lowered.len()),
+                _ => lowered.len() == 1,
+            };
+            if !arity_ok {
+                if builtin == Builtin::Range {
+                    self.error(
+                        "E406",
+                        format!(
+                            "`range` takes 1 to 3 arguments but {} {} given",
+                            lowered.len(),
+                            if lowered.len() == 1 { "was" } else { "were" }
+                        ),
+                        span,
+                    );
+                } else {
+                    arity_error(self, 1);
+                }
             } else {
                 let arg = &lowered[0];
                 match builtin {
-                    Builtin::Len => self.require(
-                        arg.slot,
-                        ValueType::Str,
-                        "`len()` takes a str in the 0.1.0 profile".into(),
-                        arg.span,
-                        "the argument of `len()`",
-                    ),
-                    Builtin::Abs => self.require(
+                    Builtin::Len => self.deferred.push(Deferred::Seq {
+                        seq: arg.slot,
+                        item: None,
+                        role: SeqRole::Any,
+                        span: arg.span,
+                        what: "the argument of `len()`".into(),
+                    }),
+                    Builtin::Abs | Builtin::Chr => self.require(
                         arg.slot,
                         ValueType::Int,
-                        "`abs()` takes an int".into(),
+                        format!("`{}()` takes an int", builtin.name()),
                         arg.span,
-                        "the argument of `abs()`",
+                        &format!("the argument of `{}()`", builtin.name()),
+                    ),
+                    Builtin::Ord => self.require(
+                        arg.slot,
+                        ValueType::Str,
+                        "`ord()` takes a str of length 1".into(),
+                        arg.span,
+                        "the argument of `ord()`",
                     ),
                     Builtin::Str => self.deferred.push(Deferred::Known {
                         slot: arg.slot,
                         span: arg.span,
                         what: "the argument of `str()`".into(),
                     }),
+                    Builtin::Range => {
+                        for a in &lowered {
+                            self.require(
+                                a.slot,
+                                ValueType::Int,
+                                "`range()` takes ints".into(),
+                                a.span,
+                                "an argument of `range()`",
+                            );
+                        }
+                    }
                 }
             }
             let ty = match builtin {
-                Builtin::Len | Builtin::Abs => ValueType::Int,
-                Builtin::Str => ValueType::Str,
+                Builtin::Len | Builtin::Abs | Builtin::Ord => ValueType::Int,
+                Builtin::Str | Builtin::Chr => ValueType::Str,
+                Builtin::Range => ValueType::list(ValueType::Int),
             };
-            let slot = self.concrete(ty, format!("`{}()` returns {ty}", builtin.name()));
+            let slot = self.concrete(ty.clone(), format!("`{}()` returns {ty}", builtin.name()));
             return self.mk(
                 tir::ExprKind::CallBuiltin {
                     builtin,
@@ -1164,53 +1703,98 @@ impl<'m> Analyzer<'m> {
     // ----- phase 3: solving -----------------------------------------------------
 
     fn solve(&mut self) {
+        let mut done = vec![false; self.deferred.len()];
         loop {
             let mut progress = false;
             let deferred = self.deferred.clone();
-            for d in &deferred {
-                if let Deferred::Mul {
-                    left,
-                    right,
-                    result,
-                    span,
-                } = d
-                {
-                    let (l, r, res) = (self.ty(*left), self.ty(*right), self.ty(*result));
-                    let at = format!("line {}, column {}", span.line, span.column);
-                    let int = ValueType::Int;
-                    let s = ValueType::Str;
-                    let plan: Option<[ValueType; 3]> = match (l, r, res) {
-                        (Some(ValueType::Str), _, _) => Some([s, int, s]),
-                        (_, Some(ValueType::Str), _) => Some([int, s, s]),
-                        (Some(ValueType::Int), Some(ValueType::Int), _) => Some([int, int, int]),
-                        (_, _, Some(ValueType::Int)) => Some([int, int, int]),
-                        (Some(ValueType::Int), _, Some(ValueType::Str)) => Some([int, s, s]),
-                        (_, Some(ValueType::Int), Some(ValueType::Str)) => Some([s, int, s]),
-                        _ => None,
-                    };
-                    if let Some([tl, tr, tres]) = plan {
-                        let before = (l, r, res);
-                        let context = format!("`*` at {at} (int * int, str * int or int * str)");
-                        self.require(*left, tl, format!("`*` operand at {at}"), *span, &context);
-                        self.require(*right, tr, format!("`*` operand at {at}"), *span, &context);
-                        self.require(
-                            *result,
-                            tres,
-                            format!("`*` gives {tres} at {at}"),
-                            *span,
-                            &context,
-                        );
-                        let after = (self.ty(*left), self.ty(*right), self.ty(*result));
-                        if before != after {
+            for (i, d) in deferred.iter().enumerate() {
+                if done[i] {
+                    continue;
+                }
+                match d {
+                    Deferred::Mul {
+                        left,
+                        right,
+                        result,
+                        span,
+                    } => {
+                        if self.solve_mul(*left, *right, *result, *span) {
                             progress = true;
                         }
                     }
+                    Deferred::Seq {
+                        seq,
+                        item,
+                        role,
+                        span,
+                        what,
+                    } => match self.shape(*seq) {
+                        Some(Shape::Str) => {
+                            done[i] = true;
+                            progress = true;
+                            if let Some(item) = item {
+                                let context = match role {
+                                    SeqRole::Member => {
+                                        "the left side of `in` (a str only contains strs)"
+                                            .to_string()
+                                    }
+                                    SeqRole::Iter => {
+                                        "the loop variable (a `for` loop over a str gives strs)"
+                                            .to_string()
+                                    }
+                                    _ => {
+                                        "an item of a str (indexing a str gives a str)".to_string()
+                                    }
+                                };
+                                self.require(
+                                    *item,
+                                    ValueType::Str,
+                                    format!("{what} is a str"),
+                                    *span,
+                                    &context,
+                                );
+                            }
+                        }
+                        Some(Shape::List(list_item)) => {
+                            done[i] = true;
+                            progress = true;
+                            if let Some(item) = item {
+                                let context = match role {
+                                    SeqRole::Member => "the left side of `in` and the list's items",
+                                    SeqRole::Iter => "the loop variable and the list's items",
+                                    _ => "an item of a list",
+                                };
+                                self.unify(*item, list_item, *span, context);
+                            }
+                        }
+                        Some(other) => {
+                            done[i] = true;
+                            let ty = match other {
+                                Shape::Int => "an int",
+                                _ => "None",
+                            };
+                            self.error(
+                                "E405",
+                                format!("{what} must be a str or a list, but it is {ty}"),
+                                *span,
+                            );
+                        }
+                        None => {}
+                    },
+                    _ => {}
                 }
             }
             if !progress {
                 break;
             }
         }
+        // Resolved sequence constraints have nothing left to report.
+        let mut index = 0;
+        self.deferred.retain(|_| {
+            let keep = !done[index];
+            index += 1;
+            keep
+        });
         // Report what is still open or invalid.
         let deferred = std::mem::take(&mut self.deferred);
         let mut reported_spans = HashSet::new();
@@ -1255,8 +1839,100 @@ impl<'m> Analyzer<'m> {
                         self.error("E402", format!("cannot infer the type of {what}"), span);
                     }
                 }
+                Deferred::Seq { span, what, .. } => {
+                    if reported_spans.insert(span) {
+                        self.diags.push(
+                            Diagnostic::error(
+                                "E402",
+                                format!("cannot infer whether {what} is a str or a list"),
+                                span,
+                            )
+                            .with_note("Pyxidize does not guess; use the value somewhere that fixes its type"),
+                        );
+                    }
+                }
             }
         }
+    }
+
+    /// Applies what is known about `left * right = result`. Returns true
+    /// when a type was learned.
+    fn solve_mul(&mut self, left: usize, right: usize, result: usize, span: Span) -> bool {
+        #[derive(Clone, Copy, PartialEq)]
+        enum K {
+            Int,
+            Str,
+            List,
+        }
+        let kind = |sh: Option<Shape>| match sh {
+            Some(Shape::Int) => Some(K::Int),
+            Some(Shape::Str) => Some(K::Str),
+            Some(Shape::List(_)) => Some(K::List),
+            _ => None,
+        };
+        let (l, r, res) = (
+            kind(self.shape(left)),
+            kind(self.shape(right)),
+            kind(self.shape(result)),
+        );
+        // Which operand is the sequence (if any) and of which kind.
+        let plan: Option<(Option<usize>, K)> = match (l, r, res) {
+            (Some(K::Str), _, _) => Some((Some(left), K::Str)),
+            (_, Some(K::Str), _) => Some((Some(right), K::Str)),
+            (Some(K::List), _, _) => Some((Some(left), K::List)),
+            (_, Some(K::List), _) => Some((Some(right), K::List)),
+            (Some(K::Int), Some(K::Int), _) | (_, _, Some(K::Int)) => Some((None, K::Int)),
+            (Some(K::Int), _, Some(k)) => Some((Some(right), k)),
+            (_, Some(K::Int), Some(k)) => Some((Some(left), k)),
+            _ => None,
+        };
+        let Some((seq, k)) = plan else { return false };
+        let before = (l, r, res);
+        let at = format!("line {}, column {}", span.line, span.column);
+        let context = format!("`*` at {at} (int * int, or a str or list times an int)");
+        match seq {
+            None => {
+                for s in [left, right, result] {
+                    self.require(s, ValueType::Int, format!("`*` at {at}"), span, &context);
+                }
+            }
+            Some(seq) => {
+                let count = if seq == left { right } else { left };
+                self.require(
+                    count,
+                    ValueType::Int,
+                    format!("the count of `*` at {at}"),
+                    span,
+                    &context,
+                );
+                match k {
+                    K::Str => {
+                        self.require(seq, ValueType::Str, format!("`*` at {at}"), span, &context);
+                        self.require(
+                            result,
+                            ValueType::Str,
+                            format!("`*` gives a str at {at}"),
+                            span,
+                            &context,
+                        );
+                    }
+                    _ => {
+                        if k == K::List && self.shape(seq).is_none() {
+                            let item = self.new_slot();
+                            let list = self.list_of(item, format!("`*` gives a list at {at}"));
+                            self.unify(seq, list, span, &context);
+                        }
+                        self.unify(seq, result, span, &context);
+                    }
+                }
+            }
+        }
+        let after = (
+            kind(self.shape(left)),
+            kind(self.shape(right)),
+            kind(self.shape(result)),
+        );
+        before != after
     }
 
     fn check_unresolved(&mut self) {
@@ -1266,12 +1942,14 @@ impl<'m> Analyzer<'m> {
             if self.ty(slot).is_none() {
                 any = true;
                 let (name, span) = (self.module_vars[i].name.clone(), self.module_vars[i].span);
+                let partial = self.partial_note(slot);
                 self.diags.push(
                     Diagnostic::error(
                         "E402",
                         format!("cannot infer the type of module variable `{name}`"),
                         span,
                     )
+                    .with_note(partial)
                     .with_note("Pyxidize does not guess; nothing in the program fixes this type"),
                 );
             }
@@ -1309,15 +1987,30 @@ impl<'m> Analyzer<'m> {
             for (lname, slot) in locals {
                 if self.ty(slot).is_none() {
                     any = true;
-                    self.diags.push(Diagnostic::error(
-                        "E402",
-                        format!("cannot infer the type of local `{lname}` in `{fname}`"),
-                        header,
-                    ));
+                    let partial = self.partial_note(slot);
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E402",
+                            format!("cannot infer the type of local `{lname}` in `{fname}`"),
+                            header,
+                        )
+                        .with_note(partial),
+                    );
                 }
             }
         }
         let _ = any;
+    }
+
+    /// A note saying how much of a type is known (`list of ?`).
+    fn partial_note(&mut self, slot: usize) -> String {
+        match self.shape(slot) {
+            None => "nothing fixes its type".to_string(),
+            Some(_) => format!(
+                "it is a {}, but the `?` part is never fixed (for example, an empty list nothing is added to)",
+                self.type_name(slot)
+            ),
+        }
     }
 
     // ----- phase 4: finalize -------------------------------------------------
@@ -1326,7 +2019,30 @@ impl<'m> Analyzer<'m> {
         for s in stmts {
             match &mut s.kind {
                 tir::StmtKind::Expr { value } => self.finalize_expr(value),
-                tir::StmtKind::Assign { value, .. } => self.finalize_expr(value),
+                tir::StmtKind::Assign { value, targets } => {
+                    self.finalize_expr(value);
+                    for t in targets {
+                        for e in t.exprs_mut() {
+                            self.finalize_expr(e);
+                        }
+                    }
+                }
+                tir::StmtKind::For {
+                    iter, body, orelse, ..
+                } => {
+                    match iter {
+                        tir::ForIter::Range { start, stop, step } => {
+                            self.finalize_expr(start);
+                            self.finalize_expr(stop);
+                            self.finalize_expr(step);
+                        }
+                        tir::ForIter::Seq { seq } => self.finalize_expr(seq),
+                    }
+                    self.finalize_block(body);
+                    if let Some(b) = orelse {
+                        self.finalize_block(b);
+                    }
+                }
                 tir::StmtKind::Print { items, .. } => {
                     for e in items {
                         self.finalize_expr(e);
@@ -1361,30 +2077,33 @@ impl<'m> Analyzer<'m> {
     }
 
     fn finalize_expr(&mut self, e: &mut tir::Expr) {
-        e.ty = self.ty(e.slot).unwrap_or(ValueType::None);
-        match &mut e.kind {
-            tir::ExprKind::Unary { operand, .. } | tir::ExprKind::Not { operand } => {
-                self.finalize_expr(operand)
-            }
-            tir::ExprKind::Binary { left, right, .. }
-            | tir::ExprKind::BoolOp { left, right, .. } => {
-                self.finalize_expr(left);
-                self.finalize_expr(right);
-            }
-            tir::ExprKind::Compare { first, rest } => {
-                self.finalize_expr(first);
-                for (_, r) in rest {
-                    self.finalize_expr(r);
+        e.ty = match self.ty(e.slot) {
+            Some(ty) => ty,
+            None => {
+                // Every named value was checked already; what is left is an
+                // expression such as `[]` whose item type nothing fixes.
+                if !matches!(e.kind, tir::ExprKind::NoneValue) {
+                    let what = if matches!(e.kind, tir::ExprKind::List { .. }) {
+                        "the items of this list".to_string()
+                    } else {
+                        format!("this expression (a {})", self.type_name(e.slot))
+                    };
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E402",
+                            format!("cannot infer the type of {what}"),
+                            e.span,
+                        )
+                        .with_note(
+                            "Pyxidize does not guess; use the value somewhere that fixes its type",
+                        ),
+                    );
                 }
+                ValueType::None
             }
-            tir::ExprKind::CallFunction { args, .. }
-            | tir::ExprKind::CallBinding { args, .. }
-            | tir::ExprKind::CallBuiltin { args, .. } => {
-                for a in args {
-                    self.finalize_expr(a);
-                }
-            }
-            _ => {}
+        };
+        for c in e.children_mut() {
+            self.finalize_expr(c);
         }
     }
 
@@ -1522,7 +2241,7 @@ impl<'m> Analyzer<'m> {
                 subject: "global".into(),
                 scope: MODULE_SCOPE.into(),
                 name: g.name.clone(),
-                ty: g.ty.name().into(),
+                ty: g.ty.name(),
                 location: g.span.into(),
                 reason: format!("inferred from {}", self.origin(slot)),
             });
@@ -1541,7 +2260,7 @@ impl<'m> Analyzer<'m> {
                     subject: "parameter".into(),
                     scope: f.name.clone(),
                     name: p.name.clone(),
-                    ty: p.ty.name().into(),
+                    ty: p.ty.name(),
                     location: span.into(),
                     reason: format!("inferred from {}", self.origin(*slot)),
                 });
@@ -1552,7 +2271,7 @@ impl<'m> Analyzer<'m> {
                     subject: "variable".into(),
                     scope: f.name.clone(),
                     name: l.name.clone(),
-                    ty: l.ty.name().into(),
+                    ty: l.ty.name(),
                     location: f.span.into(),
                     reason: format!("inferred from {}", self.origin(*slot)),
                 });
@@ -1562,7 +2281,7 @@ impl<'m> Analyzer<'m> {
                 subject: "return".into(),
                 scope: f.name.clone(),
                 name: f.name.clone(),
-                ty: f.returns.name().into(),
+                ty: f.returns.name(),
                 location: f.span.into(),
                 reason: format!("inferred from {}", self.origin(ret)),
             });
@@ -1573,7 +2292,7 @@ impl<'m> Analyzer<'m> {
                     .iter()
                     .map(|p| format!("{}: {}", p.name, p.ty))
                     .collect(),
-                returns: f.returns.name().into(),
+                returns: f.returns.name(),
                 locals: f.locals.len(),
                 location: f.span.into(),
             });
@@ -1589,16 +2308,16 @@ impl<'m> Analyzer<'m> {
         }
         let mut types = BTreeSet::new();
         for g in &m.globals {
-            types.insert(g.ty);
+            types.insert(g.ty.clone());
         }
         for f in &m.functions {
-            types.insert(f.returns);
-            types.extend(f.params.iter().map(|p| p.ty));
-            types.extend(f.locals.iter().map(|p| p.ty));
+            types.insert(f.returns.clone());
+            types.extend(f.params.iter().map(|p| p.ty.clone()));
+            types.extend(f.locals.iter().map(|p| p.ty.clone()));
         }
         types.insert(ValueType::Int);
         for t in types {
-            let (repr, reason) = match t {
+            let (repr, reason) = match &t {
                 ValueType::Int => (
                     "i64 with checked arithmetic (pyxidize_rt::add/sub/mul/div/rem/neg)",
                     "profile: 64-bit integers; overflow raises OverflowError as in Python 1.0.1; truth values are the ints 1 and 0",
@@ -1610,6 +2329,10 @@ impl<'m> Analyzer<'m> {
                 ValueType::None => (
                     "() (the function returns PyResult<()>)",
                     "procedures return None, which can only be used as a statement",
+                ),
+                ValueType::List(_) => (
+                    "pyxidize_rt::List<T>, a shared growable vector (Rc<RefCell<Vec<T>>>), cloned as a handle when a variable is read",
+                    "lists are mutable and shared in Python 1.0.1: assignment and argument passing share one list, so changes are seen through every name",
                 ),
             };
             observer.on_event(CompilerEvent::RepresentationSelected {
@@ -1650,9 +2373,25 @@ fn collect_assigned(stmts: &[ast::Stmt], out: &mut Vec<ast::Name>) {
         match &s.kind {
             ast::StmtKind::Assign { targets, .. } => {
                 for t in targets {
-                    if !out.iter().any(|n| n.id == t.id) {
-                        out.push(t.clone());
+                    if let ast::Target::Name { name } = t
+                        && !out.iter().any(|n| n.id == name.id)
+                    {
+                        out.push(name.clone());
                     }
+                }
+            }
+            ast::StmtKind::For {
+                target,
+                body,
+                orelse,
+                ..
+            } => {
+                if !out.iter().any(|n| n.id == target.id) {
+                    out.push(target.clone());
+                }
+                collect_assigned(body, out);
+                if let Some(b) = orelse {
+                    collect_assigned(b, out);
                 }
             }
             ast::StmtKind::If { branches, orelse } => {
@@ -1695,6 +2434,15 @@ fn collect_reads(stmts: &[ast::Stmt], out: &mut Vec<String>) {
                     collect_reads(b, out);
                 }
             }
+            ast::StmtKind::For {
+                iter, body, orelse, ..
+            } => {
+                expr_names(iter, &mut set);
+                collect_reads(body, out);
+                if let Some(b) = orelse {
+                    collect_reads(b, out);
+                }
+            }
             other => {
                 let mut v = Vec::new();
                 stmt_shallow_reads(other, &mut v);
@@ -1711,7 +2459,14 @@ fn stmt_shallow_reads(kind: &ast::StmtKind, out: &mut Vec<String>) {
     let mut set = HashSet::new();
     match kind {
         ast::StmtKind::Expr { value } => expr_names(value, &mut set),
-        ast::StmtKind::Assign { value, .. } => expr_names(value, &mut set),
+        ast::StmtKind::Assign { value, targets } => {
+            expr_names(value, &mut set);
+            for t in targets {
+                for e in t.exprs() {
+                    expr_names(e, &mut set);
+                }
+            }
+        }
         ast::StmtKind::Print { items, .. } => {
             for e in items {
                 expr_names(e, &mut set);
@@ -1727,65 +2482,42 @@ fn stmt_shallow_reads(kind: &ast::StmtKind, out: &mut Vec<String>) {
 fn stmt_shallow_names(kind: &ast::StmtKind, out: &mut Vec<String>) {
     stmt_shallow_reads(kind, out);
     if let ast::StmtKind::Assign { targets, .. } = kind {
-        out.extend(targets.iter().map(|t| t.id.clone()));
+        for t in targets {
+            if let ast::Target::Name { name } = t {
+                out.push(name.id.clone());
+            }
+        }
     }
 }
 
 /// Names read in an expression (call targets excluded).
 fn expr_names(e: &ast::Expr, out: &mut HashSet<String>) {
-    match &e.kind {
-        ast::ExprKind::Name { id } => {
-            out.insert(id.clone());
-        }
-        ast::ExprKind::Unary { operand, .. } | ast::ExprKind::Not { operand } => {
-            expr_names(operand, out)
-        }
-        ast::ExprKind::Binary { left, right, .. } | ast::ExprKind::BoolOp { left, right, .. } => {
-            expr_names(left, out);
-            expr_names(right, out);
-        }
-        ast::ExprKind::Compare { first, rest } => {
-            expr_names(first, out);
-            for (_, r) in rest {
-                expr_names(r, out);
-            }
-        }
-        ast::ExprKind::Call { args, .. } => {
-            for a in args {
-                expr_names(a, out);
-            }
-        }
-        ast::ExprKind::Int { .. } | ast::ExprKind::Str { .. } => {}
+    if let ast::ExprKind::Name { id } = &e.kind {
+        out.insert(id.clone());
+    }
+    for c in e.children() {
+        expr_names(c, out);
     }
 }
 
 fn first_call_span(module: &ast::Module, name: &str) -> Option<Span> {
     fn in_expr(e: &ast::Expr, name: &str) -> Option<Span> {
-        match &e.kind {
-            ast::ExprKind::Call { func, args } => {
-                if func.id == name {
-                    return Some(func.span);
-                }
-                args.iter().find_map(|a| in_expr(a, name))
-            }
-            ast::ExprKind::Unary { operand, .. } | ast::ExprKind::Not { operand } => {
-                in_expr(operand, name)
-            }
-            ast::ExprKind::Binary { left, right, .. }
-            | ast::ExprKind::BoolOp { left, right, .. } => {
-                in_expr(left, name).or_else(|| in_expr(right, name))
-            }
-            ast::ExprKind::Compare { first, rest } => {
-                in_expr(first, name).or_else(|| rest.iter().find_map(|(_, r)| in_expr(r, name)))
-            }
-            _ => None,
+        if let ast::ExprKind::Call { func, .. } = &e.kind
+            && func.id == name
+        {
+            return Some(func.span);
         }
+        e.children().into_iter().find_map(|c| in_expr(c, name))
     }
     fn in_block(stmts: &[ast::Stmt], name: &str) -> Option<Span> {
         stmts.iter().find_map(|s| match &s.kind {
-            ast::StmtKind::Expr { value } | ast::StmtKind::Assign { value, .. } => {
-                in_expr(value, name)
-            }
+            ast::StmtKind::Expr { value } => in_expr(value, name),
+            ast::StmtKind::Assign { value, targets } => in_expr(value, name).or_else(|| {
+                targets
+                    .iter()
+                    .flat_map(|t| t.exprs())
+                    .find_map(|e| in_expr(e, name))
+            }),
             ast::StmtKind::Print { items, .. } => items.iter().find_map(|e| in_expr(e, name)),
             ast::StmtKind::Return { value: Some(v) } => in_expr(v, name),
             ast::StmtKind::If { branches, orelse } => branches
@@ -1793,6 +2525,11 @@ fn first_call_span(module: &ast::Module, name: &str) -> Option<Span> {
                 .find_map(|(t, b)| in_expr(t, name).or_else(|| in_block(b, name)))
                 .or_else(|| orelse.as_ref().and_then(|b| in_block(b, name))),
             ast::StmtKind::While { test, body, orelse } => in_expr(test, name)
+                .or_else(|| in_block(body, name))
+                .or_else(|| orelse.as_ref().and_then(|b| in_block(b, name))),
+            ast::StmtKind::For {
+                iter, body, orelse, ..
+            } => in_expr(iter, name)
                 .or_else(|| in_block(body, name))
                 .or_else(|| orelse.as_ref().and_then(|b| in_block(b, name))),
             ast::StmtKind::FuncDef(def) => in_block(&def.body, name),
@@ -1835,6 +2572,9 @@ fn stmt_completes(s: &tir::Stmt) -> bool {
                 breaks || orelse.as_ref().map(|b| block_completes(b)).unwrap_or(true)
             }
         }
+        tir::StmtKind::For { body, orelse, .. } => {
+            contains_break(body) || orelse.as_ref().map(|b| block_completes(b)).unwrap_or(true)
+        }
         _ => true,
     }
 }
@@ -1875,48 +2615,27 @@ fn da_reads(
     diags: &mut Diagnostics,
 ) {
     let Some(set) = state else { return };
-    match &e.kind {
-        tir::ExprKind::Var { var } => {
-            if tracked(var)
-                && !set.contains(var.name())
-                && let Some((name, span, scope)) = report(var.name(), e.span)
-            {
-                let where_ = if scope == MODULE_SCOPE {
-                    "at module level".to_string()
-                } else {
-                    format!("in `{scope}`")
-                };
-                diags.push(
-                    Diagnostic::error(
-                        "E310",
-                        format!("`{name}` may be used before it is assigned {where_}"),
-                        span,
-                    )
-                    .with_note("Python 1.0.1 would raise NameError here on some paths; the 0.1.0 profile rejects it at compile time"),
-                );
-            }
-        }
-        tir::ExprKind::Unary { operand, .. } | tir::ExprKind::Not { operand } => {
-            da_reads(operand, state, tracked, report, diags)
-        }
-        tir::ExprKind::Binary { left, right, .. } | tir::ExprKind::BoolOp { left, right, .. } => {
-            da_reads(left, state, tracked, report, diags);
-            da_reads(right, state, tracked, report, diags);
-        }
-        tir::ExprKind::Compare { first, rest } => {
-            da_reads(first, state, tracked, report, diags);
-            for (_, r) in rest {
-                da_reads(r, state, tracked, report, diags);
-            }
-        }
-        tir::ExprKind::CallFunction { args, .. }
-        | tir::ExprKind::CallBinding { args, .. }
-        | tir::ExprKind::CallBuiltin { args, .. } => {
-            for a in args {
-                da_reads(a, state, tracked, report, diags);
-            }
-        }
-        _ => {}
+    if let tir::ExprKind::Var { var } = &e.kind
+        && tracked(var)
+        && !set.contains(var.name())
+        && let Some((name, span, scope)) = report(var.name(), e.span)
+    {
+        let where_ = if scope == MODULE_SCOPE {
+            "at module level".to_string()
+        } else {
+            format!("in `{scope}`")
+        };
+        diags.push(
+            Diagnostic::error(
+                "E310",
+                format!("`{name}` may be used before it is assigned {where_}"),
+                span,
+            )
+            .with_note("Python 1.0.1 would raise NameError here on some paths; the 0.2.0 profile rejects it at compile time"),
+        );
+    }
+    for c in e.children() {
+        da_reads(c, state, tracked, report, diags);
     }
 }
 
@@ -1938,11 +2657,14 @@ fn da_stmt(
         tir::StmtKind::Expr { value } => da_reads(value, state, tracked, report, diags),
         tir::StmtKind::Assign { targets, value } => {
             da_reads(value, state, tracked, report, diags);
-            if let Some(set) = state {
-                for t in targets {
-                    if tracked(t) {
-                        set.insert(t.name().to_string());
-                    }
+            for t in targets {
+                for e in t.exprs() {
+                    da_reads(e, state, tracked, report, diags);
+                }
+                if let (Some(set), tir::Target::Var { var }) = (state.as_mut(), t)
+                    && tracked(var)
+                {
+                    set.insert(var.name().to_string());
                 }
             }
         }
@@ -1998,6 +2720,34 @@ fn da_stmt(
             }
             // Otherwise assignments inside the loop are not counted
             // (conservative); the state after the loop is the state before.
+        }
+        tir::StmtKind::For {
+            target,
+            iter,
+            body,
+            orelse,
+        } => {
+            match iter {
+                tir::ForIter::Range { start, stop, step } => {
+                    for e in [start.as_ref(), stop.as_ref(), step.as_ref()] {
+                        da_reads(e, state, tracked, report, diags);
+                    }
+                }
+                tir::ForIter::Seq { seq } => da_reads(seq, state, tracked, report, diags),
+            }
+            let mut inner = state.clone();
+            if let Some(set) = inner.as_mut()
+                && tracked(target)
+            {
+                set.insert(target.name().to_string());
+            }
+            da_block(body, &mut inner, tracked, report, diags);
+            if let Some(body) = orelse {
+                let mut inner = state.clone();
+                da_block(body, &mut inner, tracked, report, diags);
+            }
+            // The body may run zero times, so neither the loop variable nor
+            // anything assigned inside counts afterwards (conservative).
         }
     }
 }

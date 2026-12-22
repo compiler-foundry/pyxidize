@@ -109,7 +109,7 @@ fn arity_is_checked() {
 #[test]
 fn builtins_have_fixed_signatures() {
     ok("print len('abc'), abs(-3), str(5), str('s')\n");
-    assert_code("print len(5)\n", "E401");
+    assert_code("print len(5)\n", "E405");
     assert_code("print abs('x')\n", "E401");
 }
 

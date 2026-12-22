@@ -74,27 +74,26 @@ fn modern_syntax_is_not_python_1() {
 
 #[test]
 fn unsupported_constructs_are_named() {
-    assert_code("for i in x:\n    pass\n", "E510");
     assert_code("class C:\n    pass\n", "E510");
     assert_code("try:\n    pass\nexcept:\n    pass\n", "E510");
     assert_code("import sys\n", "E512");
     assert_code("raise 'oops'\n", "E512");
-    assert_code("x = [1, 2]\n", "E520");
     assert_code("x = {}\n", "E520");
     assert_code("x = 1, 2\n", "E511");
     assert_code("x = 1.5\n", "E501");
     assert_code("x = 10L\n", "E502");
     assert_code("x = 1 | 2\n", "E516");
-    assert_code("x = `1`\n", "E521");
     assert_code("f = lambda x: x\n", "E514");
-    assert_code("x = 'abc'\ny = x[0]\n", "E519");
     assert_code("x = 1\ny = x.real\n", "E518");
-    assert_code("if 1 in 2: pass\n", "E515");
+    assert_code("if 1 is 2: pass\n", "E515");
+    assert_code("for i, j in x:\n    pass\n", "E511");
+    assert_code("for x[0] in y:\n    pass\n", "E525");
+    assert_code("del x\n", "E512");
 }
 
 #[test]
 fn several_errors_are_reported_in_one_run() {
-    let found = codes("x = 2 ** 3\nfor i in y:\n    pass\nz = [1]\n");
+    let found = codes("x = 2 ** 3\nclass C:\n    pass\nz = {}\n");
     assert!(found.contains(&"E204"));
     assert!(found.contains(&"E510"));
     assert!(found.contains(&"E520"));
@@ -102,7 +101,7 @@ fn several_errors_are_reported_in_one_run() {
 
 #[test]
 fn unsupported_constructs_produce_events() {
-    let source = SourceFile::new("t.py", "for i in x:\n    pass\nprint 2.5\n");
+    let source = SourceFile::new("t.py", "class C:\n    pass\nprint 2.5\n");
     let mut obs = CollectingObserver::new();
     let _ = pyxidize::parse(&source, &mut obs);
     let events: Vec<&CompilerEvent> = obs.of_kind("unsupported_construct").collect();
@@ -113,7 +112,7 @@ fn unsupported_constructs_produce_events() {
             location,
             ..
         } => {
-            assert_eq!(construct, "`for` loops");
+            assert_eq!(construct, "classes");
             assert_eq!((location.line, location.column), (1, 1));
         }
         _ => unreachable!(),

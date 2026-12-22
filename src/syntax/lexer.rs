@@ -297,7 +297,7 @@ impl Lexer<'_> {
             self.error(
                 "E501",
                 format!(
-                    "floating-point literal `{text}` is outside the 0.1.0 profile (integers only)"
+                    "floating-point literal `{text}` is outside the 0.2.0 profile (integers only)"
                 ),
                 start,
                 self.pos,
@@ -310,7 +310,7 @@ impl Lexer<'_> {
             self.error(
                 "E502",
                 format!(
-                    "long integer literal `{}` is outside the 0.1.0 profile (64-bit integers only)",
+                    "long integer literal `{}` is outside the 0.2.0 profile (64-bit integers only)",
                     &self.src.text()[start..self.pos]
                 ),
                 start,
@@ -343,7 +343,7 @@ impl Lexer<'_> {
                 self.error(
                     "E503",
                     format!(
-                        "`{text}` starts with 0 but is not octal; Python 1.0.1 reads it as a float, which is outside the 0.1.0 profile"
+                        "`{text}` starts with 0 but is not octal; Python 1.0.1 reads it as a float, which is outside the 0.2.0 profile"
                     ),
                     start,
                     self.pos,
@@ -375,7 +375,6 @@ impl Lexer<'_> {
         self.pos += 1;
         let mut value: Vec<u8> = Vec::new();
         let mut terminated = false;
-        let mut non_ascii = false;
         while let Some(c) = self.peek() {
             if c == quote {
                 self.pos += 1;
@@ -386,9 +385,6 @@ impl Lexer<'_> {
                 break;
             }
             if c != b'\\' {
-                if c >= 0x80 {
-                    non_ascii = true;
-                }
                 value.push(c);
                 self.pos += 1;
                 continue;
@@ -444,16 +440,9 @@ impl Lexer<'_> {
         if !terminated {
             self.error("E107", "unterminated string literal", start, self.pos);
         }
-        if non_ascii || value.iter().any(|b| *b >= 0x80) {
-            self.error(
-                "E504",
-                "non-ASCII characters in strings are outside the 0.1.0 profile",
-                start,
-                self.pos,
-            );
-            value.retain(|b| *b < 0x80);
-        }
-        let text = String::from_utf8(value).unwrap_or_default();
+        // Strings are byte strings (decision D22): each byte becomes the
+        // character with that code point, so bytes 128-255 survive intact.
+        let text: String = value.iter().map(|&b| char::from(b)).collect();
         self.push(TokenKind::Str(text), start, self.pos);
     }
 

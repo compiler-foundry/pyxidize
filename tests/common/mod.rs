@@ -43,7 +43,12 @@ pub fn param_type(m: &TypedModule, func: &str, param: &str) -> ValueType {
         .iter()
         .find(|f| f.name == func)
         .expect("function");
-    f.params.iter().find(|p| p.name == param).expect("param").ty
+    f.params
+        .iter()
+        .find(|p| p.name == param)
+        .expect("param")
+        .ty
+        .clone()
 }
 
 pub fn return_type(m: &TypedModule, func: &str) -> ValueType {
@@ -52,6 +57,7 @@ pub fn return_type(m: &TypedModule, func: &str) -> ValueType {
         .find(|f| f.name == func)
         .expect("function")
         .returns
+        .clone()
 }
 
 pub fn repo_root() -> PathBuf {
