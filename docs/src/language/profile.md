@@ -1,19 +1,21 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.3`, the profile of 0.3.0.
+`pyxidize-0.4`, the profile of 0.4.0.
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
-0.3.0 has two modes (decision D27):
+Pyxidize has two modes (decision D27, since 0.3.0):
 
 - **Typed mode** compiles a statically typed subset: every name has one
   inferred type, and values are plain Rust `i64`, `String` and lists. This
   is the 0.2.0 profile, and most of this page describes it.
 - **Dynamic mode** compiles programs that the typed subset cannot: a name
-  that holds values of different types, `None` used as a value, tuples and
-  dictionaries. Every value is a run-time checked `Value`, and type errors
-  happen at run time, with 1.0.1's messages. See *Dynamic mode* below.
+  that holds values of different types, `None` used as a value, tuples,
+  dictionaries, and since 0.4.0 exceptions, floats, long integers and `%`
+  formatting. Every value is a run-time checked `Value`, and type errors
+  happen at run time, with 1.0.1's messages. See *Dynamic mode* and
+  *Exceptions and numbers* below.
 
 By default (`--mode auto`) Pyxidize uses typed mode when the program fits it
 and dynamic mode otherwise. `--mode typed` makes every type problem a
@@ -361,16 +363,95 @@ rules do.
 - **[1.0.1]** Reading a variable before it is assigned raises `NameError`
   with its name at run time, instead of the compile-time `E310` of typed
   mode.
-- **[profile]** `%` on a string (string formatting) raises `TypeError:
-  string formatting with % is not supported yet (pyxidize 0.4.0)`.
 - **[profile]** The program is compiled in one mode as a whole: when any part
   needs dynamic mode, every value of the program is a `Value`. Using plain
   Rust types for the parts that could be typed is the 0.10.0 roadmap item.
 
-## Not in 0.3.0
+## Exceptions and numbers (0.4.0)
 
-Floats, long integers, unpacking assignment, classes, exceptions (`try`,
-`raise`), imports and modules, `del`, `eval`/`exec`, `lambda`, functions as
-values, keyword arguments, bitwise operators, `is`, attribute access other
-than method calls, string formatting, and the standard library. The [roadmap](../project/roadmap.md) says when each
+These compile in dynamic mode; in typed mode each is `E410`.
+
+### Exceptions
+
+- **[1.0.1]** Exceptions are strings. `raise E` and `raise E, value` raise
+  one; a tuple stands for its first item, and anything other than a string
+  raises `TypeError: exceptions must be strings`.
+- **[1.0.1]** The built-in exceptions are names bound to strings that hold
+  their own names: `AccessError`, `AttributeError`, `ConflictError`,
+  `EOFError`, `IOError`, `ImportError`, `IndexError`, `KeyError`,
+  `KeyboardInterrupt`, `MemoryError`, `NameError`, `OverflowError`,
+  `RuntimeError`, `SyntaxError`, `SystemError`, `SystemExit`, `TypeError`,
+  `ValueError` and `ZeroDivisionError`. A program may assign these names.
+- **[1.0.1]** `try:` has either one or more `except` clauses or one
+  `finally` clause, never both. `except E:`, `except E, target:`, `except
+  (E1, E2):` and a bare `except:` (which must be last, else `E213`) are
+  tried in order; `target` gets the exception's value. An error that no
+  clause catches goes on to the caller.
+- **[1.0.1]** The value of a built-in error is its message, a string, and of
+  `KeyError` the missing key.
+- **[1.0.1]** `finally` runs however the body ends (normally, by `return`,
+  `break`, `continue` or an exception), and an exception is raised again
+  after it.
+- **[1.0.1]** An uncaught exception prints `Name: value`, or `Name` alone
+  when there is no value, after the traceback line. `SystemExit` exits
+  without a message: status 0 with no value, its value as the status when
+  that is an int, otherwise status 1 after printing the value.
+- **[profile]** D28: `except` compares exception names by value. 1.0.1
+  compares the string objects by identity, so two equal string literals in
+  different functions were different exceptions there; the usual idiom,
+  `error = 'mymodule.error'` raised and caught through the name, behaves the
+  same in both.
+
+### Floats and long integers
+
+- **[1.0.1]** Float literals: `1.5`, `2.`, `0.5e-3`, `1E10` (a number
+  starting with a dot is not a literal in 1.0.1). Long literals end in `L`
+  or `l`: `10L`, `0x1fL`, `017L`. A float literal too large is `E107`.
+- **[1.0.1]** Floats are C doubles. `print` and `repr()` use C's `%.12g`
+  and add `.0` when the result looks like an integer: `1/3.0` prints
+  `0.333333333333`, `2.0` prints `2.0`, `1e12` prints `1e+12`.
+- **[1.0.1]** Long integers have no size limit and print with an `L`
+  (`10L`). Ints never turn into longs by themselves: an int result that does
+  not fit is still `OverflowError`.
+- **[1.0.1]** Mixed arithmetic and comparisons coerce: int, then long, then
+  float (`1 + 2.5` is `3.5`, `2L * 1.5` is `3.0`, `1 == 1.0` is true), and
+  equal numbers are the same dictionary key (`d[1]`, `d[1L]`, `d[1.0]`).
+- **[1.0.1]** `/` on longs is floor division and `%` takes the sign of the
+  divisor, as for ints; `%` on floats takes the sign of the divisor too.
+  Errors: `ZeroDivisionError: float division`, `float modulo`,
+  `float divmod()`, `long division or modulo`.
+- **[1.0.1]** Built-ins: `float(x)`, `int(x)` (truncates a float; a long too
+  big raises `ValueError: long int too long to convert`), `long(x)`,
+  `divmod(a, b)`, `pow(a, b)` (ints raise `ValueError` for a negative
+  exponent and `OverflowError: integer pow()` on overflow), `round(x)` and
+  `round(x, n)`, `hex(x)` and `oct(x)` (`hex(-1)` is `'-0x1'`, longs end in
+  `L`). `int()` of a string is a `TypeError` in 1.0.1 (that is
+  `string.atoi`, which comes with `import` in 0.5.0).
+- **[profile]** `int()` of a float too large for an int raises
+  `OverflowError: float too large to convert`; 1.0.1's C cast is undefined
+  there.
+
+### `%` formatting
+
+- **[1.0.1]** `format % args` works like C's `sprintf`, as 1.0.1's
+  `formatstring`: a tuple supplies one value per conversion, any other value
+  is the only one. Flags `-`, `+`, space, `#` and `0`; a width and a
+  precision, either of which may be `*`; the conversions `s`, `d`, `i`, `u`,
+  `o`, `x`, `X`, `e`, `E`, `f`, `g`, `G`, `c` and `%%`.
+- **[1.0.1]** `%s` needs a string and `%d` an int (not a long or float);
+  errors: `TypeError: not enough arguments for format string`, `not all
+  arguments converted`, `%s wants string`, `int argument required`, `float
+  argument required`, `%c requires int or char`, `ValueError: unsupported
+  format character`, `incomplete format`.
+- **[profile]** D29: the digits of `%e`, `%f` and `%g` come from Rust's
+  correctly rounded float formatting, which agrees with glibc's `printf`;
+  the layout (exponent sign and two digits, trailing zeros removed by `%g`)
+  is C's.
+
+## Not in 0.4.0
+
+Unpacking assignment, classes, imports and modules, `del`, `eval`/`exec`,
+`lambda`, functions as values, keyword arguments, bitwise operators and
+shifts, `is`, attribute access other than method calls, and the standard
+library. The [roadmap](../project/roadmap.md) says when each
 arrives.

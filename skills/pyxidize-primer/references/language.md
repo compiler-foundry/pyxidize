@@ -1,4 +1,4 @@
-# Language (0.3.0 profile, `pyxidize-0.3`)
+# Language (0.4.0 profile, `pyxidize-0.4`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -67,8 +67,19 @@ ASCII strings.
   failed`, `KeyError: k`, `AttributeError: name`, `NameError: x` for an
   unassigned local).
 
-## Rejected in 0.3.0
+## Exceptions and numbers (0.4.0; dynamic mode)
 
-floats, longs, unpacking, classes, `try`/`raise`, imports, `del`,
+- `raise E` / `raise E, v`; exceptions are strings. `try:` with `except E:`,
+  `except E, v:`, `except (A, B):`, bare `except:` (last), or one `finally:`.
+- Built-in exception names are strings (`TypeError`, `KeyError`, ...);
+  `raise SystemExit, n` exits with status n.
+- Floats `1.5`, `2.`, `1e10` print as `%.12g` (+ `.0`); longs `10L` print
+  with `L`. Coercion int < long < float. Ints still overflow.
+- `'%5.2f %s' % (x, s)` like C; `%d` needs an int.
+- `float int long divmod pow round hex oct`. `int('12')` is a TypeError.
+
+## Rejected in 0.4.0
+
+unpacking, classes, imports, `del`,
 `lambda`, `is`, bitwise operators, attribute access other than list method
-calls, nested or conditional `def`, functions as values, `%` on strings.
+calls, nested or conditional `def`, functions as values, `**` (1.0.1 has none; use `pow`).

@@ -220,6 +220,31 @@ features (exceptions, classes) will be built for dynamic mode first. In
 dynamic mode, reading an unassigned variable raises `NameError` at run time,
 as in 1.0.1, instead of `E310`.
 
+## D28. Exceptions match by name, not by object
+
+Decided 2026-12-22, for 0.4.0. Python 1.0.1's `except` compares the raised
+string with each listed string by identity (`cmp_exception` in
+`Python/ceval.c`), so equal literals in different functions were different
+exceptions. Pyxidize compares by value. The 1.0.1 idiom, a module-level name
+such as `error = 'mymodule.error'` that code raises and catches through the
+name, behaves identically; only programs that relied on two equal literals
+being different exceptions differ, and those are rare and fragile in 1.0.1
+itself (constants are shared within a function).
+
+## D29. Float formatting through Rust, laid out like C
+
+Decided 2026-12-22, for 0.4.0. `repr()` of a float and `%e`, `%f`, `%g` use
+C's `printf` in 1.0.1. The runtime has no C dependency, so it uses Rust's
+float formatting, which is correctly rounded as glibc's is, and rewrites the
+layout to C's: exponent with a sign and at least two digits, `%g` choosing
+between `%e` and `%f` by C's rule and dropping trailing zeros unless `#`.
+
+## D30. Overflow where 1.0.1 is undefined
+
+Decided 2026-12-22, for 0.4.0. `int()` of a float that does not fit is a C
+cast with undefined behaviour in 1.0.1; Pyxidize raises `OverflowError:
+float too large to convert`. `long()` of an infinity or NaN does the same.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

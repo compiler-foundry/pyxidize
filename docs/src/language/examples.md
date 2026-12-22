@@ -104,6 +104,21 @@ Output:
 {{#include ../../../examples/accepted/words.expected}}
 ```
 
+### `ledger.py`
+
+Exceptions, floats, long integers and `%` formatting, compiled in dynamic
+mode (0.4.0).
+
+```python
+{{#include ../../../examples/accepted/ledger.py}}
+```
+
+Output:
+
+```text
+{{#include ../../../examples/accepted/ledger.expected}}
+```
+
 ### `phonebook.py`
 
 Dictionaries, tuples and `None`, compiled in dynamic mode (0.3.0).
@@ -171,7 +186,7 @@ Each of these stops with the diagnostics named, in every mode. Run
 {{#include ../../../examples/rejected/not_python_1.py}}
 ```
 
-### `unsupported.py` (E501, E510, E512)
+### `unsupported.py` (E510, E512, E516)
 
 ```python
 {{#include ../../../examples/rejected/unsupported.py}}

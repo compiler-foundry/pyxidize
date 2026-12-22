@@ -31,7 +31,8 @@ Ranges:
 | E103 | More than 100 levels of indentation (1.0.1's limit). |
 | E104 | Inconsistent dedent: a line does not line up with any enclosing block. |
 | E105 | An invalid number, such as `12abc`. |
-| E106 | An integer literal does not fit in 64 bits. |
+| E106 | An integer literal does not fit in 64 bits (write a long, `10L`). |
+| E107 | A float literal too large for a double. |
 | E107 | An unterminated string literal. |
 | E108 | An unexpected character. |
 
@@ -50,6 +51,7 @@ Ranges:
 | E210 | Adjacent string literals; 1.0.1 does not join them. |
 | E211 | `return` outside a function. |
 | E212 | `break` or `continue` outside a loop. |
+| E213 | A bare `except:` that is not the last clause (1.0.1: "default 'except:' must be last"). |
 
 ## E3xx: names and scopes
 
@@ -76,7 +78,7 @@ Ranges:
 | E405 | Indexing, slicing, `len()`, `in` or a `for` loop on a value that is neither a string nor a list. |
 | E406 | Wrong number of arguments. |
 | E407 | A method that neither lists nor dictionaries have (strings have no methods in 1.0.1). |
-| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods), when typed mode was requested. |
+| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins), when typed mode was requested. |
 
 In auto mode (the default), `E310`, `E401` to `E405` and `E410` do not stop
 the program: it is compiled in dynamic mode instead, where these problems
@@ -94,13 +96,13 @@ never reused.
 
 | Code | Construct |
 |---|---|
-| E501 | Floating-point literals |
-| E502 | Long integer literals (`10L`) |
-| E503 | Decimal literals with a leading zero and an 8 or 9 (1.0.1 reads them as floats) |
+| E501 | *Retired in 0.4.0* (floating-point literals) |
+| E502 | *Retired in 0.4.0* (long integer literals) |
+| E503 | Decimal literals with a leading zero and an 8 or 9 (1.0.1's tokenizer splits them) |
 | E504 | *Retired in 0.2.0* (non-ASCII characters in strings; strings are byte strings now) |
-| E510 | `try` and `class` statements (`for` was accepted in 0.2.0) |
+| E510 | `class` statements (`for` was accepted in 0.2.0, `try` in 0.4.0) |
 | E511 | Unpacking: assigning to a tuple or list of names, or a tuple as a `for` target (tuples themselves were accepted in 0.3.0) |
-| E512 | `del`, `import`, `from`, `raise`, `exec`, `access` |
+| E512 | `del`, `import`, `from`, `exec`, `access` (`raise` was accepted in 0.4.0) |
 | E513 | `*args` and tuple parameters |
 | E514 | `lambda` |
 | E515 | `is` and `is not` (`in` and `not in` were accepted in 0.2.0) |

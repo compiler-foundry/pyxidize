@@ -60,9 +60,15 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## New in 0.4.0
+
+0.4.0 adds exceptions (`try`, `except`, `finally`,
+`raise`), floats, long integers and `%` string formatting, all in dynamic
+mode.
+
 ## New in 0.3.0
 
-0.3.0 adds a dynamic mode where every value is checked at run time, so names
+0.3.0 added a dynamic mode where every value is checked at run time, so names
 can change type and `None` is a value, plus tuples and dictionaries.
 Programs that fit the typed profile still compile to plain Rust types. The
 [language profile](language/profile.md) describes 0.3.0.

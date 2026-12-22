@@ -3,6 +3,23 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 0.4.0 (2026-12-22)
+
+Errors and numbers, in dynamic mode. Profile `pyxidize-0.4`.
+
+- Exceptions: `try`/`except`/`finally` and `raise`; exceptions are strings
+  with a value, as in 1.0.1, and the built-in exception names are strings.
+  An uncaught `SystemExit` exits with its value as the status. `except`
+  matches names by value (D28).
+- Floats (`1.5`, `2.`, `1e10`) printed with 1.0.1's `%.12g`, and long
+  integers (`10L`) of any size; mixed arithmetic coerces int, long, float.
+- `%` string formatting as 1.0.1's `formatstring` (D29 for float digits).
+- New built-ins: `float`, `int`, `long`, `divmod`, `pow`, `round`, `hex`,
+  `oct`.
+- `pyxidize-runtime` 0.4.0 adds `long.rs` (arbitrary-precision integers)
+  and `fmt.rs` (C number formatting).
+- New diagnostics `E107` and `E213`; `E501` and `E502` are retired.
+
 ## 0.3.0 (2026-12-22)
 
 The dynamic runtime. Profile `pyxidize-0.3`.

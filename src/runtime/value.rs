@@ -11,6 +11,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::long::Long;
 use crate::{ErrorKind, List, PyErr, PyResult, Repr};
 
 /// A Python 1.0.1 value.
@@ -18,6 +19,9 @@ use crate::{ErrorKind, List, PyErr, PyResult, Repr};
 pub enum Value {
     None,
     Int(i64),
+    /// A long integer (`10L`), of any size.
+    Long(Rc<Long>),
+    Float(f64),
     /// A byte string (decision D22: characters 0-255 stand for bytes).
     Str(Rc<str>),
     /// A shared, mutable list.
@@ -58,6 +62,8 @@ impl Value {
         match self {
             Value::None => "None",
             Value::Int(_) => "int",
+            Value::Long(_) => "long int",
+            Value::Float(_) => "float",
             Value::Str(_) => "string",
             Value::List(_) => "list",
             Value::Tuple(_) => "tuple",
@@ -70,6 +76,8 @@ impl Value {
         match self {
             Value::None => false,
             Value::Int(i) => *i != 0,
+            Value::Long(l) => !l.is_zero(),
+            Value::Float(f) => *f != 0.0,
             Value::Str(s) => !s.is_empty(),
             Value::List(l) => !l.is_empty(),
             Value::Tuple(t) => !t.is_empty(),
@@ -78,7 +86,11 @@ impl Value {
     }
 
     fn is_number(&self) -> bool {
-        matches!(self, Value::Int(_))
+        matches!(self, Value::Int(_) | Value::Long(_) | Value::Float(_))
+    }
+
+    pub fn long(l: Long) -> Value {
+        Value::Long(Rc::new(l))
     }
 
     fn is_sequence(&self) -> bool {
@@ -121,6 +133,52 @@ impl From<&str> for Value {
 // ---------------------------------------------------------------------------
 // Arithmetic (ceval.c add, sub, mul, divide, rem, neg, pos)
 
+/// A number after 1.0.1's `coerce`: both operands are made the same kind,
+/// int < long < float.
+enum Num {
+    I(i64, i64),
+    L(Long, Long),
+    F(f64, f64),
+}
+
+fn as_long(v: &Value) -> Option<Long> {
+    match v {
+        Value::Int(i) => Some(Long::from_i64(*i)),
+        Value::Long(l) => Some((**l).clone()),
+        _ => None,
+    }
+}
+
+fn as_float(v: &Value) -> Option<f64> {
+    match v {
+        Value::Int(i) => Some(*i as f64),
+        Value::Long(l) => Some(l.to_f64()),
+        Value::Float(f) => Some(*f),
+        _ => None,
+    }
+}
+
+fn coerce(a: &Value, b: &Value) -> Option<Num> {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Some(Num::I(*x, *y)),
+        (Value::Float(_), _) | (_, Value::Float(_)) => Some(Num::F(as_float(a)?, as_float(b)?)),
+        _ => Some(Num::L(as_long(a)?, as_long(b)?)),
+    }
+}
+
+/// The operands of a binary number operation, or 1.0.1's error: "number
+/// coercion failed" when the left one is a number, "bad operand type(s)"
+/// otherwise.
+fn numbers(a: &Value, b: &Value, symbol: &str, line: u32) -> PyResult<Num> {
+    if !a.is_number() {
+        return Err(type_error(
+            &format!("bad operand type(s) for {symbol}"),
+            line,
+        ));
+    }
+    coerce(a, b).ok_or_else(|| coercion_failed(line))
+}
+
 pub fn add(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     match (a, b) {
         (Value::Str(x), Value::Str(y)) => Ok(Value::from(crate::concat(x, y))),
@@ -131,46 +189,157 @@ pub fn add(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
             Ok(Value::tuple(v))
         }
         (Value::Str(_) | Value::List(_) | Value::Tuple(_), _) => Err(bad_argument(line)),
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(crate::add(*x, *y, line)?)),
-        (Value::Int(_), _) => Err(coercion_failed(line)),
-        _ => Err(type_error("bad operand type(s) for +", line)),
-    }
-}
-
-fn numeric(
-    a: &Value,
-    b: &Value,
-    symbol: &str,
-    line: u32,
-    f: fn(i64, i64, u32) -> PyResult<i64>,
-) -> PyResult<Value> {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(f(*x, *y, line)?)),
-        (Value::Int(_), _) => Err(coercion_failed(line)),
-        _ => Err(type_error(
-            &format!("bad operand type(s) for {symbol}"),
-            line,
-        )),
+        _ => Ok(match numbers(a, b, "+", line)? {
+            Num::I(x, y) => Value::Int(crate::add(x, y, line)?),
+            Num::L(x, y) => Value::long(x.add(&y)),
+            Num::F(x, y) => Value::Float(x + y),
+        }),
     }
 }
 
 pub fn sub(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
-    numeric(a, b, "-", line, crate::sub)
+    Ok(match numbers(a, b, "-", line)? {
+        Num::I(x, y) => Value::Int(crate::sub(x, y, line)?),
+        Num::L(x, y) => Value::long(x.sub(&y)),
+        Num::F(x, y) => Value::Float(x - y),
+    })
+}
+
+fn long_divmod(x: &Long, y: &Long, line: u32) -> PyResult<(Long, Long)> {
+    x.divmod(y).ok_or_else(|| {
+        PyErr::new(
+            ErrorKind::ZeroDivisionError,
+            "long division or modulo",
+            line,
+        )
+    })
+}
+
+/// 1.0.1's `float_rem`: the remainder takes the sign of the divisor.
+fn float_mod(x: f64, y: f64) -> f64 {
+    let m = x % y;
+    if y * m < 0.0 { m + y } else { m }
+}
+
+fn float_zero(what: &str, line: u32) -> PyErr {
+    PyErr::new(ErrorKind::ZeroDivisionError, what, line)
 }
 
 pub fn div(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
-    numeric(a, b, "/", line, crate::div)
+    Ok(match numbers(a, b, "/", line)? {
+        Num::I(x, y) => Value::Int(crate::div(x, y, line)?),
+        Num::L(x, y) => Value::long(long_divmod(&x, &y, line)?.0),
+        Num::F(x, y) => {
+            if y == 0.0 {
+                return Err(float_zero("float division", line));
+            }
+            Value::Float(x / y)
+        }
+    })
 }
 
 pub fn rem(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
-    if let Value::Str(_) = a {
-        // [profile] `%` string formatting arrives in pyxidize 0.4.0.
-        return Err(type_error(
-            "string formatting with % is not supported yet (pyxidize 0.4.0)",
-            line,
-        ));
+    if let Value::Str(f) = a {
+        return format_string(f, b, line);
     }
-    numeric(a, b, "%", line, crate::rem)
+    Ok(match numbers(a, b, "%", line)? {
+        Num::I(x, y) => Value::Int(crate::rem(x, y, line)?),
+        Num::L(x, y) => Value::long(long_divmod(&x, &y, line)?.1),
+        Num::F(x, y) => {
+            if y == 0.0 {
+                return Err(float_zero("float modulo", line));
+            }
+            Value::Float(float_mod(x, y))
+        }
+    })
+}
+
+/// `divmod(a, b)`.
+pub fn divmod(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
+    if !a.is_number() || !b.is_number() {
+        return Err(type_error("divmod() requires numeric arguments", line));
+    }
+    let (q, r) = match numbers(a, b, "divmod", line)? {
+        Num::I(x, y) => (
+            Value::Int(crate::div(x, y, line)?),
+            Value::Int(crate::rem(x, y, line)?),
+        ),
+        Num::L(x, y) => {
+            let (q, r) = long_divmod(&x, &y, line)?;
+            (Value::long(q), Value::long(r))
+        }
+        Num::F(x, y) => {
+            if y == 0.0 {
+                return Err(float_zero("float divmod()", line));
+            }
+            let m = x % y;
+            let mut d = (x - m) / y;
+            let mut m = m;
+            if y * m < 0.0 {
+                m += y;
+                d -= 1.0;
+            }
+            (Value::Float(d), Value::Float(m))
+        }
+    };
+    Ok(Value::tuple(vec![q, r]))
+}
+
+/// `pow(a, b)` (`int_pow`, `long_pow`, `float_pow`).
+pub fn pow(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
+    if !a.is_number() || !b.is_number() {
+        return Err(type_error("pow() requires numeric arguments", line));
+    }
+    let value_error = |m: &str| PyErr::new(ErrorKind::ValueError, m, line);
+    Ok(match numbers(a, b, "pow", line)? {
+        Num::I(x, y) => {
+            if y < 0 {
+                return Err(value_error("integer to the negative power"));
+            }
+            let mut r: i64 = 1;
+            for _ in 0..y.min(64) {
+                r = r
+                    .checked_mul(x)
+                    .ok_or_else(|| PyErr::new(ErrorKind::OverflowError, "integer pow()", line))?;
+            }
+            if y > 64 && x.abs() > 1 {
+                return Err(PyErr::new(ErrorKind::OverflowError, "integer pow()", line));
+            }
+            if y > 64 && x == -1 && y % 2 == 1 {
+                r = -1;
+            }
+            Value::Int(r)
+        }
+        Num::L(x, y) => {
+            if y.is_negative() {
+                return Err(value_error("long integer to the negative power"));
+            }
+            Value::long(x.pow(&y))
+        }
+        Num::F(x, y) => {
+            if y == 0.0 {
+                return Ok(Value::Float(1.0));
+            }
+            if x == 0.0 {
+                if y < 0.0 {
+                    return Err(value_error("0.0 to the negative power"));
+                }
+                return Ok(Value::Float(0.0));
+            }
+            if x < 0.0 {
+                return Err(value_error("negative float to float power"));
+            }
+            let r = x.powf(y);
+            if r.is_infinite() {
+                return Err(PyErr::new(
+                    ErrorKind::OverflowError,
+                    "Numerical result out of range",
+                    line,
+                ));
+            }
+            Value::Float(r)
+        }
+    })
 }
 
 pub fn mul(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
@@ -181,8 +350,6 @@ pub fn mul(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
         (a, b)
     };
     match (seq, count) {
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(crate::mul(*x, *y, line)?)),
-        (Value::Int(_), _) => Err(coercion_failed(line)),
         (Value::Str(_) | Value::List(_) | Value::Tuple(_), other) => {
             let Some(n) = other.as_int() else {
                 return Err(type_error("can't multiply sequence with non-int", line));
@@ -197,20 +364,26 @@ pub fn mul(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
                 _ => unreachable!("matched a sequence"),
             }
         }
-        _ => Err(type_error("bad operand type(s) for *", line)),
+        _ => Ok(match numbers(seq, count, "*", line)? {
+            Num::I(x, y) => Value::Int(crate::mul(x, y, line)?),
+            Num::L(x, y) => Value::long(x.mul(&y)),
+            Num::F(x, y) => Value::Float(x * y),
+        }),
     }
 }
 
 pub fn neg(a: &Value, line: u32) -> PyResult<Value> {
     match a {
         Value::Int(i) => Ok(Value::Int(crate::neg(*i, line)?)),
+        Value::Long(l) => Ok(Value::long(l.neg())),
+        Value::Float(f) => Ok(Value::Float(-f)),
         _ => Err(type_error("bad operand type(s) for unary -", line)),
     }
 }
 
 pub fn pos(a: &Value, line: u32) -> PyResult<Value> {
     match a {
-        Value::Int(_) => Ok(a.clone()),
+        Value::Int(_) | Value::Long(_) | Value::Float(_) => Ok(a.clone()),
         _ => Err(type_error("bad operand type(s) for unary +", line)),
     }
 }
@@ -224,10 +397,19 @@ pub fn compare(a: &Value, b: &Value) -> Ordering {
     match (a, b) {
         (Value::None, Value::None) => Ordering::Equal,
         (Value::Int(x), Value::Int(y)) => x.cmp(y),
+        (Value::Long(x), Value::Long(y)) => x.cmp(y),
+        (Value::Float(x), Value::Float(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
         (Value::Str(x), Value::Str(y)) => x.cmp(y),
         (Value::List(x), Value::List(y)) => compare_items(&x.to_vec(), &y.to_vec()),
         (Value::Tuple(x), Value::Tuple(y)) => compare_items(x, y),
         (Value::Dict(x), Value::Dict(y)) => x.compare(y),
+        // Numbers of different kinds are coerced first.
+        _ if a.is_number() && b.is_number() => match coerce(a, b) {
+            Some(Num::I(x, y)) => x.cmp(&y),
+            Some(Num::L(x, y)) => x.cmp(&y),
+            Some(Num::F(x, y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
+            None => Ordering::Equal,
+        },
         _ => a.type_name().cmp(b.type_name()),
     }
 }
@@ -455,7 +637,10 @@ pub fn loop_item(v: &Value, i: usize, line: u32) -> PyResult<Option<Value>> {
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Key {
     None,
+    /// Equal numbers are one key, whatever their kind (1, 1L and 1.0).
     Int(i64),
+    Long(String),
+    Float(u64),
     Str(Rc<str>),
     Tuple(Vec<Key>),
 }
@@ -464,6 +649,23 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
     Ok(match v {
         Value::None => Key::None,
         Value::Int(i) => Key::Int(*i),
+        Value::Long(l) => match l.to_i64() {
+            Some(i) => Key::Int(i),
+            None => Key::Long(l.to_string()),
+        },
+        Value::Float(f) => {
+            if f.fract() == 0.0 && f.abs() < 9.2e18 {
+                Key::Int(*f as i64)
+            } else if f.fract() == 0.0 && f.is_finite() {
+                Key::Long(
+                    Long::from_f64(*f)
+                        .map(|l| l.to_string())
+                        .unwrap_or_default(),
+                )
+            } else {
+                Key::Float(f.to_bits())
+            }
+        }
         Value::Str(s) => Key::Str(s.clone()),
         Value::Tuple(t) => Key::Tuple(
             t.iter()
@@ -512,7 +714,7 @@ impl Dict {
         let inner = self.0.borrow();
         match inner.index.get(&k) {
             Some(&i) => Ok(inner.entries[i].1.clone()),
-            None => Err(PyErr::new(ErrorKind::KeyError, &to_str(key), line)),
+            None => Err(PyErr::with_value(ErrorKind::KeyError, key.clone(), line)),
         }
     }
 
@@ -667,8 +869,312 @@ pub fn to_text(v: &Value, line: u32) -> PyResult<Rc<str>> {
 pub fn abs(v: &Value, line: u32) -> PyResult<Value> {
     match v {
         Value::Int(i) => Ok(Value::Int(crate::abs(*i, line)?)),
+        Value::Long(l) => Ok(Value::long(l.abs())),
+        Value::Float(f) => Ok(Value::Float(f.abs())),
         _ => Err(type_error("bad operand type for abs()", line)),
     }
+}
+
+/// `float(x)`.
+pub fn float(v: &Value, line: u32) -> PyResult<Value> {
+    as_float(v)
+        .map(Value::Float)
+        .ok_or_else(|| type_error("float() argument can't be converted to float", line))
+}
+
+/// `int(x)`: a long must fit, a float is truncated.
+pub fn int(v: &Value, line: u32) -> PyResult<Value> {
+    match v {
+        Value::Int(_) => Ok(v.clone()),
+        Value::Long(l) => l
+            .to_i64()
+            .map(Value::Int)
+            .ok_or_else(|| PyErr::new(ErrorKind::ValueError, "long int too long to convert", line)),
+        Value::Float(f) => {
+            // [profile] 1.0.1 casts with C's `(long)x`, undefined when the
+            // float does not fit; pyxidize raises OverflowError.
+            if f.is_finite() && f.trunc().abs() < 9.223_372_036_854_776e18 {
+                Ok(Value::Int(f.trunc() as i64))
+            } else {
+                Err(PyErr::new(
+                    ErrorKind::OverflowError,
+                    "float too large to convert",
+                    line,
+                ))
+            }
+        }
+        _ => Err(type_error("int() argument can't be converted to int", line)),
+    }
+}
+
+/// `long(x)`.
+pub fn long(v: &Value, line: u32) -> PyResult<Value> {
+    match v {
+        Value::Int(i) => Ok(Value::long(Long::from_i64(*i))),
+        Value::Long(_) => Ok(v.clone()),
+        Value::Float(f) => Long::from_f64(*f).map(Value::long).ok_or_else(|| {
+            PyErr::new(ErrorKind::OverflowError, "float too large to convert", line)
+        }),
+        _ => Err(type_error(
+            "long() argument can't be converted to long",
+            line,
+        )),
+    }
+}
+
+/// A long integer literal as written (`10L`, `0x1fL`, `017L`).
+pub fn long_lit(text: &str) -> Value {
+    Value::long(Long::parse(text, 0).expect("the compiler checked the literal"))
+}
+
+/// `hex(x)` and `oct(x)` (`int_hex`, `int_oct`, `long_format`).
+pub fn hex_oct(v: &Value, base: u32, line: u32) -> PyResult<Value> {
+    let (sign, digits, suffix) = match v {
+        Value::Int(i) => (i < &0, Long::from_i64(*i).digits(base), ""),
+        Value::Long(l) => (l.is_negative(), l.digits(base), "L"),
+        _ => {
+            let name = if base == 16 { "hex" } else { "oct" };
+            return Err(type_error(
+                &format!("{name}() argument can't be converted to {name}"),
+                line,
+            ));
+        }
+    };
+    let prefix = match (base, v, digits.as_str()) {
+        (16, _, _) => "0x",
+        (_, Value::Int(_), "0") => "",
+        (_, Value::Long(_), "0") => "",
+        _ => "0",
+    };
+    let digits = if matches!(v, Value::Long(_)) && digits == "0" && base == 8 {
+        String::from("0")
+    } else {
+        digits
+    };
+    Ok(Value::from(format!(
+        "{}{prefix}{digits}{suffix}",
+        if sign { "-" } else { "" }
+    )))
+}
+
+/// `round(x)` and `round(x, n)`, as `builtin_round` computes it.
+pub fn round(args: &[Value], line: u32) -> PyResult<Value> {
+    let x = args
+        .first()
+        .and_then(as_float)
+        .ok_or_else(|| bad_argument(line))?;
+    let n = match args.get(1) {
+        None => 0,
+        Some(v) => v.as_int().ok_or_else(|| bad_argument(line))?,
+    };
+    let mut f = 1.0f64;
+    let mut i = n;
+    while i > 0 {
+        f *= 10.0;
+        i -= 1;
+    }
+    let mut i = n;
+    while i < 0 {
+        f *= 0.1;
+        i += 1;
+    }
+    Ok(Value::Float(if x >= 0.0 {
+        (x * f + 0.5).floor() / f
+    } else {
+        (x * f - 0.5).ceil() / f
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// String formatting (Objects/stringobject.c formatstring)
+
+/// `format % args`: C `printf`-like formatting. A tuple supplies one value
+/// per conversion; anything else is the one value.
+pub fn format_string(format: &str, args: &Value, line: u32) -> PyResult<Value> {
+    use crate::fmt;
+    let err = |kind: ErrorKind, m: &str| PyErr::new(kind, m, line);
+    let items: Vec<Value> = match args {
+        Value::Tuple(t) => t.to_vec(),
+        other => vec![other.clone()],
+    };
+    let single = !matches!(args, Value::Tuple(_));
+    let mut next = 0usize;
+    let mut take = || -> PyResult<Value> {
+        let v = items.get(next).cloned();
+        next += 1;
+        v.ok_or_else(|| type_error("not enough arguments for format string", line))
+    };
+    let chars: Vec<char> = format.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        i += 1;
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        let (mut ljust, mut plus, mut blank, mut alt, mut zero) =
+            (false, false, false, false, false);
+        while i < chars.len() {
+            match chars[i] {
+                '-' => ljust = true,
+                '+' => plus = true,
+                ' ' => blank = true,
+                '#' => alt = true,
+                '0' => zero = true,
+                _ => break,
+            }
+            i += 1;
+        }
+        let mut width: Option<usize> = None;
+        if i < chars.len() && chars[i] == '*' {
+            i += 1;
+            let w = take()?
+                .as_int()
+                .ok_or_else(|| type_error("* wants int", line))?;
+            width = Some(w.max(0) as usize);
+        } else {
+            let mut w = None;
+            while i < chars.len() && chars[i].is_ascii_digit() {
+                let d = chars[i] as usize - '0' as usize;
+                w = Some(
+                    w.unwrap_or(0usize)
+                        .checked_mul(10)
+                        .and_then(|x| x.checked_add(d))
+                        .ok_or_else(|| err(ErrorKind::ValueError, "width too big"))?,
+                );
+                i += 1;
+            }
+            if w.is_some() {
+                width = w;
+            }
+        }
+        let mut prec: Option<usize> = None;
+        if i < chars.len() && chars[i] == '.' {
+            i += 1;
+            if i < chars.len() && chars[i] == '*' {
+                i += 1;
+                let p = take()?
+                    .as_int()
+                    .ok_or_else(|| type_error("* wants int", line))?;
+                prec = Some(p.max(0) as usize);
+            } else {
+                let mut p = 0usize;
+                while i < chars.len() && chars[i].is_ascii_digit() {
+                    let d = chars[i] as usize - '0' as usize;
+                    p = p
+                        .checked_mul(10)
+                        .and_then(|x| x.checked_add(d))
+                        .ok_or_else(|| err(ErrorKind::ValueError, "prec too big"))?;
+                    i += 1;
+                }
+                prec = Some(p);
+            }
+        }
+        if i < chars.len() && matches!(chars[i], 'h' | 'l' | 'L') {
+            i += 1;
+        }
+        if i >= chars.len() {
+            return Err(err(ErrorKind::ValueError, "incomplete format"));
+        }
+        let conv = chars[i];
+        i += 1;
+        let mut fill = ' ';
+        let mut signed = false;
+        let body: String = match conv {
+            '%' => "%".to_string(),
+            's' => match take()? {
+                Value::Str(s) => match prec {
+                    Some(p) => s.chars().take(p).collect(),
+                    None => s.to_string(),
+                },
+                _ => return Err(type_error("%s wants string", line)),
+            },
+            'd' | 'i' | 'u' | 'o' | 'x' | 'X' => {
+                let v = take()?;
+                let Value::Int(x) = v else {
+                    return Err(type_error("int argument required", line));
+                };
+                let conv = match conv {
+                    'i' | 'u' => 'd',
+                    c => c,
+                };
+                signed = conv == 'd';
+                if zero {
+                    fill = '0';
+                }
+                fmt::format_int(x, prec.unwrap_or(1), conv, alt)
+            }
+            'e' | 'E' | 'f' | 'g' | 'G' => {
+                let x = as_float(&take()?)
+                    .ok_or_else(|| type_error("float argument required", line))?;
+                let p = prec.unwrap_or(6).min(50);
+                signed = true;
+                if zero {
+                    fill = '0';
+                }
+                let conv = if conv == 'f' && x.abs() / 1e25 >= 1e25 {
+                    'g'
+                } else {
+                    conv
+                };
+                match conv {
+                    'e' | 'E' => fmt::format_e(x, p, conv == 'E', alt),
+                    'f' => fmt::format_f(x, p, alt),
+                    _ => fmt::format_g(x, p, conv == 'G', alt),
+                }
+            }
+            'c' => match take()? {
+                Value::Str(s) if crate::len(&s) == 1 => s.to_string(),
+                Value::Int(n) => char::from(n as u8).to_string(),
+                _ => return Err(type_error("%c requires int or char", line)),
+            },
+            _ => return Err(err(ErrorKind::ValueError, "unsupported format character")),
+        };
+        // Sign handling and padding, as formatstring does it.
+        let mut text = body;
+        let mut sign = String::new();
+        if signed {
+            if text.starts_with('-') || text.starts_with('+') {
+                sign = text[..1].to_string();
+                text = text[1..].to_string();
+            } else if plus {
+                sign = "+".to_string();
+            } else if blank {
+                sign = " ".to_string();
+            }
+        }
+        let len = text.chars().count();
+        let mut w = width.unwrap_or(0).max(len);
+        if !sign.is_empty() {
+            if fill != ' ' {
+                out.push_str(&sign);
+            }
+            if w > len {
+                w -= 1;
+            }
+        }
+        if w > len && !ljust {
+            for _ in len..w {
+                out.push(fill);
+            }
+        }
+        if !sign.is_empty() && fill == ' ' {
+            out.push_str(&sign);
+        }
+        out.push_str(&text);
+        if ljust {
+            for _ in len..w {
+                out.push(' ');
+            }
+        }
+    }
+    let _ = single;
+    if next < items.len() {
+        return Err(type_error("not all arguments converted", line));
+    }
+    Ok(Value::from(out))
 }
 
 pub fn ord(v: &Value, line: u32) -> PyResult<Value> {
@@ -725,6 +1231,8 @@ impl Repr for Value {
         match self {
             Value::None => "None".to_string(),
             Value::Int(i) => i.to_string(),
+            Value::Long(l) => format!("{l}L"),
+            Value::Float(f) => crate::fmt::float_repr(*f),
             Value::Str(s) => crate::repr_str(s),
             Value::List(l) => l.repr(),
             Value::Tuple(t) => {
@@ -801,6 +1309,59 @@ impl crate::Out {
 
 /// Reads a dynamic local before assignment: 1.0.1 raises `NameError` with
 /// the name.
+/// How a `try` body ended when it did not raise: generated code runs the
+/// body in a closure, and `return`, `break` and `continue` leave it this
+/// way.
+pub enum Flow {
+    Next,
+    Return(Value),
+    Break,
+    Continue,
+}
+
+/// `raise exc, value` (`Python/ceval.c`, `RAISE_EXCEPTION`): a tuple stands
+/// for its first item, and the exception must be a string.
+pub fn raise(exc: &Value, value: Option<Value>, line: u32) -> PyErr {
+    let mut exc = exc;
+    while let Value::Tuple(t) = exc {
+        match t.first() {
+            Some(first) => exc = first,
+            None => break,
+        }
+    }
+    match exc {
+        Value::Str(name) => PyErr {
+            name: name.clone(),
+            value: match value {
+                None | Some(Value::None) => crate::ErrValue::None,
+                Some(v) => crate::ErrValue::Value(v),
+            },
+            line,
+        },
+        _ => type_error("exceptions must be strings", line),
+    }
+}
+
+/// Whether `except spec:` catches `err` (`cmp_exception`; a tuple catches
+/// any of its items). [profile] D28: names compare by value, where 1.0.1
+/// compares string objects by identity.
+pub fn exc_matches(err: &PyErr, spec: &Value) -> bool {
+    match spec {
+        Value::Tuple(items) => items.iter().any(|s| exc_matches(err, s)),
+        Value::Str(s) => **s == *err.name,
+        _ => false,
+    }
+}
+
+/// The value that `except E, v:` assigns to `v`.
+pub fn exc_value(err: &PyErr) -> Value {
+    match &err.value {
+        crate::ErrValue::None => Value::None,
+        crate::ErrValue::Message(m) => Value::str(m),
+        crate::ErrValue::Value(v) => v.clone(),
+    }
+}
+
 pub fn local(slot: &Option<Value>, name: &str, line: u32) -> PyResult<Value> {
     slot.clone()
         .ok_or_else(|| PyErr::new(ErrorKind::NameError, name, line))
@@ -813,13 +1374,13 @@ mod tests {
     #[test]
     fn arithmetic_errors_match_1_0_1() {
         let e = add(&Value::Int(1), &Value::str("a"), 3).err().unwrap();
-        assert_eq!(e.message, "number coercion failed");
+        assert_eq!(e.message(), "number coercion failed");
         let e = add(&Value::str("a"), &Value::Int(1), 3).err().unwrap();
-        assert_eq!(e.message, "illegal argument type for built-in operation");
+        assert_eq!(e.message(), "illegal argument type for built-in operation");
         let e = sub(&Value::str("a"), &Value::Int(1), 3).err().unwrap();
-        assert_eq!(e.message, "bad operand type(s) for -");
+        assert_eq!(e.message(), "bad operand type(s) for -");
         let e = mul(&Value::str("a"), &Value::str("b"), 3).err().unwrap();
-        assert_eq!(e.message, "can't multiply sequence with non-int");
+        assert_eq!(e.message(), "can't multiply sequence with non-int");
         assert_eq!(
             mul(&Value::Int(2), &Value::str("ab"), 1).unwrap().repr(),
             "'abab'"
@@ -856,8 +1417,9 @@ mod tests {
     fn dict_errors() {
         let d = Dict::new();
         let e = d.get(&Value::str("x"), 4).err().unwrap();
-        assert_eq!((e.kind, e.message.as_str()), (ErrorKind::KeyError, "x"));
+        assert!(e.is(ErrorKind::KeyError));
+        assert_eq!(e.message(), "x");
         let e = d.set(Value::list(vec![]), Value::None, 4).err().unwrap();
-        assert_eq!(e.message, "unhashable type");
+        assert_eq!(e.message(), "unhashable type");
     }
 }

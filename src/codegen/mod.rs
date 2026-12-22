@@ -29,9 +29,17 @@ pub const RUNTIME_SOURCE: &str = include_str!("../runtime/lib.rs");
 /// The runtime's dynamic-value module (0.3.0).
 pub const RUNTIME_VALUE_SOURCE: &str = include_str!("../runtime/value.rs");
 
+/// Every source file of the runtime crate, by its name under `src/`.
+pub const RUNTIME_FILES: &[(&str, &str)] = &[
+    ("lib.rs", RUNTIME_SOURCE),
+    ("value.rs", RUNTIME_VALUE_SOURCE),
+    ("long.rs", include_str!("../runtime/long.rs")),
+    ("fmt.rs", include_str!("../runtime/fmt.rs")),
+];
+
 /// The version of the `pyxidize-runtime` crate whose source is embedded
 /// (kept equal to `runtime/Cargo.toml` by a test).
-pub const RUNTIME_VERSION: &str = "0.3.0";
+pub const RUNTIME_VERSION: &str = "0.4.0";
 
 /// Where generated projects keep their copy of the runtime crate.
 pub const RUNTIME_DIR: &str = "pyxidize-runtime";
@@ -138,6 +146,8 @@ pub fn generate<O: Observer>(
         map: Vec::new(),
         dynamic: module.mode == tir::Mode::Dynamic,
         checked: HashSet::new(),
+        try_frames: Vec::new(),
+        in_function: false,
     };
     g.emit_main();
     let main_rs = g.w.finish();
@@ -163,21 +173,19 @@ pub fn generate<O: Observer>(
             path: format!("{RUNTIME_DIR}/Cargo.toml"),
             contents: runtime_manifest(),
         },
-        GeneratedFile {
-            path: format!("{RUNTIME_DIR}/src/lib.rs"),
-            contents: RUNTIME_SOURCE.to_string(),
-        },
-        GeneratedFile {
-            path: format!("{RUNTIME_DIR}/src/value.rs"),
-            contents: RUNTIME_VALUE_SOURCE.to_string(),
-        },
     ];
+    let mut files = files;
+    for (name, contents) in RUNTIME_FILES {
+        files.push(GeneratedFile {
+            path: format!("{RUNTIME_DIR}/src/{name}"),
+            contents: contents.to_string(),
+        });
+    }
     let source_map = SourceMap {
         source: module.file.clone(),
         generated: "src/main.rs".to_string(),
         entries: g.map,
     };
-    let mut files = files;
     files.push(GeneratedFile {
         path: "pyxidize-map.json".to_string(),
         contents: serde_json::to_string_pretty(&source_map).expect("map serializes") + "\n",
@@ -244,7 +252,11 @@ fn runtime_manifest() -> String {
 
 /// A local variable's declaration; a checked one (dynamic mode) starts as
 /// `None` and is read through `pv::local`.
-fn local_decl(name: &str, ty: &ValueType, mutable: bool, checked: bool) -> String {
+fn local_decl(name: &str, ty: &ValueType, mutable: bool, checked: bool, dynamic: bool) -> String {
+    if dynamic && !checked {
+        // Initialised, so that `try` bodies (closures) can capture it.
+        return format!("let mut {}: Value = Value::None;", rust_ident(name));
+    }
     if checked {
         format!(
             "let mut {}: Option<{}> = None;",
@@ -393,6 +405,11 @@ struct Gen<'a> {
     /// Dynamic mode: variables of the current scope stored as checked
     /// `Option`s.
     checked: HashSet<String>,
+    /// Dynamic mode: for each enclosing `try` body (a closure), how many
+    /// loops were open when it started.
+    try_frames: Vec<usize>,
+    /// Inside a function (not the module body).
+    in_function: bool,
 }
 
 /// Whether evaluating the expression touches the execution context
@@ -514,8 +531,7 @@ impl<'a> Gen<'a> {
         self.w.line("let result = run(&mut cx);");
         self.w.line("cx.out.finish();");
         self.w.open("if let Err(err) = result {");
-        self.w.line("err.report(SOURCE_FILE);");
-        self.w.line("std::process::exit(1);");
+        self.w.line("std::process::exit(err.report(SOURCE_FILE));");
         self.w.close("}");
         self.w.close("}");
     }
@@ -555,17 +571,18 @@ impl<'a> Gen<'a> {
             .filter(|l| l.checked)
             .map(|l| l.name.clone())
             .collect();
+        self.in_function = true;
         for l in &f.locals {
-            let decl = local_decl(&l.name, &l.ty, l.mutable, l.checked);
+            let decl = local_decl(&l.name, &l.ty, l.mutable, l.checked, self.dynamic);
             self.w.line(&decl);
         }
         self.emit_block(&f.body);
-        if f.falls_off_end {
-            if self.dynamic {
-                self.w.line("Ok(Value::None)");
-            } else {
-                self.w.line("Ok(())");
-            }
+        if self.dynamic {
+            // Always present: rustc cannot see that a `try` whose every
+            // path returns does not fall through.
+            self.w.line("Ok(Value::None)");
+        } else if f.falls_off_end {
+            self.w.line("Ok(())");
         }
         self.w.close("}");
     }
@@ -575,6 +592,7 @@ impl<'a> Gen<'a> {
         self.temp = 0;
         self.labels = 0;
         self.w.line("/// The module body.");
+        self.in_function = false;
         self.w.open("fn run(cx: &mut Ctx) -> PyResult<()> {");
         let module_locals: Vec<&tir::GlobalVar> = self
             .module
@@ -589,7 +607,7 @@ impl<'a> Gen<'a> {
             .collect();
         let locals: Vec<String> = module_locals
             .iter()
-            .map(|g| local_decl(&g.name, &g.ty, g.mutable, g.checked))
+            .map(|g| local_decl(&g.name, &g.ty, g.mutable, g.checked, self.dynamic))
             .collect();
         for l in locals {
             self.w.line(&l);
@@ -617,6 +635,9 @@ impl<'a> Gen<'a> {
         }
         match &s.kind {
             StmtKind::Pass => {}
+            StmtKind::Raise { .. } | StmtKind::Try { .. } => {
+                unreachable!("`raise` and `try` compile in dynamic mode only (D27)")
+            }
             StmtKind::Expr { value } => match value.ty {
                 ValueType::None => {
                     if !matches!(value.kind, ExprKind::NoneValue) {
@@ -905,6 +926,9 @@ impl<'a> Gen<'a> {
                 }
             }
             ExprKind::Str { value } => format!("String::from({value:?})"),
+            ExprKind::Float { .. } | ExprKind::Long { .. } => {
+                unreachable!("floats and longs compile in dynamic mode only (D27)")
+            }
             ExprKind::NoneValue => "()".to_string(),
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
@@ -1032,6 +1056,7 @@ impl<'a> Gen<'a> {
                         };
                         format!("pyxidize_rt::range_list({a}, {b}, {c}, {line})?")
                     }
+                    _ => unreachable!("number built-ins compile in dynamic mode only (D27)"),
                 }
             }
             ExprKind::List { items } => {

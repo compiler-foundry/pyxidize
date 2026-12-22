@@ -1,7 +1,7 @@
 //! Recursive-descent parser for the supported subset of Python 1.0.1.
 //!
 //! The grammar follows 1.0.1's `Grammar/Grammar`. Valid 1.0.1 constructs
-//! outside the 0.3.0 profile are recognised and rejected with an `E5xx`
+//! outside the 0.4.0 profile are recognised and rejected with an `E5xx`
 //! diagnostic that names the construct; syntax that 1.0.1 itself would
 //! reject gets an `E2xx` diagnostic. After an error the parser skips to the
 //! end of the logical line (and over a block that follows), so one run can
@@ -158,7 +158,7 @@ impl Parser {
         span: Span,
         hint: &str,
     ) -> Reported {
-        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.3.0 profile");
+        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.4.0 profile");
         let mut d = Diagnostic::error(code, reason.clone(), span);
         if !hint.is_empty() {
             d = d.with_note(hint);
@@ -245,13 +245,10 @@ impl Parser {
             TokenKind::Keyword("while") => self.while_stmt().map(|s| out.push(s)),
             TokenKind::Keyword("def") => self.funcdef().map(|s| out.push(s)),
             TokenKind::Keyword("for") => self.for_stmt().map(|s| out.push(s)),
-            TokenKind::Keyword(kw @ ("try" | "class")) => {
-                let (construct, hint) = match *kw {
-                    "try" => ("`try` statements (exceptions)", ""),
-                    _ => ("classes", ""),
-                };
+            TokenKind::Keyword("try") => self.try_stmt().map(|s| out.push(s)),
+            TokenKind::Keyword("class") => {
                 let span = self.span();
-                Err(self.unsupported(construct, "E510", span, hint))
+                Err(self.unsupported("classes", "E510", span, ""))
             }
             _ => self.simple_stmt(out),
         };
@@ -333,11 +330,20 @@ impl Parser {
                 }
                 StmtKind::Global { names }
             }
-            TokenKind::Keyword(kw @ ("del" | "import" | "from" | "raise" | "exec" | "access")) => {
+            TokenKind::Keyword("raise") => {
+                self.advance();
+                let exc = self.test()?;
+                let value = if self.eat_op(",") {
+                    Some(self.test()?)
+                } else {
+                    None
+                };
+                StmtKind::Raise { exc, value }
+            }
+            TokenKind::Keyword(kw @ ("del" | "import" | "from" | "exec" | "access")) => {
                 let construct = match kw {
                     "del" => "the `del` statement",
                     "import" | "from" => "imports",
-                    "raise" => "`raise` (exceptions)",
                     "exec" => "`exec`",
                     _ => "the `access` statement",
                 };
@@ -392,43 +398,44 @@ impl Parser {
         let value = exprs.pop().expect("at least two expressions");
         let mut targets = Vec::new();
         for target in exprs {
-            let span = target.span;
-            match target.kind {
-                ExprKind::Name { id } => targets.push(Target::Name {
-                    name: Name { id, span },
-                }),
-                ExprKind::Index { seq, index } => targets.push(Target::Item {
-                    seq: *seq,
-                    index: *index,
-                    span,
-                }),
-                ExprKind::Slice { seq, lower, upper } => targets.push(Target::Slice {
-                    seq: *seq,
-                    lower: lower.map(|e| *e),
-                    upper: upper.map(|e| *e),
-                    span,
-                }),
-                ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
-                    return Err(self.error("E208", "can't assign to a function call", span));
-                }
-                ExprKind::Tuple { .. } | ExprKind::List { .. } => {
-                    return Err(self.unsupported(
-                        "tuple and list assignment (unpacking)",
-                        "E511",
-                        span,
-                        "unpacking comes in 0.6.0; assign one name at a time",
-                    ));
-                }
-                _ => {
-                    return Err(self.error(
-                        "E208",
-                        "can't assign to an expression; only names, items and slices can be assigned",
-                        span,
-                    ));
-                }
-            }
+            targets.push(self.target_of(target)?);
         }
         Ok(StmtKind::Assign { targets, value })
+    }
+
+    /// An expression on the left of `=` (or after `except E,`) as a target.
+    fn target_of(&mut self, target: Expr) -> PResult<Target> {
+        let span = target.span;
+        match target.kind {
+            ExprKind::Name { id } => Ok(Target::Name {
+                name: Name { id, span },
+            }),
+            ExprKind::Index { seq, index } => Ok(Target::Item {
+                seq: *seq,
+                index: *index,
+                span,
+            }),
+            ExprKind::Slice { seq, lower, upper } => Ok(Target::Slice {
+                seq: *seq,
+                lower: lower.map(|e| *e),
+                upper: upper.map(|e| *e),
+                span,
+            }),
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+                Err(self.error("E208", "can't assign to a function call", span))
+            }
+            ExprKind::Tuple { .. } | ExprKind::List { .. } => Err(self.unsupported(
+                "tuple and list assignment (unpacking)",
+                "E511",
+                span,
+                "unpacking comes in 0.6.0; assign one name at a time",
+            )),
+            _ => Err(self.error(
+                "E208",
+                "can't assign to an expression; only names, items and slices can be assigned",
+                span,
+            )),
+        }
     }
 
     fn name(&mut self) -> PResult<Name> {
@@ -497,6 +504,60 @@ impl Parser {
         }
         Ok(Stmt {
             kind: StmtKind::If { branches, orelse },
+            span: start.to(self.prev_span()),
+        })
+    }
+
+    /// `try: ... except E, v: ...` or `try: ... finally: ...`; 1.0.1's
+    /// grammar does not allow both in one statement.
+    fn try_stmt(&mut self) -> PResult<Stmt> {
+        let start = self.advance().span;
+        self.expect_op(":")?;
+        let body = self.suite()?;
+        let mut handlers = Vec::new();
+        let mut finally = None;
+        if self.eat_kw("finally") {
+            self.expect_op(":")?;
+            finally = Some(self.suite()?);
+        } else {
+            while self.is_kw("except") {
+                let hstart = self.advance().span;
+                if let Some(prev) = handlers.last()
+                    && matches!(prev, Handler { spec: None, .. })
+                {
+                    return Err(self.error("E213", "default 'except:' must be last", hstart));
+                }
+                let (spec, target) = if self.is_op(":") {
+                    (None, None)
+                } else {
+                    let spec = self.test()?;
+                    let target = if self.eat_op(",") {
+                        let t = self.test()?;
+                        Some(self.target_of(t)?)
+                    } else {
+                        None
+                    };
+                    (Some(spec), target)
+                };
+                self.expect_op(":")?;
+                let hbody = self.suite()?;
+                handlers.push(Handler {
+                    spec,
+                    target,
+                    body: hbody,
+                    span: hstart,
+                });
+            }
+            if handlers.is_empty() {
+                return Err(self.syntax_error("expected `except` or `finally`".into()));
+            }
+        }
+        Ok(Stmt {
+            kind: StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            },
             span: start.to(self.prev_span()),
         })
     }
@@ -938,6 +999,20 @@ impl Parser {
                 self.advance();
                 Ok(Expr {
                     kind: ExprKind::Int { value },
+                    span: token.span,
+                })
+            }
+            TokenKind::Float(text) => {
+                self.advance();
+                Ok(Expr {
+                    kind: ExprKind::Float { text },
+                    span: token.span,
+                })
+            }
+            TokenKind::Long(text) => {
+                self.advance();
+                Ok(Expr {
+                    kind: ExprKind::Long { text },
                     span: token.span,
                 })
             }

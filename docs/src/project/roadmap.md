@@ -52,6 +52,8 @@ classes are much easier to build on it than on fixed types.
 
 ## 0.4.0: errors and numbers
 
+Released on 2026-12-22.
+
 - `try`, `except`, `finally` and `raise`, with 1.0.1's exception rules
   (exceptions in 1.0.1 are strings).
 - Floating-point numbers.

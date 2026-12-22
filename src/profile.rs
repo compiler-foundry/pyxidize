@@ -43,8 +43,16 @@ impl Profile {
         summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples and dictionaries",
     };
 
+    /// The profile of 0.4.0: 0.3 plus exceptions, floats, long integers
+    /// and `%` formatting, all in dynamic mode.
+    pub const V0_4: Profile = Profile {
+        name: "pyxidize-0.4",
+        python: "1.0.1",
+        summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples, dictionaries, exceptions, floats, long integers and % formatting",
+    };
+
     /// The profile this release compiles with.
-    pub const CURRENT: Profile = Profile::V0_3;
+    pub const CURRENT: Profile = Profile::V0_4;
 }
 
 impl Default for Profile {

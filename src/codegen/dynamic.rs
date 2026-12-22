@@ -63,18 +63,36 @@ impl<'a> Gen<'a> {
                     self.w.line("cx.out.newline();");
                 }
             }
-            StmtKind::Break => match self.loops.last().cloned().flatten() {
-                Some(label) => self.w.line(&format!("break '{label};")),
-                None => self.w.line("break;"),
-            },
-            StmtKind::Continue => self.w.line("continue;"),
-            StmtKind::Return { value } => match value {
-                Some(v) if !matches!(v.kind, ExprKind::NoneValue) => {
-                    let v = self.d_value(v);
-                    self.w.line(&format!("return Ok({v});"));
-                }
-                _ => self.w.line("return Ok(Value::None);"),
-            },
+            StmtKind::Break => {
+                let b = self.d_break();
+                self.w.line(&b);
+            }
+            StmtKind::Continue => {
+                let c = self.d_continue();
+                self.w.line(&c);
+            }
+            StmtKind::Return { value } => {
+                let v = match value {
+                    Some(v) if !matches!(v.kind, ExprKind::NoneValue) => self.d_value(v),
+                    _ => "Value::None".to_string(),
+                };
+                let r = self.d_return(&v);
+                self.w.line(&r);
+            }
+            StmtKind::Raise { exc, value } => {
+                let e = self.d_value(exc);
+                let v = match value {
+                    Some(v) => format!("Some({})", self.d_value(v)),
+                    None => "None".to_string(),
+                };
+                self.w
+                    .line(&format!("return Err(pv::raise(&{e}, {v}, {line}));"));
+            }
+            StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => self.d_try(body, handlers, finally.as_deref(), line),
             StmtKind::If { branches, orelse } => {
                 for (i, (test, body)) in branches.iter().enumerate() {
                     self.comment_for(if i == 0 { s.span } else { test.span }, "statement");
@@ -181,6 +199,125 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// `break`, or leaving the enclosing `try` body when the loop is
+    /// outside it.
+    fn d_break(&self) -> String {
+        if let Some(&base) = self.try_frames.last()
+            && self.loops.len() <= base
+        {
+            return "return Ok(pv::Flow::Break);".to_string();
+        }
+        if self.loops.is_empty() {
+            return "unreachable!()".to_string();
+        }
+        match self.loops.last().cloned().flatten() {
+            Some(label) => format!("break '{label};"),
+            None => "break;".to_string(),
+        }
+    }
+
+    fn d_continue(&self) -> String {
+        if let Some(&base) = self.try_frames.last()
+            && self.loops.len() <= base
+        {
+            return "return Ok(pv::Flow::Continue);".to_string();
+        }
+        if self.loops.is_empty() {
+            return "unreachable!()".to_string();
+        }
+        "continue;".to_string()
+    }
+
+    fn d_return(&self, v: &str) -> String {
+        if !self.try_frames.is_empty() {
+            format!("return Ok(pv::Flow::Return({v}));")
+        } else if self.in_function {
+            format!("return Ok({v});")
+        } else {
+            "unreachable!()".to_string()
+        }
+    }
+
+    /// `try`: the body runs in a closure so that an error it raises can be
+    /// caught; `return`, `break` and `continue` leave the closure as a
+    /// [`pv::Flow`] and take effect after it.
+    fn d_try(
+        &mut self,
+        body: &[Stmt],
+        handlers: &[tir::Handler],
+        finally: Option<&[Stmt]>,
+        line: u32,
+    ) {
+        let _ = line;
+        let t = self.tmp("t");
+        let f = self.tmp("f");
+        self.w
+            .open(&format!("let {t} = (|| -> PyResult<pv::Flow> {{"));
+        self.try_frames.push(self.loops.len());
+        self.d_block(body);
+        self.try_frames.pop();
+        self.w.line("Ok(pv::Flow::Next)");
+        self.w.close("})();");
+        match finally {
+            Some(fin) => {
+                self.w
+                    .line("// finally: runs whether or not the body raised");
+                self.d_block(fin);
+                self.w.line(&format!("let {f} = {t}?;"));
+            }
+            None => {
+                let e = self.tmp("e");
+                self.w.open(&format!("let {f} = match {t} {{"));
+                self.w.line("Ok(flow) => flow,");
+                self.w.open(&format!("Err({e}) => {{"));
+                let mut opened = 0;
+                let mut caught_all = false;
+                for h in handlers {
+                    self.comment_for(h.span, "statement");
+                    match &h.spec {
+                        Some(spec) => {
+                            let s = self.d_hoisted(spec);
+                            self.w.open(&format!("if pv::exc_matches(&{e}, &{s}) {{"));
+                            self.d_handler(h, &e);
+                            self.w.reopen("} else {");
+                            opened += 1;
+                        }
+                        None => {
+                            self.d_handler(h, &e);
+                            caught_all = true;
+                            break;
+                        }
+                    }
+                }
+                if !caught_all {
+                    self.w.line(&format!("return Err({e});"));
+                }
+                for _ in 0..opened {
+                    self.w.close("}");
+                }
+                self.w.line("pv::Flow::Next");
+                self.w.close("}");
+                self.w.close("};");
+            }
+        }
+        let ret = self.d_return("v");
+        let brk = self.d_break();
+        let cont = self.d_continue();
+        self.w.open(&format!("match {f} {{"));
+        self.w.line("pv::Flow::Next => {}");
+        self.w.line(&format!("pv::Flow::Return(v) => {{ {ret} }}"));
+        self.w.line(&format!("pv::Flow::Break => {{ {brk} }}"));
+        self.w.line(&format!("pv::Flow::Continue => {{ {cont} }}"));
+        self.w.close("}");
+    }
+
+    fn d_handler(&mut self, h: &tir::Handler, e: &str) {
+        if let Some(target) = &h.target {
+            self.d_target(target, format!("pv::exc_value(&{e})"), h.span.line);
+        }
+        self.d_block(&h.body);
+    }
+
     fn d_block(&mut self, stmts: &[Stmt]) {
         for s in stmts {
             self.d_stmt(s);
@@ -255,6 +392,11 @@ impl<'a> Gen<'a> {
         let line = e.span.line;
         match &e.kind {
             ExprKind::Int { value } => format!("Value::Int({value})"),
+            ExprKind::Float { text } => {
+                let x: f64 = text.parse().expect("the lexer checked the literal");
+                format!("Value::Float({x:?})")
+            }
+            ExprKind::Long { text } => format!("pv::long_lit({text:?})"),
             ExprKind::Str { value } => format!("Value::str({value:?})"),
             ExprKind::NoneValue => "Value::None".to_string(),
             ExprKind::Var { var } => match var {
@@ -375,6 +517,14 @@ impl<'a> Gen<'a> {
                     Builtin::Ord => format!("pv::ord(&{}, {line})?", vals[0]),
                     Builtin::Chr => format!("pv::chr(&{}, {line})?", vals[0]),
                     Builtin::Range => format!("pv::range(&[{}], {line})?", vals.join(", ")),
+                    Builtin::Float => format!("pv::float(&{}, {line})?", vals[0]),
+                    Builtin::Int => format!("pv::int(&{}, {line})?", vals[0]),
+                    Builtin::Long => format!("pv::long(&{}, {line})?", vals[0]),
+                    Builtin::Divmod => format!("pv::divmod(&{}, &{}, {line})?", vals[0], vals[1]),
+                    Builtin::Pow => format!("pv::pow(&{}, &{}, {line})?", vals[0], vals[1]),
+                    Builtin::Round => format!("pv::round(&[{}], {line})?", vals.join(", ")),
+                    Builtin::Hex => format!("pv::hex_oct(&{}, 16, {line})?", vals[0]),
+                    Builtin::Oct => format!("pv::hex_oct(&{}, 8, {line})?", vals[0]),
                 }
             }
             ExprKind::List { items } => {
