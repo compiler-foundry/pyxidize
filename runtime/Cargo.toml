@@ -1,0 +1,17 @@
+[package]
+name = "pyxidize-runtime"
+version = "0.3.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/compiler-foundry/pyxidize"
+description = "Run-time support for programs compiled by pyxidize from Python 1.0.1"
+publish = false
+
+# The source lives in the compiler's `src/runtime/`, so that it ships inside
+# the `pyxidize` package, which embeds it in every generated project.
+[lib]
+name = "pyxidize_runtime"
+path = "../src/runtime/lib.rs"
+
+[dependencies]

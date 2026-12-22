@@ -59,6 +59,30 @@ pub fn compile<O: events::Observer>(
     Ok(generate(&typed, source, options, observer))
 }
 
+/// Like [`compile`], in a chosen [`semantics::Mode`].
+pub fn compile_with<O: events::Observer>(
+    source: &SourceFile,
+    bindings: &bindings::BindingSet,
+    mode: semantics::Mode,
+    options: &GenOptions,
+    observer: &mut O,
+) -> Result<GeneratedProject, Diagnostics> {
+    let module = parse(source, observer)?;
+    let typed = semantics::analyze_with(&module, bindings, mode, observer)?;
+    Ok(generate(&typed, source, options, observer))
+}
+
+/// Like [`check`], in a chosen [`semantics::Mode`].
+pub fn check_with<O: events::Observer>(
+    source: &SourceFile,
+    bindings: &bindings::BindingSet,
+    mode: semantics::Mode,
+    observer: &mut O,
+) -> Result<semantics::TypedModule, Diagnostics> {
+    let module = parse(source, observer)?;
+    semantics::analyze_with(&module, bindings, mode, observer)
+}
+
 /// Parses and analyzes without generating code.
 pub fn check<O: events::Observer>(
     source: &SourceFile,

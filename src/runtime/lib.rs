@@ -2,7 +2,7 @@
 //!
 //! This file is copied into every generated project so that the program
 //! builds with no dependency on pyxidize itself. It implements the Python
-//! 1.0.1 behaviour that the 0.2.0 profile keeps: checked integer arithmetic
+//! 1.0.1 behaviour that the 0.3.0 profile keeps: checked integer arithmetic
 //! with floor division, byte strings, shared lists, indexing and slicing,
 //! `range()`, `print` soft spaces, printing of expression statements, and
 //! tracebacks. Programs use only part of it.
@@ -12,6 +12,8 @@
 //! decision D22). Output writes those characters back as single bytes.
 
 #![allow(dead_code)]
+
+pub mod value;
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -28,6 +30,8 @@ pub enum ErrorKind {
     IndexError,
     ValueError,
     TypeError,
+    KeyError,
+    AttributeError,
 }
 
 impl ErrorKind {
@@ -40,6 +44,8 @@ impl ErrorKind {
             ErrorKind::IndexError => "IndexError",
             ErrorKind::ValueError => "ValueError",
             ErrorKind::TypeError => "TypeError",
+            ErrorKind::KeyError => "KeyError",
+            ErrorKind::AttributeError => "AttributeError",
         }
     }
 }
@@ -81,23 +87,31 @@ fn overflow(what: &str, line: u32) -> PyErr {
 }
 
 fn zero_division(line: u32) -> PyErr {
-    PyErr::new(ErrorKind::ZeroDivisionError, "integer division or modulo", line)
+    PyErr::new(
+        ErrorKind::ZeroDivisionError,
+        "integer division or modulo",
+        line,
+    )
 }
 
 pub fn add(a: i64, b: i64, line: u32) -> PyResult<i64> {
-    a.checked_add(b).ok_or_else(|| overflow("integer addition", line))
+    a.checked_add(b)
+        .ok_or_else(|| overflow("integer addition", line))
 }
 
 pub fn sub(a: i64, b: i64, line: u32) -> PyResult<i64> {
-    a.checked_sub(b).ok_or_else(|| overflow("integer subtraction", line))
+    a.checked_sub(b)
+        .ok_or_else(|| overflow("integer subtraction", line))
 }
 
 pub fn mul(a: i64, b: i64, line: u32) -> PyResult<i64> {
-    a.checked_mul(b).ok_or_else(|| overflow("integer multiplication", line))
+    a.checked_mul(b)
+        .ok_or_else(|| overflow("integer multiplication", line))
 }
 
 pub fn neg(a: i64, line: u32) -> PyResult<i64> {
-    a.checked_neg().ok_or_else(|| overflow("integer negation", line))
+    a.checked_neg()
+        .ok_or_else(|| overflow("integer negation", line))
 }
 
 /// `abs()`: 1.0.1 negates negative ints, so the overflow message is the
@@ -191,7 +205,11 @@ pub fn str_index(s: &str, i: i64, line: u32) -> PyResult<String> {
     let n = len(s);
     let i = if i < 0 { i + n } else { i };
     if i < 0 || i >= n {
-        return Err(PyErr::new(ErrorKind::IndexError, "string index out of range", line));
+        return Err(PyErr::new(
+            ErrorKind::IndexError,
+            "string index out of range",
+            line,
+        ));
     }
     Ok(byte_at(s, i as usize))
 }
@@ -241,7 +259,11 @@ pub fn ord(c: &str, line: u32) -> PyResult<i64> {
     let mut chars = c.chars();
     match (chars.next(), chars.next()) {
         (Some(ch), None) => Ok(ch as i64),
-        _ => Err(PyErr::new(ErrorKind::ValueError, "ord() arg must have length 1", line)),
+        _ => Err(PyErr::new(
+            ErrorKind::ValueError,
+            "ord() arg must have length 1",
+            line,
+        )),
     }
 }
 
@@ -249,7 +271,11 @@ pub fn ord(c: &str, line: u32) -> PyResult<i64> {
 pub fn chr(i: i64, line: u32) -> PyResult<String> {
     match u8::try_from(i) {
         Ok(b) => Ok(char::from(b).to_string()),
-        Err(_) => Err(PyErr::new(ErrorKind::ValueError, "chr() arg not in range(256)", line)),
+        Err(_) => Err(PyErr::new(
+            ErrorKind::ValueError,
+            "chr() arg not in range(256)",
+            line,
+        )),
     }
 }
 
@@ -283,7 +309,11 @@ impl Iterator for Range {
 /// `range(start, stop, step)` as numbers to loop over.
 pub fn range(start: i64, stop: i64, step: i64, line: u32) -> PyResult<Range> {
     if step == 0 {
-        return Err(PyErr::new(ErrorKind::ValueError, "zero step for range()", line));
+        return Err(PyErr::new(
+            ErrorKind::ValueError,
+            "zero step for range()",
+            line,
+        ));
     }
     let (lo, hi, st) = (start as i128, stop as i128, step as i128);
     // C division truncates toward zero, as Rust's does.
@@ -320,6 +350,12 @@ fn no_memory(line: u32) -> PyErr {
 /// not the items, so every name for a list sees the same items, as in
 /// Python 1.0.1.
 pub struct List<T>(Rc<RefCell<Vec<T>>>);
+
+impl<T: Clone> Default for List<T> {
+    fn default() -> Self {
+        List::new()
+    }
+}
 
 impl<T> Clone for List<T> {
     fn clone(&self) -> Self {
@@ -360,14 +396,22 @@ impl<T: Clone> List<T> {
     fn position(&self, i: i64) -> Option<usize> {
         let n = self.len_py();
         let i = if i < 0 { i + n } else { i };
-        if i < 0 || i >= n { None } else { Some(i as usize) }
+        if i < 0 || i >= n {
+            None
+        } else {
+            Some(i as usize)
+        }
     }
 
     /// `list[i]`.
     pub fn get(&self, i: i64, line: u32) -> PyResult<T> {
         match self.position(i) {
             Some(i) => Ok(self.0.borrow()[i].clone()),
-            None => Err(PyErr::new(ErrorKind::IndexError, "list index out of range", line)),
+            None => Err(PyErr::new(
+                ErrorKind::IndexError,
+                "list index out of range",
+                line,
+            )),
         }
     }
 
@@ -414,7 +458,10 @@ impl<T: Clone> List<T> {
             return Ok(List::new());
         }
         let count = usize::try_from(n).map_err(|_| no_memory(line))?;
-        let size = items.len().checked_mul(count).ok_or_else(|| no_memory(line))?;
+        let size = items
+            .len()
+            .checked_mul(count)
+            .ok_or_else(|| no_memory(line))?;
         let mut v = Vec::new();
         v.try_reserve_exact(size).map_err(|_| no_memory(line))?;
         for _ in 0..count {
@@ -457,7 +504,11 @@ impl<T: Clone + PartialEq> List<T> {
     pub fn index(&self, value: &T, line: u32) -> PyResult<i64> {
         match self.0.borrow().iter().position(|x| x == value) {
             Some(i) => Ok(i as i64),
-            None => Err(PyErr::new(ErrorKind::ValueError, "list.index(x): x not in list", line)),
+            None => Err(PyErr::new(
+                ErrorKind::ValueError,
+                "list.index(x): x not in list",
+                line,
+            )),
         }
     }
 
@@ -570,7 +621,11 @@ pub fn global<T: Clone>(slot: &Option<T>, name: &str, line: u32) -> PyResult<T> 
 /// quotes unless the text has a single quote and no double quote;
 /// non-printable bytes as three-digit octal escapes.
 pub fn repr_str(s: &str) -> String {
-    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let quote = if s.contains('\'') && !s.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
     let mut out = String::with_capacity(s.len() + 2);
     out.push(quote);
     for c in s.chars() {

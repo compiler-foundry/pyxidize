@@ -293,11 +293,35 @@ fn rejected_examples_are_rejected() {
         }
         let src = std::fs::read_to_string(&path).unwrap();
         assert!(
-            check(&src).is_err(),
+            check_auto(&src).is_err(),
             "{} should be rejected",
             path.display()
         );
     }
+}
+
+#[test]
+fn typed_examples_need_dynamic_mode() {
+    // Rejected in typed mode, compiled dynamically in auto mode (D27).
+    let dir = repo_root().join("examples/typed");
+    let mut count = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("py") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            check(&src).is_err(),
+            "{} should fail in typed mode",
+            path.display()
+        );
+        let m = check_auto(&src)
+            .unwrap_or_else(|d| panic!("{} should compile in auto mode:\n{d}", path.display()));
+        assert_eq!(m.mode, pyxidize::semantics::Mode::Dynamic);
+        count += 1;
+    }
+    assert!(count >= 5);
 }
 
 #[test]

@@ -11,7 +11,7 @@ use pyxidize::host::{BuildProfile, CargoBuildHost, FsProjectWriter, ProjectSink,
 use pyxidize::{GenOptions, SourceFile};
 
 const USAGE: &str = "\
-pyxidize 0.2.0: compile a restricted subset of Python 1.0.1 to Rust
+pyxidize 0.3.0: compile a restricted subset of Python 1.0.1 to Rust
 
 USAGE:
     pyxidize check SOURCE [OPTIONS]
@@ -31,6 +31,9 @@ OPTIONS:
     --events FILE      Write compiler decisions as JSON Lines to FILE (`-` for
                        standard output). An existing FILE is never overwritten.
     --package NAME     Cargo package and binary name (default: from SOURCE)
+    --mode MODE        auto (default): typed when every name has one type, else
+                       dynamic; typed: type problems are errors; dynamic: every
+                       value is checked at run time
     --debug            build: build without optimisations
     -h, --help         Show this help
     -V, --version      Show the version
@@ -48,6 +51,7 @@ struct Args {
     events: Option<String>,
     package: Option<String>,
     debug: bool,
+    mode: pyxidize::semantics::Mode,
 }
 
 enum CliError {
@@ -93,6 +97,18 @@ fn parse_args(argv: Vec<String>) -> Result<Args, CliError> {
             "--events" => args.events = Some(value("--events")?),
             "--package" => args.package = Some(value("--package")?),
             "--debug" => args.debug = true,
+            "--mode" => {
+                args.mode = match value("--mode")?.as_str() {
+                    "auto" => pyxidize::semantics::Mode::Auto,
+                    "typed" => pyxidize::semantics::Mode::Typed,
+                    "dynamic" => pyxidize::semantics::Mode::Dynamic,
+                    other => {
+                        return Err(CliError::Usage(format!(
+                            "unknown mode `{other}` (use auto, typed or dynamic)"
+                        )));
+                    }
+                }
+            }
             other if other.starts_with('-') && other != "-" => {
                 return Err(CliError::Usage(format!("unknown option `{other}`")));
             }
@@ -208,12 +224,16 @@ fn run(args: Args) -> Result<(), CliError> {
     };
 
     if args.command == "check" {
-        let result = pyxidize::check(&source, &bindings, &mut observer);
+        let result = pyxidize::check_with(&source, &bindings, args.mode, &mut observer);
         finish_events(observer)?;
         return match result {
             Ok(typed) => {
+                let mode = match typed.mode {
+                    pyxidize::semantics::Mode::Dynamic => "dynamic",
+                    _ => "typed",
+                };
                 say(format!(
-                    "ok: {} ({} function{}, {} module variable{})",
+                    "ok: {} ({mode} mode, {} function{}, {} module variable{})",
                     source.name(),
                     typed.functions.len(),
                     if typed.functions.len() == 1 { "" } else { "s" },
@@ -232,14 +252,15 @@ fn run(args: Args) -> Result<(), CliError> {
     let options = GenOptions {
         package: args.package.clone(),
     };
-    let project = match pyxidize::compile(&source, &bindings, &options, &mut observer) {
-        Ok(p) => p,
-        Err(d) => {
-            finish_events(observer)?;
-            eprint!("{}", d.render(&source));
-            return Err(CliError::Program);
-        }
-    };
+    let project =
+        match pyxidize::compile_with(&source, &bindings, args.mode, &options, &mut observer) {
+            Ok(p) => p,
+            Err(d) => {
+                finish_events(observer)?;
+                eprint!("{}", d.render(&source));
+                return Err(CliError::Program);
+            }
+        };
     finish_events(observer)?;
     let dir = out_dir.expect("emit and build have an out dir");
     if args.command == "emit" {

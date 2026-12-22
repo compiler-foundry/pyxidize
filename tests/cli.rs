@@ -33,11 +33,22 @@ fn check_reports_success_and_failure() {
 
     let bad = pyxidize()
         .arg("check")
-        .arg(root().join("examples/rejected/type_conflict.py"))
+        .arg(root().join("examples/typed/type_conflict.py"))
+        .arg("--mode")
+        .arg("typed")
         .output()
         .unwrap();
     assert_eq!(bad.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&bad.stderr).contains("error[E401]"));
+
+    // The default, auto mode, compiles the same program dynamically.
+    let auto = pyxidize()
+        .arg("check")
+        .arg(root().join("examples/typed/type_conflict.py"))
+        .output()
+        .unwrap();
+    assert_eq!(auto.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&auto.stdout).contains("dynamic mode"));
 }
 
 #[test]
@@ -69,7 +80,8 @@ fn emit_writes_project_and_refuses_foreign_directories() {
         ".pyxidize-generated",
         "Cargo.toml",
         "src/main.rs",
-        "src/pyxidize_rt.rs",
+        "pyxidize-runtime/Cargo.toml",
+        "pyxidize-runtime/src/lib.rs",
         "pyxidize-map.json",
     ] {
         assert!(out_dir.join(f).is_file(), "missing {f}");

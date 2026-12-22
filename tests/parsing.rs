@@ -78,8 +78,8 @@ fn unsupported_constructs_are_named() {
     assert_code("try:\n    pass\nexcept:\n    pass\n", "E510");
     assert_code("import sys\n", "E512");
     assert_code("raise 'oops'\n", "E512");
-    assert_code("x = {}\n", "E520");
-    assert_code("x = 1, 2\n", "E511");
+    assert_code("x = 1, 2\n", "E410");
+    assert_code("a, b = 1, 2\n", "E511");
     assert_code("x = 1.5\n", "E501");
     assert_code("x = 10L\n", "E502");
     assert_code("x = 1 | 2\n", "E516");
@@ -93,10 +93,10 @@ fn unsupported_constructs_are_named() {
 
 #[test]
 fn several_errors_are_reported_in_one_run() {
-    let found = codes("x = 2 ** 3\nclass C:\n    pass\nz = {}\n");
+    let found = codes("x = 2 ** 3\nclass C:\n    pass\nimport sys\n");
     assert!(found.contains(&"E204"));
     assert!(found.contains(&"E510"));
-    assert!(found.contains(&"E520"));
+    assert!(found.contains(&"E512"));
 }
 
 #[test]
@@ -161,5 +161,5 @@ fn sequence_syntax_errors() {
     assert_code("x = [1]\nx.append(1) = 2\n", "E208");
     assert_code("for i in range(3) print i\n", "E205");
     assert_code("for i range(3):\n    pass\n", "E205");
-    assert_code("x = [1]\nprint x[1, 2]\n", "E511");
+    assert_code("x = [1]\nprint x[1, 2]\n", "E205");
 }

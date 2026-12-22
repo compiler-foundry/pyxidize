@@ -60,13 +60,19 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## New in 0.3.0
+
+0.3.0 adds a dynamic mode where every value is checked at run time, so names
+can change type and `None` is a value, plus tuples and dictionaries.
+Programs that fit the typed profile still compile to plain Rust types. The
+[language profile](language/profile.md) describes 0.3.0.
+
 ## New in 0.2.0
 
-0.2.0 adds lists (shared between names, as in
+0.2.0 added lists (shared between names, as in
 1.0.1, each with one inferred item type) and their methods, `for` loops over
 lists, strings and `range()`, indexing and slicing, `in` and `not in`,
-backquotes, `ord()` and `chr()`, and byte strings. The
-[language profile](language/profile.md) describes 0.2.0.
+backquotes, `ord()` and `chr()`, and byte strings.
 
 Start with [Getting started](guide/getting-started.md), or read
 [the language profile](language/profile.md) for the exact rules.

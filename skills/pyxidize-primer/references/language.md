@@ -1,4 +1,4 @@
-# Language (0.2.0 profile, `pyxidize-0.2`)
+# Language (0.3.0 profile, `pyxidize-0.3`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -51,8 +51,24 @@ ASCII strings.
   loop variable does not count as assigned after the loop.
 - Module code may only call a function after its `def`.
 
-## Rejected in 0.2.0
+## Dynamic mode (0.3.0)
 
-floats, longs, tuples, dicts, classes, `try`/`raise`, imports, `del`,
+- Picked when a program has type problems (`E310`, `E401`-`E405`) or uses
+  tuples or dictionaries (`E410` in typed mode). The whole program then uses
+  run-time checked values.
+- Tuples: `(1, 2)`, `1, 2`, `(1,)`, `()`; index, slice, `len`, `in`, `+`,
+  `*`, compare, `for`; immutable. `a, b = t` is unpacking (0.6.0, `E511`).
+- Dicts: `{}`, `{k: v}`, `d[k]`, `d[k] = v`, `len`, `keys()`, `values()`,
+  `items()`, `has_key(k)`; insertion order (D19). `d[1, 2]` is a syntax
+  error in 1.0.1: write `d[(1, 2)]`.
+- Mixed types compare by type name: None < dictionary < int < list <
+  string < tuple.
+- Run-time errors use 1.0.1's messages (`TypeError: number coercion
+  failed`, `KeyError: k`, `AttributeError: name`, `NameError: x` for an
+  unassigned local).
+
+## Rejected in 0.3.0
+
+floats, longs, unpacking, classes, `try`/`raise`, imports, `del`,
 `lambda`, `is`, bitwise operators, attribute access other than list method
-calls, nested or conditional `def`, functions as values, mixed-type lists.
+calls, nested or conditional `def`, functions as values, `%` on strings.

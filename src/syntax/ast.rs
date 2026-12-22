@@ -280,6 +280,14 @@ pub enum ExprKind {
     Repr {
         value: Box<Expr>,
     },
+    /// A tuple: `(a, b)`, `a, b`, `()` or `(a,)`.
+    Tuple {
+        items: Vec<Expr>,
+    },
+    /// A dictionary display: `{k: v, ...}`.
+    Dict {
+        pairs: Vec<(Expr, Expr)>,
+    },
 }
 
 impl Expr {
@@ -298,7 +306,10 @@ impl Expr {
                 v.extend(rest.iter().map(|(_, e)| e));
                 v
             }
-            ExprKind::Call { args, .. } | ExprKind::List { items: args } => args.iter().collect(),
+            ExprKind::Call { args, .. }
+            | ExprKind::List { items: args }
+            | ExprKind::Tuple { items: args } => args.iter().collect(),
+            ExprKind::Dict { pairs } => pairs.iter().flat_map(|(k, v)| [k, v]).collect(),
             ExprKind::Index { seq, index } => vec![seq, index],
             ExprKind::Slice { seq, lower, upper } => {
                 let mut v = vec![seq.as_ref()];

@@ -4,6 +4,7 @@ mod analyze;
 pub mod tir;
 mod types;
 
-pub use analyze::analyze;
+pub use analyze::{analyze, analyze_with};
+pub use tir::Mode;
 pub use tir::TypedModule;
 pub use types::ValueType;

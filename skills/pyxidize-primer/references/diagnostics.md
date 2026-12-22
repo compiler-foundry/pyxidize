@@ -22,6 +22,7 @@ and `= note:` lines with reasons.
 | E404 | A procedure's result used as a value | Make the function `return` a value, or call it as a statement |
 | E405 | Indexing, `len()`, `in` or `for` on an int | Use a str or a list |
 | E406 | Wrong argument count | Match the definition |
+| E410 | A tuple, dict or dict method with `--mode typed` | Use auto mode (the default), or rewrite with lists |
 | E407 | Not a list method (`x.push`, `s.upper()`) | Use 1.0.1's list methods; string functions come with `import string` in 0.5.0 |
 | E5xx | Valid 1.0.1, outside the profile | Rewrite with supported constructs (see language.md) |
 

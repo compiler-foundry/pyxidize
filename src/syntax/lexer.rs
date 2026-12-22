@@ -297,7 +297,7 @@ impl Lexer<'_> {
             self.error(
                 "E501",
                 format!(
-                    "floating-point literal `{text}` is outside the 0.2.0 profile (integers only)"
+                    "floating-point literal `{text}` is outside the 0.3.0 profile (integers only)"
                 ),
                 start,
                 self.pos,
@@ -310,7 +310,7 @@ impl Lexer<'_> {
             self.error(
                 "E502",
                 format!(
-                    "long integer literal `{}` is outside the 0.2.0 profile (64-bit integers only)",
+                    "long integer literal `{}` is outside the 0.3.0 profile (64-bit integers only)",
                     &self.src.text()[start..self.pos]
                 ),
                 start,
@@ -343,7 +343,7 @@ impl Lexer<'_> {
                 self.error(
                     "E503",
                     format!(
-                        "`{text}` starts with 0 but is not octal; Python 1.0.1 reads it as a float, which is outside the 0.2.0 profile"
+                        "`{text}` starts with 0 but is not octal; Python 1.0.1 reads it as a float, which is outside the 0.3.0 profile"
                     ),
                     start,
                     self.pos,

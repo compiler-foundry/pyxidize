@@ -1,7 +1,7 @@
 //! Recursive-descent parser for the supported subset of Python 1.0.1.
 //!
 //! The grammar follows 1.0.1's `Grammar/Grammar`. Valid 1.0.1 constructs
-//! outside the 0.2.0 profile are recognised and rejected with an `E5xx`
+//! outside the 0.3.0 profile are recognised and rejected with an `E5xx`
 //! diagnostic that names the construct; syntax that 1.0.1 itself would
 //! reject gets an `E2xx` diagnostic. After an error the parser skips to the
 //! end of the logical line (and over a block that follows), so one run can
@@ -158,7 +158,7 @@ impl Parser {
         span: Span,
         hint: &str,
     ) -> Reported {
-        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.2.0 profile");
+        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.3.0 profile");
         let mut d = Diagnostic::error(code, reason.clone(), span);
         if !hint.is_empty() {
             d = d.with_note(hint);
@@ -321,17 +321,7 @@ impl Parser {
                 let value = if self.at_line_end() {
                     None
                 } else {
-                    let e = self.test()?;
-                    if self.is_op(",") {
-                        let span = self.span();
-                        return Err(self.unsupported(
-                            "tuples",
-                            "E511",
-                            span,
-                            "return a single value",
-                        ));
-                    }
-                    Some(e)
+                    Some(self.testlist()?)
                 };
                 StmtKind::Return { value }
             }
@@ -366,28 +356,38 @@ impl Parser {
         Ok(Stmt { kind, span })
     }
 
-    fn expr_stmt(&mut self) -> PResult<StmtKind> {
+    /// `testlist`: one expression, or a tuple when commas follow. A
+    /// trailing comma makes a one-item tuple, as in 1.0.1.
+    fn testlist(&mut self) -> PResult<Expr> {
         let first = self.test()?;
-        if self.is_op(",") {
-            let span = self.span();
-            return Err(self.unsupported(
-                "tuples (and tuple assignment)",
-                "E511",
-                span,
-                "assign one name at a time",
-            ));
+        if !self.is_op(",") {
+            return Ok(first);
         }
+        let start = first.span;
+        let mut items = vec![first];
+        while self.eat_op(",") {
+            if self.at_line_end()
+                || matches!(self.kind(), TokenKind::Op("=" | ")" | ":" | "`" | "]"))
+            {
+                break;
+            }
+            items.push(self.test()?);
+        }
+        let span = start.to(self.prev_span());
+        Ok(Expr {
+            kind: ExprKind::Tuple { items },
+            span,
+        })
+    }
+
+    fn expr_stmt(&mut self) -> PResult<StmtKind> {
+        let first = self.testlist()?;
         if !self.is_op("=") {
             return Ok(StmtKind::Expr { value: first });
         }
         let mut exprs = vec![first];
         while self.eat_op("=") {
-            let e = self.test()?;
-            if self.is_op(",") {
-                let span = self.span();
-                return Err(self.unsupported("tuples", "E511", span, ""));
-            }
-            exprs.push(e);
+            exprs.push(self.testlist()?);
         }
         let value = exprs.pop().expect("at least two expressions");
         let mut targets = Vec::new();
@@ -410,6 +410,14 @@ impl Parser {
                 }),
                 ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
                     return Err(self.error("E208", "can't assign to a function call", span));
+                }
+                ExprKind::Tuple { .. } | ExprKind::List { .. } => {
+                    return Err(self.unsupported(
+                        "tuple and list assignment (unpacking)",
+                        "E511",
+                        span,
+                        "unpacking comes in 0.6.0; assign one name at a time",
+                    ));
                 }
                 _ => {
                     return Err(self.error(
@@ -542,11 +550,7 @@ impl Parser {
         if !self.eat_kw("in") {
             return Err(self.syntax_error("expected `in`".into()));
         }
-        let iter = self.test()?;
-        if self.is_op(",") {
-            let span = self.span();
-            return Err(self.unsupported("tuples", "E511", span, "loop over a list or a string"));
-        }
+        let iter = self.testlist()?;
         self.expect_op(":")?;
         let body = self.suite()?;
         let orelse = if self.eat_kw("else") {
@@ -879,10 +883,8 @@ impl Parser {
                         span,
                     };
                 } else {
-                    if self.is_op(",") {
-                        let span = self.span();
-                        return Err(self.unsupported("tuples", "E511", span, ""));
-                    }
+                    // 1.0.1's `subscript` is one expression: `d[1, 2]` is
+                    // not 1.0.1 syntax (write `d[(1, 2)]`).
                     let close = self.expect_op("]")?;
                     let span = e.span.to(close);
                     e = Expr {
@@ -964,14 +966,13 @@ impl Parser {
             TokenKind::Op("(") => {
                 self.advance();
                 if self.is_op(")") {
-                    let span = token.span.to(self.span());
-                    return Err(self.unsupported("tuples", "E511", span, ""));
+                    let close = self.advance().span;
+                    return Ok(Expr {
+                        kind: ExprKind::Tuple { items: Vec::new() },
+                        span: token.span.to(close),
+                    });
                 }
-                let inner = self.test()?;
-                if self.is_op(",") {
-                    let span = self.span();
-                    return Err(self.unsupported("tuples", "E511", span, ""));
-                }
+                let inner = self.testlist()?;
                 let close = self.expect_op(")")?;
                 Ok(Expr {
                     kind: inner.kind,
@@ -993,14 +994,27 @@ impl Parser {
                     span: token.span.to(close),
                 })
             }
-            TokenKind::Op("{") => Err(self.unsupported("dictionaries", "E520", token.span, "")),
+            TokenKind::Op("{") => {
+                self.advance();
+                let mut pairs = Vec::new();
+                while !self.is_op("}") {
+                    let k = self.test()?;
+                    self.expect_op(":")?;
+                    let v = self.test()?;
+                    pairs.push((k, v));
+                    if !self.eat_op(",") {
+                        break;
+                    }
+                }
+                let close = self.expect_op("}")?;
+                Ok(Expr {
+                    kind: ExprKind::Dict { pairs },
+                    span: token.span.to(close),
+                })
+            }
             TokenKind::Op("`") => {
                 self.advance();
-                let value = self.test()?;
-                if self.is_op(",") {
-                    let span = self.span();
-                    return Err(self.unsupported("tuples", "E511", span, ""));
-                }
+                let value = self.testlist()?;
                 let close = self.expect_op("`")?;
                 Ok(Expr {
                     kind: ExprKind::Repr {

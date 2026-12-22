@@ -19,6 +19,7 @@ pyxidize build SOURCE --out-dir DIR [OPTIONS]
 | `--events FILE` | Write compiler decisions as JSON Lines to `FILE`, or to standard output with `-`. See [Compiler events](events.md). |
 | `--package NAME` | Cargo package and binary name. The default comes from the source file name: `fib.py` gives `fib`. |
 | `--debug` | `build` without optimisations. |
+| `--mode MODE` | `auto` (default): typed mode when every name has one type, dynamic mode otherwise; `typed`: type problems are errors; `dynamic`: every value is checked at run time (decision D27). `check` prints which mode it used. |
 | `-h`, `--help` | Show help. |
 | `-V`, `--version` | Show the version. |
 
@@ -30,7 +31,7 @@ pyxidize build SOURCE --out-dir DIR [OPTIONS]
 |---|---|
 | `Cargo.toml` | A standalone package with its own `[workspace]` |
 | `src/main.rs` | The generated program |
-| `src/pyxidize_rt.rs` | Run-time support, copied into every project |
+| `pyxidize-runtime/` | A copy of the `pyxidize-runtime` crate (run-time support), so the project builds offline |
 | `pyxidize-map.json` | The source map |
 | `.pyxidize-generated` | The marker that allows regeneration |
 

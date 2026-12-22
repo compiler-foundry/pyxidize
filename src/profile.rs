@@ -34,8 +34,17 @@ impl Profile {
         summary: "statically typed subset: int (i64, checked), str (bytes), lists of one type (shared), None for procedures",
     };
 
+    /// The profile of 0.3.0: the 0.2 typed subset, plus dynamic mode where
+    /// every value is checked at run time (tuples, dictionaries, None as a
+    /// value, names that change type).
+    pub const V0_3: Profile = Profile {
+        name: "pyxidize-0.3",
+        python: "1.0.1",
+        summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples and dictionaries",
+    };
+
     /// The profile this release compiles with.
-    pub const CURRENT: Profile = Profile::V0_2;
+    pub const CURRENT: Profile = Profile::V0_3;
 }
 
 impl Default for Profile {
