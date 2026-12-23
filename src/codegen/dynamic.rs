@@ -729,6 +729,23 @@ impl<'a> Gen<'a> {
                 let o = self.d_value(object);
                 format!("pv::getattr(&{o}, {name:?}, {line})?")
             }
+            ExprKind::ModuleAttr { name } => {
+                format!("pyxidize_rt::modules::attr({name:?}, SOURCE_FILE)")
+            }
+            ExprKind::ModuleCall { name, args } => {
+                let mut lets = String::new();
+                let mut names = Vec::new();
+                for a in args {
+                    let v = self.d_value(a);
+                    let t = self.tmp("a");
+                    lets.push_str(&format!("let {t} = {v}; "));
+                    names.push(t);
+                }
+                format!(
+                    "{{ {lets}pyxidize_rt::modules::call({name:?}, &[{}], {line})? }}",
+                    names.join(", ")
+                )
+            }
             ExprKind::FuncRef { index, name } => {
                 format!("Value::Func(pv::FuncObj::new({index}, {name:?}))")
             }

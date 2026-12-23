@@ -337,10 +337,34 @@ impl Parser {
                 };
                 StmtKind::Raise { exc, value }
             }
-            TokenKind::Keyword(kw @ ("del" | "import" | "from" | "exec" | "access")) => {
+            TokenKind::Keyword("import") => {
+                self.advance();
+                let mut names = vec![self.name()?];
+                while self.eat_op(",") {
+                    names.push(self.name()?);
+                }
+                StmtKind::Import { names }
+            }
+            TokenKind::Keyword("from") => {
+                self.advance();
+                let module = self.name()?;
+                if !self.eat_kw("import") {
+                    return Err(self.syntax_error("expected `import`".into()));
+                }
+                let names = if self.eat_op("*") {
+                    None
+                } else {
+                    let mut names = vec![self.name()?];
+                    while self.eat_op(",") {
+                        names.push(self.name()?);
+                    }
+                    Some(names)
+                };
+                StmtKind::FromImport { module, names }
+            }
+            TokenKind::Keyword(kw @ ("del" | "exec" | "access")) => {
                 let construct = match kw {
                     "del" => "the `del` statement",
-                    "import" | "from" => "imports",
                     "exec" => "`exec`",
                     _ => "the `access` statement",
                 };

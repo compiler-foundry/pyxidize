@@ -1,6 +1,7 @@
 //! Semantic analysis: from syntax to a typed representation.
 
 mod analyze;
+pub mod modules;
 pub mod tir;
 mod types;
 

@@ -35,6 +35,7 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
     ("value.rs", RUNTIME_VALUE_SOURCE),
     ("long.rs", include_str!("../runtime/long.rs")),
     ("fmt.rs", include_str!("../runtime/fmt.rs")),
+    ("modules.rs", include_str!("../runtime/modules.rs")),
 ];
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
@@ -956,6 +957,8 @@ impl<'a> Gen<'a> {
             }
             ExprKind::Str { value } => format!("String::from({value:?})"),
             ExprKind::Attr { .. }
+            | ExprKind::ModuleCall { .. }
+            | ExprKind::ModuleAttr { .. }
             | ExprKind::CallValue { .. }
             | ExprKind::CallMethod { .. }
             | ExprKind::FuncRef { .. } => {

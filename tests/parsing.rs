@@ -78,7 +78,9 @@ fn unsupported_constructs_are_named() {
     assert_code("class C:\n    print 1\n", "E526");
     assert_code("def f():\n    class C:\n        pass\n", "E527");
     assert_code("try:\n    pass\nexcept:\n    pass\n", "E410");
-    assert_code("import sys\n", "E512");
+    assert_code("import sys\n", "E410");
+    assert_code("import mymodule\n", "E528");
+    assert_code("def f():\n    import sys\n", "E528");
     assert_code("raise 'oops'\n", "E410");
     assert_code(
         "try:\n    pass\nexcept:\n    pass\nexcept E:\n    pass\n",
@@ -99,7 +101,7 @@ fn unsupported_constructs_are_named() {
 
 #[test]
 fn several_errors_are_reported_in_one_run() {
-    let found = codes("x = 2 ** 3\nx = lambda y: y\nimport sys\n");
+    let found = codes("x = 2 ** 3\nx = lambda y: y\nexec 'z'\n");
     assert!(found.contains(&"E204"));
     assert!(found.contains(&"E514"));
     assert!(found.contains(&"E512"));
@@ -107,7 +109,7 @@ fn several_errors_are_reported_in_one_run() {
 
 #[test]
 fn unsupported_constructs_produce_events() {
-    let source = SourceFile::new("t.py", "del x\nimport sys\n");
+    let source = SourceFile::new("t.py", "del x\nexec 'y'\n");
     let mut obs = CollectingObserver::new();
     let _ = pyxidize::parse(&source, &mut obs);
     let events: Vec<&CompilerEvent> = obs.of_kind("unsupported_construct").collect();

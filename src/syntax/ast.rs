@@ -83,6 +83,15 @@ pub enum StmtKind {
     FuncDef(FuncDef),
     /// `class Name(bases):` with its body (methods and class attributes).
     ClassDef(ClassDef),
+    /// `import a, b`.
+    Import {
+        names: Vec<Name>,
+    },
+    /// `from m import a, b`, or `from m import *` (no names).
+    FromImport {
+        module: Name,
+        names: Option<Vec<Name>>,
+    },
     /// `raise exc` or `raise exc, value` (exceptions are strings in 1.0.1).
     Raise {
         exc: Expr,

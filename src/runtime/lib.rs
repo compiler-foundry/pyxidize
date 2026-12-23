@@ -15,6 +15,7 @@
 
 pub mod fmt;
 pub mod long;
+pub mod modules;
 pub mod value;
 
 use std::cell::RefCell;

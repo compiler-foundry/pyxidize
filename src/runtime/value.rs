@@ -40,6 +40,12 @@ pub enum Value {
     Method(Rc<(Value, FuncObj)>),
 }
 
+impl std::fmt::Debug for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.repr())
+    }
+}
+
 /// A function of the generated program, by its index; generated code
 /// dispatches calls on the index.
 #[derive(Clone)]

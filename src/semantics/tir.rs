@@ -533,6 +533,15 @@ pub enum ExprKind {
         index: usize,
         name: String,
     },
+    /// A built-in module's function, by qualified name (`string.atoi`).
+    ModuleCall {
+        name: String,
+        args: Vec<Expr>,
+    },
+    /// A built-in module's constant (`string.digits`, `sys.argv`).
+    ModuleAttr {
+        name: String,
+    },
     MethodCall {
         receiver: Box<Expr>,
         method: ListMethod,
@@ -560,6 +569,7 @@ impl Expr {
             | ExprKind::Float { .. }
             | ExprKind::Long { .. }
             | ExprKind::FuncRef { .. }
+            | ExprKind::ModuleAttr { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
             | ExprKind::Var { .. } => Vec::new(),
@@ -591,6 +601,7 @@ impl Expr {
                 v
             }
             ExprKind::CallFunction { args, .. }
+            | ExprKind::ModuleCall { args, .. }
             | ExprKind::CallBinding { args, .. }
             | ExprKind::CallBuiltin { args, .. }
             | ExprKind::List { items: args }
@@ -617,6 +628,7 @@ impl Expr {
             | ExprKind::Float { .. }
             | ExprKind::Long { .. }
             | ExprKind::FuncRef { .. }
+            | ExprKind::ModuleAttr { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
             | ExprKind::Var { .. } => Vec::new(),
@@ -648,6 +660,7 @@ impl Expr {
                 v
             }
             ExprKind::CallFunction { args, .. }
+            | ExprKind::ModuleCall { args, .. }
             | ExprKind::CallBinding { args, .. }
             | ExprKind::CallBuiltin { args, .. }
             | ExprKind::List { items: args }

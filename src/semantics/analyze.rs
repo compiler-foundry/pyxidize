@@ -40,6 +40,7 @@ use crate::source::Span;
 use crate::syntax::ast;
 
 use super::ValueType;
+use super::modules;
 use super::tir::{self, Builtin, GlobalStorage, ListMethod, VarRef};
 
 const MODULE_SCOPE: &str = "<module>";
@@ -291,6 +292,10 @@ struct Analyzer<'m> {
     /// The module defines classes, so a method call or attribute may be on
     /// an instance.
     has_classes: bool,
+    /// Built-in modules brought in by `import m`.
+    module_aliases: HashSet<String>,
+    /// Names brought in by `from m import name`: name -> `m.name`.
+    from_names: HashMap<String, String>,
 }
 
 fn is_const_true(e: &tir::Expr) -> bool {
@@ -322,6 +327,8 @@ impl<'m> Analyzer<'m> {
             dynamic,
             maybe_unassigned: HashSet::new(),
             has_classes: false,
+            module_aliases: HashSet::new(),
+            from_names: HashMap::new(),
         }
     }
 
@@ -561,6 +568,55 @@ impl<'m> Analyzer<'m> {
             match &stmt.kind {
                 ast::StmtKind::FuncDef(def) => self.register_function(def),
                 ast::StmtKind::ClassDef(class) => self.register_class(class),
+                ast::StmtKind::Import { names } => {
+                    for n in names {
+                        if modules::is_builtin_module(&n.id) {
+                            self.module_aliases.insert(n.id.clone());
+                        } else {
+                            self.unsupported(
+                                &format!("importing your own module `{}`", n.id),
+                                "E528",
+                                n.span,
+                                "0.5.0 provides the built-in modules string, math and sys",
+                            );
+                        }
+                    }
+                }
+                ast::StmtKind::FromImport { module, names } => {
+                    if !modules::is_builtin_module(&module.id) {
+                        self.unsupported(
+                            &format!("importing your own module `{}`", module.id),
+                            "E528",
+                            module.span,
+                            "0.5.0 provides the built-in modules string, math and sys",
+                        );
+                    } else {
+                        match names {
+                            Some(names) => {
+                                for n in names {
+                                    let q = format!("{}.{}", module.id, n.id);
+                                    if modules::member(&q).is_some() {
+                                        self.from_names.insert(n.id.clone(), q);
+                                    } else {
+                                        self.error(
+                                            "E529",
+                                            format!("module `{}` has no `{}`", module.id, n.id),
+                                            n.span,
+                                        );
+                                    }
+                                }
+                            }
+                            None => {
+                                let prefix = format!("{}.", module.id);
+                                for (q, _) in modules::MEMBERS {
+                                    if let Some(rest) = q.strip_prefix(&prefix) {
+                                        self.from_names.insert(rest.to_string(), q.to_string());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 ast::StmtKind::If { .. }
                 | ast::StmtKind::While { .. }
                 | ast::StmtKind::For { .. }
@@ -676,6 +732,9 @@ impl<'m> Analyzer<'m> {
 
     /// Why a name cannot be defined or assigned, if it cannot.
     fn reserved_reason(&self, name: &str) -> Option<&'static str> {
+        if self.module_aliases.contains(name) || self.from_names.contains_key(name) {
+            return Some("it is an imported name");
+        }
         if name == "None" {
             Some("`None` is the built-in None value")
         } else if Builtin::from_name(name).is_some() {
@@ -706,6 +765,24 @@ impl<'m> Analyzer<'m> {
                             "define functions at the top level of the module",
                         );
                     }
+                }
+                ast::StmtKind::Import { names } => {
+                    if let Some(n) = names.first() {
+                        self.unsupported(
+                            "imports inside functions or blocks",
+                            "E528",
+                            n.span,
+                            "import at the top level of the module",
+                        );
+                    }
+                }
+                ast::StmtKind::FromImport { module, .. } => {
+                    self.unsupported(
+                        "imports inside functions or blocks",
+                        "E528",
+                        module.span,
+                        "import at the top level of the module",
+                    );
                 }
                 ast::StmtKind::ClassDef(class) => {
                     self.unsupported(
@@ -1227,6 +1304,20 @@ impl<'m> Analyzer<'m> {
                 }
             }
             ast::StmtKind::FuncDef(_) => return None,
+            ast::StmtKind::Import { names } => {
+                if !self.dynamic {
+                    if let Some(n) = names.first() {
+                        self.needs_dynamic("the built-in modules", n.span);
+                    }
+                }
+                return None;
+            }
+            ast::StmtKind::FromImport { module, .. } => {
+                if !self.dynamic {
+                    self.needs_dynamic("the built-in modules", module.span);
+                }
+                return None;
+            }
             ast::StmtKind::ClassDef(class) => {
                 if !self.dynamic {
                     self.needs_dynamic("classes", class.header);
@@ -1438,6 +1529,29 @@ impl<'m> Analyzer<'m> {
                 self.mk(tir::ExprKind::Int { value: *value }, slot, span)
             }
             ast::ExprKind::Attr { object, name } => {
+                if let Some(q) = self.module_member(object, &name.id, ctx) {
+                    return match modules::member(&q) {
+                        Some(modules::Member::Const) => {
+                            let slot = self.new_slot();
+                            self.mk(tir::ExprKind::ModuleAttr { name: q }, slot, span)
+                        }
+                        Some(modules::Member::Func(..)) => {
+                            self.unsupported(
+                                "a module function used as a value",
+                                "E524",
+                                span,
+                                "call it, as in string.atoi(s)",
+                            );
+                            let slot = self.new_slot();
+                            self.mk(tir::ExprKind::NoneValue, slot, span)
+                        }
+                        None => {
+                            self.error("E529", format!("module has no `{q}`"), span);
+                            let slot = self.new_slot();
+                            self.mk(tir::ExprKind::NoneValue, slot, span)
+                        }
+                    };
+                }
                 if !self.dynamic {
                     self.needs_dynamic("attribute access", span);
                 }
@@ -1741,6 +1855,59 @@ impl<'m> Analyzer<'m> {
         }
     }
 
+    /// `m.name` where `m` is an imported built-in module: the qualified
+    /// name.
+    fn module_member(&mut self, object: &ast::Expr, name: &str, ctx: Ctx) -> Option<String> {
+        let ast::ExprKind::Name { id } = &object.kind else {
+            return None;
+        };
+        if !self.module_aliases.contains(id) || self.resolve_var(id, ctx).is_some() {
+            return None;
+        }
+        Some(format!("{id}.{name}"))
+    }
+
+    /// A call of a built-in module's function.
+    fn module_call(&mut self, q: String, args: Vec<tir::Expr>, span: Span) -> tir::Expr {
+        if !self.dynamic {
+            self.needs_dynamic("the built-in modules", span);
+        }
+        let slot = self.new_slot();
+        match modules::member(&q) {
+            Some(modules::Member::Func(lo, hi)) => {
+                if args.len() < lo || args.len() > hi {
+                    self.error(
+                        "E406",
+                        if lo == hi {
+                            format!(
+                                "`{q}` takes {lo} argument{} but {} {} given",
+                                if lo == 1 { "" } else { "s" },
+                                args.len(),
+                                if args.len() == 1 { "was" } else { "were" }
+                            )
+                        } else {
+                            format!(
+                                "`{q}` takes {lo} to {hi} arguments but {} {} given",
+                                args.len(),
+                                if args.len() == 1 { "was" } else { "were" }
+                            )
+                        },
+                        span,
+                    );
+                }
+                self.mk(tir::ExprKind::ModuleCall { name: q, args }, slot, span)
+            }
+            Some(modules::Member::Const) => {
+                self.unsupported("calling a module constant", "E524", span, "");
+                self.mk(tir::ExprKind::NoneValue, slot, span)
+            }
+            None => {
+                self.error("E529", format!("module has no `{q}`"), span);
+                self.mk(tir::ExprKind::NoneValue, slot, span)
+            }
+        }
+    }
+
     fn lower_method_call(
         &mut self,
         receiver: &ast::Expr,
@@ -1750,6 +1917,10 @@ impl<'m> Analyzer<'m> {
         ctx: Ctx,
     ) -> tir::Expr {
         let at = format!("line {}, column {}", span.line, span.column);
+        if let Some(q) = self.module_member(receiver, &method.id, ctx) {
+            let lowered: Vec<tir::Expr> = args.iter().map(|a| self.lower_expr(a, ctx)).collect();
+            return self.module_call(q, lowered, span);
+        }
         let receiver = self.lower_expr(receiver, ctx);
         let lowered: Vec<tir::Expr> = args.iter().map(|a| self.lower_expr(a, ctx)).collect();
         for a in &lowered {
@@ -1868,6 +2039,22 @@ impl<'m> Analyzer<'m> {
         if let Some((var, slot)) = self.resolve_var(id, ctx) {
             return self.mk(tir::ExprKind::Var { var }, slot, span);
         }
+        if let Some(q) = self.from_names.get(id).cloned() {
+            if !self.dynamic {
+                self.needs_dynamic("the built-in modules", span);
+            }
+            let slot = self.new_slot();
+            if modules::member(&q) == Some(modules::Member::Const) {
+                return self.mk(tir::ExprKind::ModuleAttr { name: q }, slot, span);
+            }
+            self.unsupported(
+                "a module function used as a value",
+                "E524",
+                span,
+                "call it, as in atoi(s)",
+            );
+            return self.mk(tir::ExprKind::NoneValue, slot, span);
+        }
         if BUILTIN_EXCEPTIONS.contains(&id) {
             // 1.0.1's built-in exceptions are strings holding their names.
             let slot = self.concrete(ValueType::Str, format!("the built-in exception `{id}`"));
@@ -1942,6 +2129,11 @@ impl<'m> Analyzer<'m> {
                 span,
             );
         };
+        if let Some(q) = self.from_names.get(name).cloned()
+            && self.resolve_var(name, ctx).is_none()
+        {
+            return self.module_call(q, lowered, span);
+        }
         if let Some((var, vslot)) = self.resolve_var(name, ctx) {
             // A class, or a function stored in a variable: called at run time.
             if !self.dynamic {
