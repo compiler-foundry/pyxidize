@@ -3,7 +3,7 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## Unreleased: 0.5.0 (in development on `wip`)
+## 0.5.0 (2026-12-23)
 
 Programs: classes, the program's own modules and the first library
 modules. Profile `pyxidize-0.5`.

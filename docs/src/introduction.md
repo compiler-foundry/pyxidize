@@ -60,14 +60,14 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
-## In development: 0.5.0
+## New in 0.5.0
 
-The `wip` branch is building 0.5.0: classes, importing your own modules,
+0.5.0 adds classes, importing your own modules,
 and the `string`, `math` and `sys` modules.
 
 ## New in 0.4.0
 
-0.4.0 adds exceptions (`try`, `except`, `finally`,
+0.4.0 added exceptions (`try`, `except`, `finally`,
 `raise`), floats, long integers and `%` string formatting, all in dynamic
 mode.
 

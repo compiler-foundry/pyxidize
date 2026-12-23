@@ -106,8 +106,7 @@ Output:
 
 ### `bank.py`
 
-Classes, inheritance and the `string` module (0.5.0, in development on
-`wip`).
+Classes, inheritance and the `string` module (0.5.0).
 
 ```python
 {{#include ../../../examples/accepted/bank.py}}

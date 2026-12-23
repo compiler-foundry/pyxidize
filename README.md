@@ -93,9 +93,9 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
-## In development: 0.5.0
+## New in 0.5.0
 
-The `wip` branch is building 0.5.0, programs:
+0.5.0 adds programs:
 
 - **Classes:** methods, inheritance, class attributes, `__init__` and
   `__repr__`.
@@ -105,7 +105,7 @@ The `wip` branch is building 0.5.0, programs:
 
 ## New in 0.4.0
 
-0.4.0 adds errors and numbers:
+0.4.0 added errors and numbers:
 
 - **Exceptions:** `try`, `except`, `finally` and `raise`, with 1.0.1's
   string exceptions.
@@ -255,7 +255,7 @@ script:
 - **0.4.0, errors and numbers (released 2026-12-22):** `try`/`except`/`finally`/`raise` with
   1.0.1's exception rules, floats, long integers (`10L`) and `%` string
   formatting.
-- **0.5.0, programs (in development on `wip`):** classes and methods, `import` of your own modules,
+- **0.5.0, programs (released 2026-12-23):** classes and methods, `import` of your own modules,
   and a small standard library (`sys`, `string`, `math`).
 - **0.6.0, full functions:** `lambda`, `map()`, `filter()`, `reduce()` and
   `apply()`, `*args`, tuple parameters, `global`, `del` and tuple
@@ -283,8 +283,7 @@ This is a plan, not a schedule; as a solo project, the order may change.
 
 Pyxidize compiles a subset, on purpose. Not supported yet: unpacking,
 `del`, `eval`/`exec`, `lambda`, bitwise operators, `is` and most of the
-standard library (classes, modules, `string`, `math` and `sys` are on `wip`
-for 0.5.0). In typed mode every variable
+standard library. In typed mode every variable
 has a single type; programs that need more are compiled in dynamic mode,
 as a whole.
 Tracebacks show only the innermost line.

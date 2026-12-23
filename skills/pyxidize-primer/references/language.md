@@ -1,4 +1,4 @@
-# Language (0.4.0 profile `pyxidize-0.4`; 0.5.0 `pyxidize-0.5` on `wip`)
+# Language (0.5.0 profile, `pyxidize-0.5`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -78,7 +78,7 @@ ASCII strings.
 - `'%5.2f %s' % (x, s)` like C; `%d` needs an int.
 - `float int long divmod pow round hex oct`. `int('12')` is a TypeError.
 
-## Classes and modules (0.5.0, `wip` only)
+## Classes and modules (0.5.0)
 
 - `class C(Base):` at module top level: `def` methods, `x = value` class
   attributes. `__init__` on `C(args)`, `__repr__` for print/backquotes.
