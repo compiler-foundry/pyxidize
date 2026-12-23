@@ -25,7 +25,13 @@ impl<'a> Gen<'a> {
                     return;
                 }
                 let v = self.d_hoisted(value);
-                self.w.line(&format!("cx.out.expr_value(&{v});"));
+                if self.has_classes {
+                    self.w.line(&format!(
+                        "if !matches!({v}, Value::None) {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.expr_repr_text(&r); }}"
+                    ));
+                } else {
+                    self.w.line(&format!("cx.out.expr_value(&{v});"));
+                }
             }
             StmtKind::Assign { targets, value } => {
                 if let [Target::Var { var }] = targets.as_slice() {
@@ -57,7 +63,13 @@ impl<'a> Gen<'a> {
             } => {
                 for item in items {
                     let v = self.d_hoisted(item);
-                    self.w.line(&format!("cx.out.item_value(&{v});"));
+                    if self.has_classes {
+                        self.w.line(&format!(
+                            "if let Value::Str(s) = &{v} {{ cx.out.item_str(s); }} else {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.item_repr_text(&r); }}"
+                        ));
+                    } else {
+                        self.w.line(&format!("cx.out.item_value(&{v});"));
+                    }
                 }
                 if !trailing_comma {
                     self.w.line("cx.out.newline();");
@@ -93,6 +105,33 @@ impl<'a> Gen<'a> {
                 handlers,
                 finally,
             } => self.d_try(body, handlers, finally.as_deref(), line),
+            StmtKind::ClassDef {
+                target,
+                name,
+                bases,
+                methods,
+                attrs,
+            } => {
+                let bases: Vec<String> = bases.iter().map(|b| self.d_value(b)).collect();
+                let mut entries = Vec::new();
+                for (m, index) in methods {
+                    entries.push(format!(
+                        "({m:?}, Value::Func(pv::FuncObj::new({index}, {m:?})))"
+                    ));
+                }
+                for (a, e) in attrs {
+                    let v = self.d_hoisted(e);
+                    entries.push(format!("({a:?}, {v})"));
+                }
+                let t = self.tmp("class");
+                self.w.line(&format!(
+                    "let {t} = pv::new_class({name:?}, vec![{}], vec![{}], {line})?;",
+                    bases.join(", "),
+                    entries.join(", ")
+                ));
+                let assign = self.d_assign_var(target, t);
+                self.w.line(&assign);
+            }
             StmtKind::If { branches, orelse } => {
                 for (i, (test, body)) in branches.iter().enumerate() {
                     self.comment_for(if i == 0 { s.span } else { test.span }, "statement");
@@ -318,6 +357,92 @@ impl<'a> Gen<'a> {
         self.d_block(&h.body);
     }
 
+    /// Dynamic mode's call machinery: functions by index, calls of values
+    /// (functions, bound methods, classes), method calls, and `repr` with
+    /// `__repr__`.
+    pub(super) fn d_helpers(&mut self) {
+        let module = self.module;
+        self.w
+            .line("/// Calls the program function with this index.");
+        self.w.open(
+            "fn pyx_call_func(cx: &mut Ctx, id: usize, args: Vec<Value>, line: u32) -> PyResult<Value> {",
+        );
+        self.w.line("let mut a = args.into_iter();");
+        self.w.open("match id {");
+        for (i, f) in module.functions.iter().enumerate() {
+            let n = f.params.len();
+            let params: Vec<String> = (0..n)
+                .map(|_| "a.next().expect(\"counted\")".to_string())
+                .collect();
+            self.w.line(&format!(
+                "{i} => {{ if a.len() != {n} {{ return Err(pv::bad_argument_list(line)); }} {}(cx{}{}) }}",
+                super::fn_ident(f),
+                if n > 0 { ", " } else { "" },
+                params.join(", ")
+            ));
+        }
+        self.w
+            .line("_ => unreachable!(\"no function has this index\"),");
+        self.w.close("}");
+        self.w.close("}");
+        self.w.blank();
+        self.w
+            .line("/// Calls a function value, a bound method or a class.");
+        self.w.open(
+            "fn pyx_call_value(cx: &mut Ctx, f: &Value, args: Vec<Value>, line: u32) -> PyResult<Value> {",
+        );
+        self.w.open("match pv::callee(f, args, line)? {");
+        self.w
+            .line("pv::Callee::Func(id, args) => pyx_call_func(cx, id, args, line),");
+        self.w.open("pv::Callee::Class(class, args) => {");
+        self.w.line("let inst = pv::new_instance(&class);");
+        self.w.open("match class.lookup(\"__init__\") {");
+        self.w.open("Some(init) => {");
+        self.w.line("let init = pv::bind(&init, &inst);");
+        self.w
+            .line("let r = pyx_call_value(cx, &init, args, line)?;");
+        self.w.line("pv::check_init(r, line)?;");
+        self.w.close("}");
+        self.w
+            .line("None if !args.is_empty() => return Err(pv::no_init_args(line)),");
+        self.w.line("None => {}");
+        self.w.close("}");
+        self.w.line("Ok(inst)");
+        self.w.close("}");
+        self.w.close("}");
+        self.w.close("}");
+        self.w.blank();
+        self.w
+            .line("/// `receiver.name(args)`: an instance's method, or a built-in one.");
+        self.w.open(
+            "fn pyx_call_method(cx: &mut Ctx, recv: &Value, name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> {",
+        );
+        self.w.open("match recv {");
+        self.w.open("Value::Instance(_) | Value::Class(_) => {");
+        self.w.line("let m = pv::getattr(recv, name, line)?;");
+        self.w.line("pyx_call_value(cx, &m, args, line)");
+        self.w.close("}");
+        self.w
+            .line("_ => pv::call_method(recv, name, &args, line),");
+        self.w.close("}");
+        self.w.close("}");
+        self.w.blank();
+        self.w
+            .line("/// `repr()`, calling `__repr__` for instances that define it.");
+        self.w
+            .open("fn pyx_repr(cx: &mut Ctx, v: &Value, line: u32) -> PyResult<String> {");
+        self.w
+            .open("pv::repr_with(v, &mut |inst| match pv::getattr(inst, \"__repr__\", line) {");
+        self.w.open("Ok(m) => {");
+        self.w
+            .line("let r = pyx_call_value(cx, &m, Vec::new(), line)?;");
+        self.w.line("Ok(Some(pv::to_str(&r)))");
+        self.w.close("}");
+        self.w.line("Err(_) => Ok(None),");
+        self.w.close("})");
+        self.w.close("}");
+    }
+
     fn d_block(&mut self, stmts: &[Stmt]) {
         for s in stmts {
             self.d_stmt(s);
@@ -349,6 +474,11 @@ impl<'a> Gen<'a> {
             Target::Var { var } => {
                 let assign = self.d_assign_var(var, value);
                 self.w.line(&assign);
+            }
+            Target::Attr { object, name } => {
+                let o = self.d_value(object);
+                self.w
+                    .line(&format!("pv::setattr(&{o}, {name:?}, {value}, {line})?;"));
             }
             Target::Item { seq, index } => {
                 let s = self.d_value(seq);
@@ -513,6 +643,10 @@ impl<'a> Gen<'a> {
                 match builtin {
                     Builtin::Len => format!("pv::len(&{}, {line})?", vals[0]),
                     Builtin::Abs => format!("pv::abs(&{}, {line})?", vals[0]),
+                    Builtin::Str if self.has_classes => format!(
+                        "{{ let v = {}; match &v {{ Value::Str(_) => v.clone(), _ => Value::from(pyx_repr(cx, &v, {line})?) }} }}",
+                        vals[0]
+                    ),
                     Builtin::Str => format!("pv::str_value(&{})", vals[0]),
                     Builtin::Ord => format!("pv::ord(&{}, {line})?", vals[0]),
                     Builtin::Chr => format!("pv::chr(&{}, {line})?", vals[0]),
@@ -585,7 +719,52 @@ impl<'a> Gen<'a> {
             }
             ExprKind::Repr { value } => {
                 let v = self.d_value(value);
-                format!("pv::repr_value(&{v})")
+                if self.has_classes {
+                    format!("{{ let v = {v}; Value::from(pyx_repr(cx, &v, {line})?) }}")
+                } else {
+                    format!("pv::repr_value(&{v})")
+                }
+            }
+            ExprKind::Attr { object, name } => {
+                let o = self.d_value(object);
+                format!("pv::getattr(&{o}, {name:?}, {line})?")
+            }
+            ExprKind::FuncRef { index, name } => {
+                format!("Value::Func(pv::FuncObj::new({index}, {name:?}))")
+            }
+            ExprKind::CallValue { callee, args } => {
+                let f = self.d_value(callee);
+                let mut lets = format!("let pyx_f = {f}; ");
+                let mut names = Vec::new();
+                for a in args {
+                    let v = self.d_value(a);
+                    let t = self.tmp("a");
+                    lets.push_str(&format!("let {t} = {v}; "));
+                    names.push(t);
+                }
+                format!(
+                    "{{ {lets}pyx_call_value(cx, &pyx_f, vec![{}], {line})? }}",
+                    names.join(", ")
+                )
+            }
+            ExprKind::CallMethod {
+                receiver,
+                name,
+                args,
+            } => {
+                let r = self.d_value(receiver);
+                let mut lets = format!("let pyx_r = {r}; ");
+                let mut names = Vec::new();
+                for a in args {
+                    let v = self.d_value(a);
+                    let t = self.tmp("a");
+                    lets.push_str(&format!("let {t} = {v}; "));
+                    names.push(t);
+                }
+                format!(
+                    "{{ {lets}pyx_call_method(cx, &pyx_r, {name:?}, vec![{}], {line})? }}",
+                    names.join(", ")
+                )
             }
         }
     }

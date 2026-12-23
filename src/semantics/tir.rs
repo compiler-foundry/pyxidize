@@ -78,6 +78,8 @@ pub struct LocalVar {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Function {
     pub name: String,
+    /// `Class.method` for a method, otherwise the name.
+    pub qual_name: String,
     pub params: Vec<LocalVar>,
     /// Locals other than parameters, in order of first assignment.
     pub locals: Vec<LocalVar>,
@@ -161,6 +163,17 @@ pub enum StmtKind {
         exc: Expr,
         value: Option<Expr>,
     },
+    /// `class Name(bases):` (dynamic mode): builds the class object and
+    /// assigns it to `target`.
+    ClassDef {
+        target: VarRef,
+        name: String,
+        bases: Vec<Expr>,
+        /// Method name and the index of its function in the module.
+        methods: Vec<(String, usize)>,
+        /// Class attributes assigned in the body, in order.
+        attrs: Vec<(String, Expr)>,
+    },
     /// `try` with handlers, or with a `finally` suite (dynamic mode).
     Try {
         body: Vec<Stmt>,
@@ -200,6 +213,11 @@ pub enum Target {
     Var {
         var: VarRef,
     },
+    /// `object.name = value` (dynamic mode).
+    Attr {
+        object: Expr,
+        name: String,
+    },
     /// `seq[index] = value` on a list.
     Item {
         seq: Expr,
@@ -218,6 +236,7 @@ impl Target {
     pub fn exprs(&self) -> Vec<&Expr> {
         match self {
             Target::Var { .. } => Vec::new(),
+            Target::Attr { object, .. } => vec![object],
             Target::Item { seq, index } => vec![seq, index],
             Target::Slice { seq, lower, upper } => {
                 let mut v = vec![seq];
@@ -231,6 +250,7 @@ impl Target {
     pub fn exprs_mut(&mut self) -> Vec<&mut Expr> {
         match self {
             Target::Var { .. } => Vec::new(),
+            Target::Attr { object, .. } => vec![object],
             Target::Item { seq, index } => vec![seq, index],
             Target::Slice { seq, lower, upper } => {
                 let mut v = vec![seq];
@@ -490,6 +510,29 @@ pub enum ExprKind {
         lower: Option<Box<Expr>>,
         upper: Option<Box<Expr>>,
     },
+    /// `object.name` (dynamic mode).
+    Attr {
+        object: Box<Expr>,
+        name: String,
+    },
+    /// Calling a value: a class, a function value or a bound method
+    /// (dynamic mode).
+    CallValue {
+        callee: Box<Expr>,
+        args: Vec<Expr>,
+    },
+    /// `receiver.name(args)` checked at run time (dynamic mode): list and
+    /// dictionary methods, or methods of an instance.
+    CallMethod {
+        receiver: Box<Expr>,
+        name: String,
+        args: Vec<Expr>,
+    },
+    /// A function used as a value (dynamic mode).
+    FuncRef {
+        index: usize,
+        name: String,
+    },
     MethodCall {
         receiver: Box<Expr>,
         method: ListMethod,
@@ -516,12 +559,29 @@ impl Expr {
             ExprKind::Int { .. }
             | ExprKind::Float { .. }
             | ExprKind::Long { .. }
+            | ExprKind::FuncRef { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
             | ExprKind::Var { .. } => Vec::new(),
             ExprKind::Unary { operand, .. }
             | ExprKind::Not { operand }
+            | ExprKind::Attr {
+                object: operand, ..
+            }
             | ExprKind::Repr { value: operand } => vec![operand],
+            ExprKind::CallValue {
+                callee: first,
+                args,
+            }
+            | ExprKind::CallMethod {
+                receiver: first,
+                args,
+                ..
+            } => {
+                let mut v = vec![&**first];
+                v.extend(args.iter());
+                v
+            }
             ExprKind::Binary { left, right, .. } | ExprKind::BoolOp { left, right, .. } => {
                 vec![left, right]
             }
@@ -556,12 +616,29 @@ impl Expr {
             ExprKind::Int { .. }
             | ExprKind::Float { .. }
             | ExprKind::Long { .. }
+            | ExprKind::FuncRef { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
             | ExprKind::Var { .. } => Vec::new(),
             ExprKind::Unary { operand, .. }
             | ExprKind::Not { operand }
+            | ExprKind::Attr {
+                object: operand, ..
+            }
             | ExprKind::Repr { value: operand } => vec![operand],
+            ExprKind::CallValue {
+                callee: first,
+                args,
+            }
+            | ExprKind::CallMethod {
+                receiver: first,
+                args,
+                ..
+            } => {
+                let mut v = vec![&mut **first];
+                v.extend(args.iter_mut());
+                v
+            }
             ExprKind::Binary { left, right, .. } | ExprKind::BoolOp { left, right, .. } => {
                 vec![left, right]
             }

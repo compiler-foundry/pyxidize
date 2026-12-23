@@ -246,10 +246,7 @@ impl Parser {
             TokenKind::Keyword("def") => self.funcdef().map(|s| out.push(s)),
             TokenKind::Keyword("for") => self.for_stmt().map(|s| out.push(s)),
             TokenKind::Keyword("try") => self.try_stmt().map(|s| out.push(s)),
-            TokenKind::Keyword("class") => {
-                let span = self.span();
-                Err(self.unsupported("classes", "E510", span, ""))
-            }
+            TokenKind::Keyword("class") => self.classdef().map(|s| out.push(s)),
             _ => self.simple_stmt(out),
         };
         if result.is_err() {
@@ -419,6 +416,11 @@ impl Parser {
                 seq: *seq,
                 lower: lower.map(|e| *e),
                 upper: upper.map(|e| *e),
+                span,
+            }),
+            ExprKind::Attr { object, name } => Ok(Target::Attr {
+                object: *object,
+                name,
                 span,
             }),
             ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
@@ -627,6 +629,34 @@ impl Parser {
                 body,
                 orelse,
             },
+            span: start.to(self.prev_span()),
+        })
+    }
+
+    /// `class Name:` or `class Name(Base, ...):`.
+    fn classdef(&mut self) -> PResult<Stmt> {
+        let start = self.advance().span;
+        let name = self.name()?;
+        let mut bases = Vec::new();
+        if self.eat_op("(") {
+            while !self.is_op(")") {
+                bases.push(self.test()?);
+                if !self.eat_op(",") {
+                    break;
+                }
+            }
+            self.expect_op(")")?;
+        }
+        let colon = self.expect_op(":")?;
+        let header = start.to(colon);
+        let body = self.suite()?;
+        Ok(Stmt {
+            kind: StmtKind::ClassDef(ClassDef {
+                name,
+                bases,
+                body,
+                header,
+            }),
             span: start.to(self.prev_span()),
         })
     }
@@ -901,12 +931,16 @@ impl Parser {
                 let dot = self.advance().span;
                 let method = self.name()?;
                 if !self.is_op("(") {
-                    return Err(self.unsupported(
-                        "attribute access",
-                        "E518",
-                        dot.to(method.span),
-                        "only method calls such as `items.append(x)` are supported",
-                    ));
+                    let span = e.span.to(method.span);
+                    let _ = dot;
+                    e = Expr {
+                        kind: ExprKind::Attr {
+                            object: Box::new(e),
+                            name: method,
+                        },
+                        span,
+                    };
+                    continue;
                 }
                 let (args, close) = self.call_args()?;
                 let span = e.span.to(close);

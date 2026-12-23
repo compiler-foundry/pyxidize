@@ -781,6 +781,20 @@ impl Out {
         self.write(&r);
     }
 
+    /// One `print` item already turned into its representation.
+    pub fn item_repr_text(&mut self, r: &str) {
+        self.space();
+        self.write(r);
+    }
+
+    /// An expression statement's value already turned into its
+    /// representation.
+    pub fn expr_repr_text(&mut self, r: &str) {
+        self.flushline();
+        self.write(r);
+        self.write("\n");
+    }
+
     /// The newline at the end of a `print` without a trailing comma.
     pub fn newline(&mut self) {
         self.write("\n");

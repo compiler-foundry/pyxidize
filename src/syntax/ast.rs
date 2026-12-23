@@ -81,6 +81,8 @@ pub enum StmtKind {
         orelse: Option<Vec<Stmt>>,
     },
     FuncDef(FuncDef),
+    /// `class Name(bases):` with its body (methods and class attributes).
+    ClassDef(ClassDef),
     /// `raise exc` or `raise exc, value` (exceptions are strings in 1.0.1).
     Raise {
         exc: Expr,
@@ -111,6 +113,12 @@ pub enum Target {
     Name {
         name: Name,
     },
+    /// `object.name = value` (dynamic mode).
+    Attr {
+        object: Expr,
+        name: Name,
+        span: Span,
+    },
     /// `seq[index] = value`.
     Item {
         seq: Expr,
@@ -130,7 +138,9 @@ impl Target {
     pub fn span(&self) -> Span {
         match self {
             Target::Name { name } => name.span,
-            Target::Item { span, .. } | Target::Slice { span, .. } => *span,
+            Target::Attr { span, .. } | Target::Item { span, .. } | Target::Slice { span, .. } => {
+                *span
+            }
         }
     }
 
@@ -138,6 +148,7 @@ impl Target {
     pub fn exprs(&self) -> Vec<&Expr> {
         match self {
             Target::Name { .. } => Vec::new(),
+            Target::Attr { object, .. } => vec![object],
             Target::Item { seq, index, .. } => vec![seq, index],
             Target::Slice {
                 seq, lower, upper, ..
@@ -149,6 +160,15 @@ impl Target {
             }
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ClassDef {
+    pub name: Name,
+    pub bases: Vec<Expr>,
+    pub body: Vec<Stmt>,
+    /// Span of the `class Name(bases):` header.
+    pub header: Span,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -300,6 +320,11 @@ pub enum ExprKind {
         upper: Option<Box<Expr>>,
     },
     /// A method call: `items.append(x)`.
+    /// `object.name` (dynamic mode).
+    Attr {
+        object: Box<Expr>,
+        name: Name,
+    },
     MethodCall {
         receiver: Box<Expr>,
         method: Name,
@@ -350,6 +375,7 @@ impl Expr {
                 v.extend(upper.iter().map(|e| e.as_ref()));
                 v
             }
+            ExprKind::Attr { object, .. } => vec![object],
             ExprKind::MethodCall { receiver, args, .. } => {
                 let mut v = vec![receiver.as_ref()];
                 v.extend(args.iter());

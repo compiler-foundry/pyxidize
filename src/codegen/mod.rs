@@ -148,6 +148,10 @@ pub fn generate<O: Observer>(
         checked: HashSet::new(),
         try_frames: Vec::new(),
         in_function: false,
+        has_classes: module
+            .body
+            .iter()
+            .any(|s| matches!(s.kind, StmtKind::ClassDef { .. })),
     };
     g.emit_main();
     let main_rs = g.w.finish();
@@ -410,17 +414,37 @@ struct Gen<'a> {
     try_frames: Vec<usize>,
     /// Inside a function (not the module body).
     in_function: bool,
+    /// The module defines classes: values are printed through
+    /// `pyx_repr`, which calls `__repr__`.
+    has_classes: bool,
 }
 
 /// Whether evaluating the expression touches the execution context
 /// (calls a Python function or reads a shared global).
 fn uses_cx(e: &tir::Expr) -> bool {
     match &e.kind {
-        ExprKind::CallFunction { .. } => true,
+        ExprKind::CallFunction { .. }
+        | ExprKind::CallValue { .. }
+        | ExprKind::CallMethod { .. }
+        // May call `__repr__` in a program with classes.
+        | ExprKind::Repr { .. }
+        | ExprKind::CallBuiltin {
+            builtin: Builtin::Str,
+            ..
+        } => true,
         ExprKind::Var {
             var: VarRef::Shared { .. },
         } => true,
         _ => e.children().into_iter().any(uses_cx),
+    }
+}
+
+/// The Rust name of a generated function: a method `C.m` becomes
+/// `pyx_m_C__m`, which no Python name can clash with.
+fn fn_ident(f: &Function) -> String {
+    match f.qual_name.split_once('.') {
+        Some((class, method)) => format!("pyx_m_{class}__{method}"),
+        None => rust_ident(&f.name),
     }
 }
 
@@ -471,7 +495,7 @@ impl<'a> Gen<'a> {
         self.w
             .line("// Do not edit: regenerate with `pyxidize emit`. `// py N` comments give source lines.");
         self.w.line(
-            "#![allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code)]",
+            "#![allow(non_snake_case, unused_variables, unused_assignments, unused_mut, unreachable_code, dead_code)]",
         );
         self.w.line(
             "#![allow(clippy::all)] // generated code mirrors the Python source, not Rust idiom",
@@ -520,6 +544,10 @@ impl<'a> Gen<'a> {
         }
         self.w.blank();
         self.emit_run();
+        if self.dynamic {
+            self.w.blank();
+            self.d_helpers();
+        }
         self.w.blank();
         self.w.open("fn main() {");
         if has_globals {
@@ -561,7 +589,7 @@ impl<'a> Gen<'a> {
         }
         self.w.open(&format!(
             "fn {}({}) -> PyResult<{}> {{",
-            rust_ident(&f.name),
+            fn_ident(f),
             params.join(", "),
             f.returns.rust_type()
         ));
@@ -635,7 +663,7 @@ impl<'a> Gen<'a> {
         }
         match &s.kind {
             StmtKind::Pass => {}
-            StmtKind::Raise { .. } | StmtKind::Try { .. } => {
+            StmtKind::Raise { .. } | StmtKind::Try { .. } | StmtKind::ClassDef { .. } => {
                 unreachable!("`raise` and `try` compile in dynamic mode only (D27)")
             }
             StmtKind::Expr { value } => match value.ty {
@@ -840,6 +868,7 @@ impl<'a> Gen<'a> {
                 let assign = self.assign_to(var, value);
                 self.w.line(&assign);
             }
+            Target::Attr { .. } => unreachable!("attributes compile in dynamic mode only (D27)"),
             Target::Item { seq, index } => {
                 let l = self.list_operand(seq);
                 let i = self.value(index);
@@ -926,6 +955,12 @@ impl<'a> Gen<'a> {
                 }
             }
             ExprKind::Str { value } => format!("String::from({value:?})"),
+            ExprKind::Attr { .. }
+            | ExprKind::CallValue { .. }
+            | ExprKind::CallMethod { .. }
+            | ExprKind::FuncRef { .. } => {
+                unreachable!("objects and function values compile in dynamic mode only (D27)")
+            }
             ExprKind::Float { .. } | ExprKind::Long { .. } => {
                 unreachable!("floats and longs compile in dynamic mode only (D27)")
             }
