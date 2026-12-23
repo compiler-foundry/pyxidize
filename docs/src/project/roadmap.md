@@ -62,6 +62,8 @@ Released on 2026-12-22.
 
 ## 0.5.0: programs
 
+Released on 2026-12-23.
+
 - Classes and methods.
 - `import` of your own modules.
 - A small standard library: `sys`, `string` and `math`. The `string` module

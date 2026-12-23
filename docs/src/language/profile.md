@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.4`, the profile of 0.4.0.
+`pyxidize-0.5`, the profile of 0.5.0.
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -12,8 +12,8 @@ Pyxidize has two modes (decision D27, since 0.3.0):
   is the 0.2.0 profile, and most of this page describes it.
 - **Dynamic mode** compiles programs that the typed subset cannot: a name
   that holds values of different types, `None` used as a value, tuples,
-  dictionaries, and since 0.4.0 exceptions, floats, long integers and `%`
-  formatting. Every value is a run-time checked `Value`, and type errors
+  dictionaries, since 0.4.0 exceptions, floats, long integers and `%`
+  formatting, and since 0.5.0 classes and modules. Every value is a run-time checked `Value`, and type errors
   happen at run time, with 1.0.1's messages. See *Dynamic mode* and
   *Exceptions and numbers* below.
 
@@ -448,10 +448,80 @@ These compile in dynamic mode; in typed mode each is `E410`.
   the layout (exponent sign and two digits, trailing zeros removed by `%g`)
   is C's.
 
-## Not in 0.4.0
+## Classes and modules (0.5.0)
 
-Unpacking assignment, classes, imports and modules, `del`, `eval`/`exec`,
-`lambda`, functions as values, keyword arguments, bitwise operators and
-shifts, `is`, attribute access other than method calls, and the standard
-library. The [roadmap](../project/roadmap.md) says when each
+These compile in dynamic mode; in typed mode each is `E410`, except the
+program's own modules, which the compiler links before choosing a mode.
+
+### Classes
+
+- **[1.0.1]** `class Name:` and `class Name(Base1, Base2):` at the top level
+  of a module. The body holds `def` statements (methods), simple
+  assignments (class attributes), `pass` and a docstring; anything else is
+  `E526`. A class inside a function or a block is `E527`.
+- **[1.0.1]** Calling a class makes an instance and calls `__init__` with
+  the arguments, if the class or a base has one; `__init__` must return
+  None (`TypeError: __init__() should return None`), and a class without it
+  takes no arguments (`TypeError: this classobject() takes no arguments`).
+- **[1.0.1]** `obj.name` looks in the instance's own attributes, then in the
+  class and its bases, depth first, left to right; a missing name is
+  `AttributeError` with the name. A method found through an instance is
+  bound to it. `obj.name = v` sets the instance's attribute, `C.name = v`
+  the class's. `obj.__class__`, `C.__name__` and `C.__bases__` work.
+- **[1.0.1]** `C.method(obj, args)` calls a method through its class, which
+  is how a subclass calls its base class's `__init__`.
+- **[1.0.1]** `print`, backquotes and `str()` use `__repr__` when an
+  instance's class defines it, also inside lists, tuples and dictionaries;
+  otherwise an instance prints as `<C instance at ...>` with its address.
+  Instances compare and hash by address.
+- **[1.0.1]** Functions are values: they can be stored, passed and called
+  (`f = obj.method`, `twice(inc, 5)`). Calling something that is not a
+  function, a method or a class is `TypeError: call of non-function`.
+- **[profile]** Special methods other than `__init__` and `__repr__`
+  (`__cmp__`, `__len__`, `__getitem__`, the number methods) and `__del__`
+  are not called yet. Calling the result of an expression (`ops[0](1)`) is
+  `E517`; assign it to a name first.
+
+### The program's own modules
+
+- **[1.0.1]** `import m` and `from m import a, b` (or `*`) of a module `m.py`
+  in the program's directory, at the top level of the program or of
+  another module. A module's code runs once, where it is first imported.
+  `m.x` reads and `m.x = v` writes the module's variable; `m.f(args)` calls
+  its function; `from m import a` makes `a` the module's `a`. Imported
+  names cannot be assigned.
+- **[profile]** D31: the compiler links the modules into one program before
+  it checks types (each module is first checked on its own), so a program
+  with modules can still be compiled in typed mode. An import inside a
+  function or a block is `E528`, a missing module `E528`, an import cycle
+  `E530`, errors inside a module `E531` (with the module's own messages),
+  and `from m import name` of a name `m` does not define `E529`.
+- **[profile]** A run-time error inside a module's code names the program's
+  file in its traceback line, with the module's line number.
+
+### `string`, `math` and `sys`
+
+- **[1.0.1]** `string` as `Lib/string.py`, with the functions that 1.0.1
+  replaces from its built-in `strop` module (`split`, `splitfields`,
+  `joinfields`, `strip`, `lower`, `upper`, `swapcase`, `index`, `rindex`):
+  `lower upper swapcase strip split join splitfields joinfields index rindex
+  find rfind atoi atof atol ljust rjust center zfill expandtabs`, and the
+  constants `whitespace lowercase uppercase letters digits hexdigits
+  octdigits`. `atoi('12x')` raises the string exception
+  `string.atoi_error` with the argument as its value; `index` raises
+  `ValueError: substring not found`; `find` returns -1.
+- **[1.0.1]** `math`: `acos asin atan atan2 ceil cos cosh exp fabs floor fmod
+  frexp ldexp log log10 modf pow sin sinh sqrt tan tanh`, `pi` and `e`.
+  Results that are not numbers raise `ValueError: math domain error`, and
+  results too large `OverflowError: math range error`.
+- **[1.0.1]** `sys.argv` (the program's file name, then the arguments) and
+  `sys.exit([status])`, which raises `SystemExit`.
+- **[profile]** Other modules of 1.0.1's library come with later releases
+  (the roadmap lists them).
+
+## Not in 0.5.0
+
+Unpacking assignment, `del`, `eval`/`exec`, `lambda`, keyword arguments,
+bitwise operators and shifts, `is`, special methods other than `__init__`
+and `__repr__`, and the rest of the standard library. The [roadmap](../project/roadmap.md) says when each
 arrives.

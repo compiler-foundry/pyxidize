@@ -59,6 +59,24 @@ pub trait ProjectSink {
     fn write_project(&mut self, project: &GeneratedProject, dir: &Path) -> Result<(), HostError>;
 }
 
+/// Finds a program's own modules as `name.py` files in one directory (the
+/// program's), as 1.0.1 finds them on `sys.path` starting with the
+/// script's directory.
+pub struct FsModuleLoader {
+    pub dir: PathBuf,
+}
+
+impl crate::linker::ModuleLoader for FsModuleLoader {
+    fn load(&self, name: &str) -> Option<crate::source::SourceFile> {
+        let path = self.dir.join(format!("{name}.py"));
+        let text = std::fs::read_to_string(&path).ok()?;
+        Some(crate::source::SourceFile::new(
+            path.to_string_lossy().into_owned(),
+            text,
+        ))
+    }
+}
+
 /// Writes projects to the local filesystem.
 ///
 /// Overwrite policy: the directory may be missing (it is created), empty,

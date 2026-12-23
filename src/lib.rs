@@ -36,6 +36,7 @@ pub mod codegen;
 pub mod diagnostics;
 pub mod events;
 pub mod host;
+pub mod linker;
 pub mod profile;
 pub mod semantics;
 pub mod source;
@@ -54,9 +55,7 @@ pub fn compile<O: events::Observer>(
     options: &GenOptions,
     observer: &mut O,
 ) -> Result<GeneratedProject, Diagnostics> {
-    let module = parse(source, observer)?;
-    let typed = analyze(&module, bindings, observer)?;
-    Ok(generate(&typed, source, options, observer))
+    compile_with(source, bindings, semantics::Mode::Auto, options, observer)
 }
 
 /// Like [`compile`], in a chosen [`semantics::Mode`].
@@ -67,8 +66,27 @@ pub fn compile_with<O: events::Observer>(
     options: &GenOptions,
     observer: &mut O,
 ) -> Result<GeneratedProject, Diagnostics> {
-    let module = parse(source, observer)?;
-    let typed = semantics::analyze_with(&module, bindings, mode, observer)?;
+    compile_program(
+        source,
+        &linker::NoModules,
+        bindings,
+        mode,
+        options,
+        observer,
+    )
+}
+
+/// Like [`compile_with`], for a program that imports modules of its own,
+/// which `loader` finds (0.5.0).
+pub fn compile_program<O: events::Observer>(
+    source: &SourceFile,
+    loader: &dyn linker::ModuleLoader,
+    bindings: &bindings::BindingSet,
+    mode: semantics::Mode,
+    options: &GenOptions,
+    observer: &mut O,
+) -> Result<GeneratedProject, Diagnostics> {
+    let typed = check_program(source, loader, bindings, mode, observer)?;
     Ok(generate(&typed, source, options, observer))
 }
 
@@ -79,7 +97,19 @@ pub fn check_with<O: events::Observer>(
     mode: semantics::Mode,
     observer: &mut O,
 ) -> Result<semantics::TypedModule, Diagnostics> {
+    check_program(source, &linker::NoModules, bindings, mode, observer)
+}
+
+/// Like [`check_with`], for a program that imports modules of its own.
+pub fn check_program<O: events::Observer>(
+    source: &SourceFile,
+    loader: &dyn linker::ModuleLoader,
+    bindings: &bindings::BindingSet,
+    mode: semantics::Mode,
+    observer: &mut O,
+) -> Result<semantics::TypedModule, Diagnostics> {
     let module = parse(source, observer)?;
+    let module = linker::link(module, loader)?;
     semantics::analyze_with(&module, bindings, mode, observer)
 }
 
@@ -89,6 +119,5 @@ pub fn check<O: events::Observer>(
     bindings: &bindings::BindingSet,
     observer: &mut O,
 ) -> Result<semantics::TypedModule, Diagnostics> {
-    let module = parse(source, observer)?;
-    analyze(&module, bindings, observer)
+    check_with(source, bindings, semantics::Mode::Auto, observer)
 }

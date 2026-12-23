@@ -29,6 +29,79 @@ pub enum Value {
     Tuple(Rc<[Value]>),
     /// A shared, mutable dictionary that keeps insertion order (D19).
     Dict(Dict),
+    /// A class object (0.5.0).
+    Class(Rc<ClassObj>),
+    /// An instance of a class.
+    Instance(Rc<InstanceObj>),
+    /// A function of the program used as a value (a method in a class's
+    /// dictionary, or a function passed around).
+    Func(FuncObj),
+    /// A method bound to an instance (`obj.method`).
+    Method(Rc<(Value, FuncObj)>),
+}
+
+impl std::fmt::Debug for Value {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.repr())
+    }
+}
+
+/// A function of the generated program, by its index; generated code
+/// dispatches calls on the index.
+#[derive(Clone)]
+pub struct FuncObj {
+    pub id: usize,
+    pub name: Rc<str>,
+}
+
+impl FuncObj {
+    pub fn new(id: usize, name: &str) -> FuncObj {
+        FuncObj {
+            id,
+            name: Rc::from(name),
+        }
+    }
+}
+
+/// Attributes in definition order.
+type Attrs = RefCell<Vec<(Rc<str>, Value)>>;
+
+fn attr_get(attrs: &Attrs, name: &str) -> Option<Value> {
+    attrs
+        .borrow()
+        .iter()
+        .find(|(k, _)| &**k == name)
+        .map(|(_, v)| v.clone())
+}
+
+fn attr_set(attrs: &Attrs, name: &str, value: Value) {
+    let mut a = attrs.borrow_mut();
+    match a.iter_mut().find(|(k, _)| &**k == name) {
+        Some(slot) => slot.1 = value,
+        None => a.push((Rc::from(name), value)),
+    }
+}
+
+/// A class (`Objects/classobject.c`): a name, base classes and a
+/// dictionary of attributes, methods included.
+pub struct ClassObj {
+    pub name: Rc<str>,
+    pub bases: Vec<Rc<ClassObj>>,
+    attrs: Attrs,
+}
+
+/// An instance: its class and its own attributes.
+pub struct InstanceObj {
+    pub class: Rc<ClassObj>,
+    attrs: Attrs,
+}
+
+impl ClassObj {
+    /// `class_lookup`: the class's own dictionary, then each base class in
+    /// order, depth first.
+    pub fn lookup(&self, name: &str) -> Option<Value> {
+        attr_get(&self.attrs, name).or_else(|| self.bases.iter().find_map(|b| b.lookup(name)))
+    }
 }
 
 fn type_error(message: &str, line: u32) -> PyErr {
@@ -68,6 +141,10 @@ impl Value {
             Value::List(_) => "list",
             Value::Tuple(_) => "tuple",
             Value::Dict(_) => "dictionary",
+            Value::Class(_) => "class",
+            Value::Instance(_) => "instance",
+            Value::Func(_) => "function",
+            Value::Method(_) => "instance method",
         }
     }
 
@@ -82,6 +159,7 @@ impl Value {
             Value::List(l) => !l.is_empty(),
             Value::Tuple(t) => !t.is_empty(),
             Value::Dict(d) => !d.is_empty(),
+            Value::Class(_) | Value::Instance(_) | Value::Func(_) | Value::Method(_) => true,
         }
     }
 
@@ -403,6 +481,10 @@ pub fn compare(a: &Value, b: &Value) -> Ordering {
         (Value::List(x), Value::List(y)) => compare_items(&x.to_vec(), &y.to_vec()),
         (Value::Tuple(x), Value::Tuple(y)) => compare_items(x, y),
         (Value::Dict(x), Value::Dict(y)) => x.compare(y),
+        // Objects without `__cmp__` compare by address, as in 1.0.1.
+        (Value::Instance(x), Value::Instance(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
+        (Value::Class(x), Value::Class(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
+        (Value::Func(x), Value::Func(y)) => x.id.cmp(&y.id),
         // Numbers of different kinds are coerced first.
         _ if a.is_number() && b.is_number() => match coerce(a, b) {
             Some(Num::I(x, y)) => x.cmp(&y),
@@ -641,6 +723,9 @@ enum Key {
     Int(i64),
     Long(String),
     Float(u64),
+    /// An instance or a class, by address.
+    Ptr(usize),
+    Func(usize),
     Str(Rc<str>),
     Tuple(Vec<Key>),
 }
@@ -673,6 +758,10 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
                 .collect::<PyResult<Vec<Key>>>()?,
         ),
         Value::List(_) | Value::Dict(_) => return Err(type_error("unhashable type", line)),
+        Value::Instance(i) => Key::Ptr(Rc::as_ptr(i) as *const u8 as usize),
+        Value::Class(c) => Key::Ptr(Rc::as_ptr(c) as *const u8 as usize),
+        Value::Func(f) => Key::Func(f.id),
+        Value::Method(_) => return Err(type_error("unhashable type", line)),
     })
 }
 
@@ -818,6 +907,19 @@ impl Dict {
 /// as in 1.0.1.
 pub fn call_method(recv: &Value, name: &str, args: &[Value], line: u32) -> PyResult<Value> {
     let attr_error = || PyErr::new(ErrorKind::AttributeError, name, line);
+    let arity = match (recv, name) {
+        (Value::List(_), "insert") => Some(2),
+        (Value::List(_), "append" | "remove" | "index" | "count") => Some(1),
+        (Value::List(_), "reverse" | "sort") => Some(0),
+        (Value::Dict(_), "has_key") => Some(1),
+        (Value::Dict(_), "keys" | "values" | "items") => Some(0),
+        _ => None,
+    };
+    if let Some(n) = arity
+        && args.len() != n
+    {
+        return Err(bad_argument(line));
+    }
     match recv {
         Value::List(l) => {
             let arg = |i: usize| args.get(i).cloned().unwrap_or(Value::None);
@@ -848,6 +950,189 @@ pub fn call_method(recv: &Value, name: &str, args: &[Value], line: u32) -> PyRes
         },
         _ => Err(type_error("attribute-less object", line)),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Classes and instances (Objects/classobject.c)
+
+/// Builds a class object from the `class` statement. Bases must be
+/// classes.
+pub fn new_class(
+    name: &str,
+    bases: Vec<Value>,
+    attrs: Vec<(&str, Value)>,
+    line: u32,
+) -> PyResult<Value> {
+    let mut bs = Vec::new();
+    for b in bases {
+        match b {
+            Value::Class(c) => bs.push(c),
+            _ => return Err(type_error("base is not a class object", line)),
+        }
+    }
+    let class = ClassObj {
+        name: Rc::from(name),
+        bases: bs,
+        attrs: RefCell::new(Vec::new()),
+    };
+    for (k, v) in attrs {
+        attr_set(&class.attrs, k, v);
+    }
+    Ok(Value::Class(Rc::new(class)))
+}
+
+/// A new instance with no attributes of its own (`__init__` is called by
+/// the generated code).
+pub fn new_instance(class: &Rc<ClassObj>) -> Value {
+    Value::Instance(Rc::new(InstanceObj {
+        class: class.clone(),
+        attrs: RefCell::new(Vec::new()),
+    }))
+}
+
+/// `object.name` (`instance_getattr`, `class_getattr`): an instance's own
+/// attributes first, then its class's; a function found through an
+/// instance becomes a bound method.
+pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
+    let missing = || PyErr::new(ErrorKind::AttributeError, name, line);
+    match v {
+        Value::Instance(inst) => {
+            if name == "__class__" {
+                return Ok(Value::Class(inst.class.clone()));
+            }
+            if let Some(x) = attr_get(&inst.attrs, name) {
+                return Ok(x);
+            }
+            match inst.class.lookup(name) {
+                Some(Value::Func(f)) => Ok(Value::Method(Rc::new((v.clone(), f)))),
+                Some(x) => Ok(x),
+                None => Err(missing()),
+            }
+        }
+        Value::Class(c) => match name {
+            "__name__" => Ok(Value::Str(c.name.clone())),
+            "__bases__" => Ok(Value::tuple(
+                c.bases.iter().map(|b| Value::Class(b.clone())).collect(),
+            )),
+            _ => c.lookup(name).ok_or_else(missing),
+        },
+        Value::List(_) | Value::Dict(_) => Err(missing()),
+        _ => Err(type_error("attribute-less object", line)),
+    }
+}
+
+/// `object.name = value` on an instance or a class.
+pub fn setattr(v: &Value, name: &str, value: Value, line: u32) -> PyResult<()> {
+    match v {
+        Value::Instance(inst) => {
+            if name == "__class__" || name == "__dict__" {
+                return Err(type_error("read-only special attribute", line));
+            }
+            attr_set(&inst.attrs, name, value);
+            Ok(())
+        }
+        Value::Class(c) => {
+            if matches!(name, "__name__" | "__bases__" | "__dict__") {
+                return Err(type_error("read-only special attribute", line));
+            }
+            attr_set(&c.attrs, name, value);
+            Ok(())
+        }
+        Value::List(_) | Value::Dict(_) => Err(PyErr::new(ErrorKind::AttributeError, name, line)),
+        _ => Err(type_error("attribute-less object", line)),
+    }
+}
+
+/// How the generated code should run a call of a value.
+pub enum Callee {
+    /// A program function, with the arguments to pass (a bound method's
+    /// instance first).
+    Func(usize, Vec<Value>),
+    /// A class: make an instance, then call `__init__` if there is one.
+    Class(Rc<ClassObj>, Vec<Value>),
+}
+
+/// Sorts out a call of `f` (`call_object`).
+pub fn callee(f: &Value, args: Vec<Value>, line: u32) -> PyResult<Callee> {
+    match f {
+        Value::Func(func) => Ok(Callee::Func(func.id, args)),
+        Value::Method(m) => {
+            let mut all = Vec::with_capacity(args.len() + 1);
+            all.push(m.0.clone());
+            all.extend(args);
+            Ok(Callee::Func(m.1.id, all))
+        }
+        Value::Class(c) => Ok(Callee::Class(c.clone(), args)),
+        _ => Err(type_error("call of non-function", line)),
+    }
+}
+
+/// `__init__` found in a class, bound to the new instance.
+pub fn bind(f: &Value, inst: &Value) -> Value {
+    match f {
+        Value::Func(func) => Value::Method(Rc::new((inst.clone(), func.clone()))),
+        other => other.clone(),
+    }
+}
+
+/// The error for a call with the wrong number of arguments.
+pub fn bad_argument_list(line: u32) -> PyErr {
+    type_error("bad argument list", line)
+}
+
+/// After `__init__`: it must return None.
+pub fn check_init(result: Value, line: u32) -> PyResult<()> {
+    match result {
+        Value::None => Ok(()),
+        _ => Err(type_error("__init__() should return None", line)),
+    }
+}
+
+/// A class called with arguments but no `__init__`.
+pub fn no_init_args(line: u32) -> PyErr {
+    type_error("this classobject() takes no arguments", line)
+}
+
+/// `repr()` of a value whose instances may define `__repr__`: `hook` is
+/// asked for each instance and returns its `__repr__` result, if any.
+pub fn repr_with(
+    v: &Value,
+    hook: &mut dyn FnMut(&Value) -> PyResult<Option<String>>,
+) -> PyResult<String> {
+    Ok(match v {
+        Value::Instance(_) => match hook(v)? {
+            Some(s) => s,
+            None => v.repr(),
+        },
+        Value::List(l) => {
+            let items = l.to_vec();
+            let mut parts = Vec::new();
+            for x in &items {
+                parts.push(repr_with(x, hook)?);
+            }
+            format!("[{}]", parts.join(", "))
+        }
+        Value::Tuple(t) => {
+            let mut parts = Vec::new();
+            for x in t.iter() {
+                parts.push(repr_with(x, hook)?);
+            }
+            if parts.len() == 1 {
+                format!("({},)", parts[0])
+            } else {
+                format!("({})", parts.join(", "))
+            }
+        }
+        Value::Dict(d) => {
+            let entries: Vec<(Value, Value)> = d.0.borrow().entries.clone();
+            let mut parts = Vec::new();
+            for (k, x) in &entries {
+                parts.push(format!("{}: {}", repr_with(k, hook)?, repr_with(x, hook)?));
+            }
+            format!("{{{}}}", parts.join(", "))
+        }
+        other => other.repr(),
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1232,6 +1517,18 @@ impl Repr for Value {
             Value::None => "None".to_string(),
             Value::Int(i) => i.to_string(),
             Value::Long(l) => format!("{l}L"),
+            Value::Class(c) => format!(
+                "<class {} at {:x}>",
+                c.name,
+                Rc::as_ptr(c) as *const u8 as usize
+            ),
+            Value::Instance(i) => format!(
+                "<{} instance at {:x}>",
+                i.class.name,
+                Rc::as_ptr(i) as *const u8 as usize
+            ),
+            Value::Func(f) => format!("<function {} at {:x}>", f.name, f.id),
+            Value::Method(m) => format!("<method {}>", m.1.name),
             Value::Float(f) => crate::fmt::float_repr(*f),
             Value::Str(s) => crate::repr_str(s),
             Value::List(l) => l.repr(),

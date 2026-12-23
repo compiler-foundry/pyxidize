@@ -245,6 +245,29 @@ Decided 2026-12-22, for 0.4.0. `int()` of a float that does not fit is a C
 cast with undefined behaviour in 1.0.1; Pyxidize raises `OverflowError:
 float too large to convert`. `long()` of an infinity or NaN does the same.
 
+## D31. The program's modules are linked before analysis
+
+Decided 2026-12-23, for 0.5.0. `import m` of the program's own `m.py` is
+resolved by a linker that runs between parsing and analysis. Each module is
+parsed and checked as a program on its own; then its top-level names are
+renamed `m.name` (a dot cannot occur in a Python name, so nothing clashes),
+its code is placed where the program first imports it, and the importer's
+`m.x`, `m.x = v`, `m.f(...)` and `from m import` names are rewritten. The
+rest of the compiler then sees one module, so typed mode, the definite
+assignment check and code generation need nothing new, and a program with
+modules builds to one binary. The cost: a run-time error in module code
+names the program's file in its traceback. Module discovery is a port
+(`linker::ModuleLoader`); the command line looks next to the program.
+
+## D32. Classes call `__init__` and `__repr__` only, for now
+
+Decided 2026-12-23, for 0.5.0. 1.0.1 calls many special methods on
+instances (`__cmp__`, `__len__`, `__getitem__`, the number methods,
+`__del__`). 0.5.0 supports the two that ordinary programs of the era rely on
+most: `__init__` on instantiation and `__repr__` for printing (also inside
+containers). Instances compare and hash by address, as 1.0.1 does for
+classes without `__cmp__`. The others are listed as not yet supported.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

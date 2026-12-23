@@ -1,4 +1,4 @@
-# Language (0.4.0 profile, `pyxidize-0.4`)
+# Language (0.5.0 profile, `pyxidize-0.5`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -78,8 +78,20 @@ ASCII strings.
 - `'%5.2f %s' % (x, s)` like C; `%d` needs an int.
 - `float int long divmod pow round hex oct`. `int('12')` is a TypeError.
 
-## Rejected in 0.4.0
+## Classes and modules (0.5.0)
 
-unpacking, classes, imports, `del`,
-`lambda`, `is`, bitwise operators, attribute access other than list method
-calls, nested or conditional `def`, functions as values, `**` (1.0.1 has none; use `pow`).
+- `class C(Base):` at module top level: `def` methods, `x = value` class
+  attributes. `__init__` on `C(args)`, `__repr__` for print/backquotes.
+  `obj.x`, `obj.x = v`, `C.method(obj, ...)`. Other special methods: not yet.
+- Functions are values in dynamic mode (`f = obj.m; f()`), but call a name,
+  not an expression (`ops[0](1)` is E517).
+- `import m` / `from m import f` loads `m.py` next to the program (top level
+  only); its code runs at first import.
+- `string` (1.0.1 + strop: split, joinfields, atoi, find, ...), `math`,
+  `sys.argv`, `sys.exit`.
+
+## Rejected in 0.5.0
+
+unpacking, `del`,
+`lambda`, `is`, bitwise operators, nested or conditional `def`, `**` (1.0.1
+has none; use `pow`).

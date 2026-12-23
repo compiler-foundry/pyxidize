@@ -11,7 +11,7 @@ use pyxidize::host::{BuildProfile, CargoBuildHost, FsProjectWriter, ProjectSink,
 use pyxidize::{GenOptions, SourceFile};
 
 const USAGE: &str = "\
-pyxidize 0.4.0: compile a restricted subset of Python 1.0.1 to Rust
+pyxidize 0.5.0: compile a restricted subset of Python 1.0.1 to Rust
 
 USAGE:
     pyxidize check SOURCE [OPTIONS]
@@ -205,6 +205,12 @@ fn run(args: Args) -> Result<(), CliError> {
     let text = std::fs::read_to_string(&source_path)
         .map_err(|e| CliError::Host(format!("{}: {e}", source_path.display())))?;
     let source = SourceFile::new(source_path.to_string_lossy(), text);
+    let loader = pyxidize::host::FsModuleLoader {
+        dir: source_path
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_default(),
+    };
     let bindings = match &args.bindings {
         Some(p) => load_bindings(p)?,
         None => BindingSet::new(),
@@ -224,7 +230,7 @@ fn run(args: Args) -> Result<(), CliError> {
     };
 
     if args.command == "check" {
-        let result = pyxidize::check_with(&source, &bindings, args.mode, &mut observer);
+        let result = pyxidize::check_program(&source, &loader, &bindings, args.mode, &mut observer);
         finish_events(observer)?;
         return match result {
             Ok(typed) => {
@@ -252,15 +258,21 @@ fn run(args: Args) -> Result<(), CliError> {
     let options = GenOptions {
         package: args.package.clone(),
     };
-    let project =
-        match pyxidize::compile_with(&source, &bindings, args.mode, &options, &mut observer) {
-            Ok(p) => p,
-            Err(d) => {
-                finish_events(observer)?;
-                eprint!("{}", d.render(&source));
-                return Err(CliError::Program);
-            }
-        };
+    let project = match pyxidize::compile_program(
+        &source,
+        &loader,
+        &bindings,
+        args.mode,
+        &options,
+        &mut observer,
+    ) {
+        Ok(p) => p,
+        Err(d) => {
+            finish_events(observer)?;
+            eprint!("{}", d.render(&source));
+            return Err(CliError::Program);
+        }
+    };
     finish_events(observer)?;
     let dir = out_dir.expect("emit and build have an out dir");
     if args.command == "emit" {

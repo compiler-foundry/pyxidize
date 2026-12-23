@@ -1,7 +1,7 @@
 //! Recursive-descent parser for the supported subset of Python 1.0.1.
 //!
 //! The grammar follows 1.0.1's `Grammar/Grammar`. Valid 1.0.1 constructs
-//! outside the 0.4.0 profile are recognised and rejected with an `E5xx`
+//! outside the 0.5.0 profile are recognised and rejected with an `E5xx`
 //! diagnostic that names the construct; syntax that 1.0.1 itself would
 //! reject gets an `E2xx` diagnostic. After an error the parser skips to the
 //! end of the logical line (and over a block that follows), so one run can
@@ -158,7 +158,7 @@ impl Parser {
         span: Span,
         hint: &str,
     ) -> Reported {
-        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.4.0 profile");
+        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.5.0 profile");
         let mut d = Diagnostic::error(code, reason.clone(), span);
         if !hint.is_empty() {
             d = d.with_note(hint);
@@ -246,10 +246,7 @@ impl Parser {
             TokenKind::Keyword("def") => self.funcdef().map(|s| out.push(s)),
             TokenKind::Keyword("for") => self.for_stmt().map(|s| out.push(s)),
             TokenKind::Keyword("try") => self.try_stmt().map(|s| out.push(s)),
-            TokenKind::Keyword("class") => {
-                let span = self.span();
-                Err(self.unsupported("classes", "E510", span, ""))
-            }
+            TokenKind::Keyword("class") => self.classdef().map(|s| out.push(s)),
             _ => self.simple_stmt(out),
         };
         if result.is_err() {
@@ -340,10 +337,34 @@ impl Parser {
                 };
                 StmtKind::Raise { exc, value }
             }
-            TokenKind::Keyword(kw @ ("del" | "import" | "from" | "exec" | "access")) => {
+            TokenKind::Keyword("import") => {
+                self.advance();
+                let mut names = vec![self.name()?];
+                while self.eat_op(",") {
+                    names.push(self.name()?);
+                }
+                StmtKind::Import { names }
+            }
+            TokenKind::Keyword("from") => {
+                self.advance();
+                let module = self.name()?;
+                if !self.eat_kw("import") {
+                    return Err(self.syntax_error("expected `import`".into()));
+                }
+                let names = if self.eat_op("*") {
+                    None
+                } else {
+                    let mut names = vec![self.name()?];
+                    while self.eat_op(",") {
+                        names.push(self.name()?);
+                    }
+                    Some(names)
+                };
+                StmtKind::FromImport { module, names }
+            }
+            TokenKind::Keyword(kw @ ("del" | "exec" | "access")) => {
                 let construct = match kw {
                     "del" => "the `del` statement",
-                    "import" | "from" => "imports",
                     "exec" => "`exec`",
                     _ => "the `access` statement",
                 };
@@ -419,6 +440,11 @@ impl Parser {
                 seq: *seq,
                 lower: lower.map(|e| *e),
                 upper: upper.map(|e| *e),
+                span,
+            }),
+            ExprKind::Attr { object, name } => Ok(Target::Attr {
+                object: *object,
+                name,
                 span,
             }),
             ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
@@ -627,6 +653,34 @@ impl Parser {
                 body,
                 orelse,
             },
+            span: start.to(self.prev_span()),
+        })
+    }
+
+    /// `class Name:` or `class Name(Base, ...):`.
+    fn classdef(&mut self) -> PResult<Stmt> {
+        let start = self.advance().span;
+        let name = self.name()?;
+        let mut bases = Vec::new();
+        if self.eat_op("(") {
+            while !self.is_op(")") {
+                bases.push(self.test()?);
+                if !self.eat_op(",") {
+                    break;
+                }
+            }
+            self.expect_op(")")?;
+        }
+        let colon = self.expect_op(":")?;
+        let header = start.to(colon);
+        let body = self.suite()?;
+        Ok(Stmt {
+            kind: StmtKind::ClassDef(ClassDef {
+                name,
+                bases,
+                body,
+                header,
+            }),
             span: start.to(self.prev_span()),
         })
     }
@@ -901,12 +955,16 @@ impl Parser {
                 let dot = self.advance().span;
                 let method = self.name()?;
                 if !self.is_op("(") {
-                    return Err(self.unsupported(
-                        "attribute access",
-                        "E518",
-                        dot.to(method.span),
-                        "only method calls such as `items.append(x)` are supported",
-                    ));
+                    let span = e.span.to(method.span);
+                    let _ = dot;
+                    e = Expr {
+                        kind: ExprKind::Attr {
+                            object: Box::new(e),
+                            name: method,
+                        },
+                        span,
+                    };
+                    continue;
                 }
                 let (args, close) = self.call_args()?;
                 let span = e.span.to(close);

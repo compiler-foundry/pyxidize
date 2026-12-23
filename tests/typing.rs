@@ -173,8 +173,8 @@ fn reserved_names() {
 }
 
 #[test]
-fn functions_are_not_values() {
-    assert_code("def f():\n    return 1\nx = f\n", "E524");
+fn functions_as_values_need_dynamic_mode() {
+    assert_code("def f():\n    return 1\nx = f\n", "E410");
 }
 
 #[test]

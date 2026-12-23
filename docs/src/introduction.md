@@ -60,9 +60,14 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## New in 0.5.0
+
+0.5.0 adds classes, importing your own modules,
+and the `string`, `math` and `sys` modules.
+
 ## New in 0.4.0
 
-0.4.0 adds exceptions (`try`, `except`, `finally`,
+0.4.0 added exceptions (`try`, `except`, `finally`,
 `raise`), floats, long integers and `%` string formatting, all in dynamic
 mode.
 

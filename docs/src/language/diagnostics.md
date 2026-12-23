@@ -78,7 +78,7 @@ Ranges:
 | E405 | Indexing, slicing, `len()`, `in` or a `for` loop on a value that is neither a string nor a list. |
 | E406 | Wrong number of arguments. |
 | E407 | A method that neither lists nor dictionaries have (strings have no methods in 1.0.1). |
-| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins), when typed mode was requested. |
+| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins; since 0.5.0 classes, attributes, function values and the built-in modules), when typed mode was requested. |
 
 In auto mode (the default), `E310`, `E401` to `E405` and `E410` do not stop
 the program: it is compiled in dynamic mode instead, where these problems
@@ -100,21 +100,27 @@ never reused.
 | E502 | *Retired in 0.4.0* (long integer literals) |
 | E503 | Decimal literals with a leading zero and an 8 or 9 (1.0.1's tokenizer splits them) |
 | E504 | *Retired in 0.2.0* (non-ASCII characters in strings; strings are byte strings now) |
-| E510 | `class` statements (`for` was accepted in 0.2.0, `try` in 0.4.0) |
+| E510 | *Retired in 0.5.0* (`class`, `try` and `for` are accepted) |
 | E511 | Unpacking: assigning to a tuple or list of names, or a tuple as a `for` target (tuples themselves were accepted in 0.3.0) |
-| E512 | `del`, `import`, `from`, `exec`, `access` (`raise` was accepted in 0.4.0) |
+| E512 | `del`, `exec`, `access` (`raise` was accepted in 0.4.0, `import` in 0.5.0) |
 | E513 | `*args` and tuple parameters |
 | E514 | `lambda` |
 | E515 | `is` and `is not` (`in` and `not in` were accepted in 0.2.0) |
 | E516 | Bitwise operators: `\|`, `^`, `&`, `<<`, `>>`, `~` |
 | E517 | Calling the result of an expression |
-| E518 | Attribute access other than a list method call |
+| E518 | *Retired in 0.5.0* (attribute access is accepted in dynamic mode) |
 | E519 | *Retired in 0.2.0* (indexing and slicing) |
 | E520 | *Retired in 0.3.0* (dictionaries) |
 | E521 | *Retired in 0.2.0* (backquote string conversion) |
 | E522 | Conditional function definitions |
 | E523 | Nested function definitions |
-| E524 | Functions used as values, variables called as functions, or `sort()` with a comparison function |
+| E524 | Built-in functions or module functions used as values, or `sort()` with a comparison function (program functions are values in dynamic mode since 0.5.0) |
 | E525 | An item or slice as the target of a `for` loop (`for a[0] in x:`) |
+| E526 | A statement other than `def`, a simple assignment, `pass` or a docstring in a class body |
+| E527 | A class defined inside a function or a block |
+| E528 | An import inside a function or a block, or a module that is not found |
+| E529 | A name a module does not define (`from m import x`, `string.nothere`) |
+| E530 | An import cycle between the program's modules |
+| E531 | Errors inside an imported module (its own messages follow as notes) |
 
 Each `E5xx` also produces an `unsupported_construct` event.

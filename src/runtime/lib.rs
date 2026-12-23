@@ -2,7 +2,7 @@
 //!
 //! This file is copied into every generated project so that the program
 //! builds with no dependency on pyxidize itself. It implements the Python
-//! 1.0.1 behaviour that the 0.4.0 profile keeps: checked integer arithmetic
+//! 1.0.1 behaviour that the 0.5.0 profile keeps: checked integer arithmetic
 //! with floor division, byte strings, shared lists, indexing and slicing,
 //! `range()`, `print` soft spaces, printing of expression statements, and
 //! tracebacks. Programs use only part of it.
@@ -15,6 +15,7 @@
 
 pub mod fmt;
 pub mod long;
+pub mod modules;
 pub mod value;
 
 use std::cell::RefCell;
@@ -779,6 +780,20 @@ impl Out {
         self.space();
         let r = v.repr();
         self.write(&r);
+    }
+
+    /// One `print` item already turned into its representation.
+    pub fn item_repr_text(&mut self, r: &str) {
+        self.space();
+        self.write(r);
+    }
+
+    /// An expression statement's value already turned into its
+    /// representation.
+    pub fn expr_repr_text(&mut self, r: &str) {
+        self.flushline();
+        self.write(r);
+        self.write("\n");
     }
 
     /// The newline at the end of a `print` without a trailing comma.

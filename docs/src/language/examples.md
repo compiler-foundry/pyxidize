@@ -104,6 +104,39 @@ Output:
 {{#include ../../../examples/accepted/words.expected}}
 ```
 
+### `bank.py`
+
+Classes, inheritance and the `string` module (0.5.0).
+
+```python
+{{#include ../../../examples/accepted/bank.py}}
+```
+
+Output:
+
+```text
+{{#include ../../../examples/accepted/bank.expected}}
+```
+
+### A program with its own module
+
+`examples/modules/report.py` imports `examples/modules/geometry.py`; build
+it with `pyxidize build examples/modules/report.py --out-dir out`.
+
+```python
+{{#include ../../../examples/modules/geometry.py}}
+```
+
+```python
+{{#include ../../../examples/modules/report.py}}
+```
+
+Output:
+
+```text
+{{#include ../../../examples/modules/report.expected}}
+```
+
 ### `ledger.py`
 
 Exceptions, floats, long integers and `%` formatting, compiled in dynamic
