@@ -384,6 +384,10 @@ const RESERVED: &[&str] = &[
 /// The Rust name for a Python name. Reserved names, and names that already
 /// end in `_py`, get a `_py` suffix, which keeps the mapping one-to-one.
 pub fn rust_ident(name: &str) -> String {
+    if name.contains('.') {
+        // A name from a module of the program (`m.x`, see the linker).
+        return format!("pyx_v_{}", name.replace('.', "_dot_"));
+    }
     if RESERVED.contains(&name) || name.ends_with("_py") || name.starts_with("pyx_") {
         format!("{name}_py")
     } else {
@@ -443,9 +447,10 @@ fn uses_cx(e: &tir::Expr) -> bool {
 /// The Rust name of a generated function: a method `C.m` becomes
 /// `pyx_m_C__m`, which no Python name can clash with.
 fn fn_ident(f: &Function) -> String {
-    match f.qual_name.split_once('.') {
-        Some((class, method)) => format!("pyx_m_{class}__{method}"),
-        None => rust_ident(&f.name),
+    if f.qual_name != f.name {
+        format!("pyx_m_{}", f.qual_name.replace('.', "_dot_"))
+    } else {
+        rust_ident(&f.name)
     }
 }
 
