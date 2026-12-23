@@ -27,3 +27,4 @@ and `= note:` lines with reasons.
 | E5xx | Valid 1.0.1, outside the profile | Rewrite with supported constructs (see language.md) |
 
 The full table is in the book: `docs/src/language/diagnostics.md`.
+| E526-E531 | Class body statements, nested classes, imports in blocks or missing modules, missing module names, import cycles, errors in a module | See the book's diagnostics chapter |

@@ -339,7 +339,7 @@ impl<'m> Analyzer<'m> {
     fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, note: &str) {
         let mut d = Diagnostic::error(
             code,
-            format!("{construct}: valid Python 1.0.1, but outside the 0.4.0 profile"),
+            format!("{construct}: valid Python 1.0.1, but outside the 0.5.0 profile"),
             span,
         );
         if !note.is_empty() {
@@ -367,7 +367,7 @@ impl<'m> Analyzer<'m> {
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.4.0 profile"),
+                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.5.0 profile"),
                 construct,
                 code: code.to_string(),
                 location: span.into(),
@@ -577,7 +577,7 @@ impl<'m> Analyzer<'m> {
                                 &format!("importing your own module `{}`", n.id),
                                 "E528",
                                 n.span,
-                                "0.5.0 provides the built-in modules string, math and sys",
+                                "the built-in modules are string, math and sys; your own modules are found next to the program",
                             );
                         }
                     }
@@ -588,7 +588,7 @@ impl<'m> Analyzer<'m> {
                             &format!("importing your own module `{}`", module.id),
                             "E528",
                             module.span,
-                            "0.5.0 provides the built-in modules string, math and sys",
+                            "the built-in modules are string, math and sys; your own modules are found next to the program",
                         );
                     } else {
                         match names {
@@ -1970,7 +1970,7 @@ impl<'m> Analyzer<'m> {
                     "sorting with a comparison function",
                     "E524",
                     span,
-                    "functions are not values in the 0.4.0 profile; `sort()` with no argument works",
+                    "functions are not values in the 0.5.0 profile; `sort()` with no argument works",
                 );
                 let slot = self.new_slot();
                 return self.mk(tir::ExprKind::NoneValue, slot, span);
@@ -2090,7 +2090,7 @@ impl<'m> Analyzer<'m> {
                 "using a function as a value",
                 "E524",
                 span,
-                "functions can only be called in the 0.4.0 profile",
+                "functions can only be called in the 0.5.0 profile",
             );
         } else {
             let mut d = Diagnostic::error("E308", format!("name `{id}` is not defined"), span);
@@ -3412,7 +3412,7 @@ fn da_reads(
                 format!("`{name}` may be used before it is assigned {where_}"),
                 span,
             )
-            .with_note("Python 1.0.1 would raise NameError here on some paths; the 0.4.0 profile rejects it at compile time"),
+            .with_note("Python 1.0.1 would raise NameError here on some paths; the 0.5.0 profile rejects it at compile time"),
         );
     }
     for c in e.children() {

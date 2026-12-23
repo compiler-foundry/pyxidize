@@ -106,9 +106,44 @@ pub struct Run {
 /// Compiles, builds (debug) and runs a program. `name` must be unique
 /// across tests; it names the project directory and the package.
 pub fn build_and_run(name: &str, src: &str, bindings: &BindingSet) -> Run {
+    build_and_run_with_modules(name, src, &[], bindings)
+}
+
+/// Module sources by name, for programs that import their own modules.
+pub struct MapLoader(pub Vec<(String, String)>);
+
+impl pyxidize::linker::ModuleLoader for MapLoader {
+    fn load(&self, name: &str) -> Option<SourceFile> {
+        self.0
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(n, text)| SourceFile::new(format!("{n}.py"), text.clone()))
+    }
+}
+
+/// Like [`build_and_run`], with modules the program can import.
+pub fn build_and_run_with_modules(
+    name: &str,
+    src: &str,
+    modules: &[(&str, &str)],
+    bindings: &BindingSet,
+) -> Run {
     let source = SourceFile::new(format!("{name}.py"), src);
-    let project = pyxidize::compile(&source, bindings, &GenOptions::default(), &mut NoopObserver)
-        .unwrap_or_else(|d| panic!("compile failed:\n{}", d.render(&source)));
+    let loader = MapLoader(
+        modules
+            .iter()
+            .map(|(n, t)| (n.to_string(), t.to_string()))
+            .collect(),
+    );
+    let project = pyxidize::compile_program(
+        &source,
+        &loader,
+        bindings,
+        pyxidize::semantics::Mode::Auto,
+        &GenOptions::default(),
+        &mut NoopObserver,
+    )
+    .unwrap_or_else(|d| panic!("compile failed:\n{}", d.render(&source)));
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("e2e")
         .join(name);

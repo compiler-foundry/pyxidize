@@ -5,7 +5,7 @@
 //! - `E2xx` syntax that is not Python 1.0.1,
 //! - `E3xx` names and scopes,
 //! - `E4xx` types,
-//! - `E5xx` valid Python 1.0.1 outside the 0.4.0 profile,
+//! - `E5xx` valid Python 1.0.1 outside the 0.5.0 profile,
 //! - `E6xx` external bindings.
 //!
 //! The full catalogue is in `docs/src/language/diagnostics.md`.

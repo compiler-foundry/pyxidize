@@ -3,6 +3,24 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased: 0.5.0 (in development on `wip`)
+
+Programs: classes, the program's own modules and the first library
+modules. Profile `pyxidize-0.5`.
+
+- Classes with methods, inheritance, class attributes, `__init__` and
+  `__repr__`; attribute access and assignment; bound methods. Program
+  functions are values and can be stored, passed and called (D32).
+- `import m` and `from m import ...` of the program's own `m.py`, linked
+  into one program before analysis (D31). Library: `check_program`,
+  `compile_program` and the `linker::ModuleLoader` port; the CLI looks next
+  to the program (`host::FsModuleLoader`).
+- The built-in modules `string` (with 1.0.1's `strop` behaviour), `math`
+  and `sys` (`argv`, `exit`).
+- `pyxidize-runtime` 0.5.0 adds `modules.rs` and class, instance and
+  function values.
+- New diagnostics `E526` to `E531`; `E510` and `E518` are retired.
+
 ## 0.4.0 (2026-12-22)
 
 Errors and numbers, in dynamic mode. Profile `pyxidize-0.4`.
