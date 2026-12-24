@@ -1,7 +1,9 @@
-//! The built-in modules of 0.5.0: `string`, `math` and `sys`, with the
+//! The built-in modules: `string`, `math` and `sys` (0.5.0), with the
 //! behaviour of Python 1.0.1's `Lib/string.py` (with the `strop` functions
 //! that replace parts of it), `Modules/mathmodule.c` and
-//! `Python/sysmodule.c`.
+//! `Python/sysmodule.c`; and since 0.7.0 `os`, `posix`, `os.path`
+//! (`posixpath`), `stat`, `time`, `getopt`, `glob` and `fnmatch`, which
+//! live in [`crate::os`].
 //!
 //! Generated code calls [`call`] with the qualified name (`"string.atoi"`)
 //! and reads constants with [`attr`].
@@ -14,43 +16,6 @@ use crate::{ErrorKind, PyErr, PyResult};
 
 /// `string.whitespace` as `strop` builds it from C's `isspace`.
 const WHITESPACE: &str = "\t\n\x0b\x0c\r ";
-
-/// Whether the compiler should accept `module.name` (a function or a
-/// constant) and, for a function, how many arguments it takes.
-pub fn member(name: &str) -> Option<Member> {
-    use Member::*;
-    Some(match name {
-        "string.lower" | "string.upper" | "string.swapcase" | "string.strip" | "string.split"
-        | "string.join" | "string.atoi" | "string.atof" | "string.atol" => Func(1, 1),
-        "string.splitfields" | "string.joinfields" | "string.ljust" | "string.rjust"
-        | "string.center" | "string.zfill" | "string.expandtabs" => Func(2, 2),
-        "string.index" | "string.rindex" | "string.find" | "string.rfind" => Func(2, 3),
-        "string.whitespace" | "string.lowercase" | "string.uppercase" | "string.letters"
-        | "string.digits" | "string.hexdigits" | "string.octdigits" | "string.atoi_error"
-        | "string.atof_error" | "string.atol_error" | "string.index_error" => Const,
-        "math.acos" | "math.asin" | "math.atan" | "math.ceil" | "math.cos" | "math.cosh"
-        | "math.exp" | "math.fabs" | "math.floor" | "math.frexp" | "math.log" | "math.log10"
-        | "math.modf" | "math.sin" | "math.sinh" | "math.sqrt" | "math.tan" | "math.tanh" => {
-            Func(1, 1)
-        }
-        "math.atan2" | "math.fmod" | "math.ldexp" | "math.pow" => Func(2, 2),
-        "math.pi" | "math.e" => Const,
-        "sys.exit" => Func(0, 1),
-        "sys.argv" => Const,
-        _ => return None,
-    })
-}
-
-/// What a module member is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Member {
-    /// A function and its least and greatest numbers of arguments.
-    Func(usize, usize),
-    Const,
-}
-
-/// The built-in modules.
-pub const MODULES: &[&str] = &["string", "math", "sys"];
 
 thread_local! {
     static ARGV: RefCell<Option<Value>> = const { RefCell::new(None) };
@@ -76,6 +41,9 @@ pub fn attr(name: &str, script: &str) -> Value {
         "string.index_error" => Value::str("ValueError"),
         "math.pi" => Value::Float(std::f64::consts::PI),
         "math.e" => Value::Float(std::f64::consts::E),
+        "sys.stdin" => crate::files::sys_file(0),
+        "sys.stdout" => crate::files::sys_file(1),
+        "sys.stderr" => crate::files::sys_file(2),
         "sys.argv" => ARGV.with(|a| {
             a.borrow_mut()
                 .get_or_insert_with(|| {
@@ -85,8 +53,26 @@ pub fn attr(name: &str, script: &str) -> Value {
                 })
                 .clone()
         }),
-        _ => Value::None,
+        other => crate::os::attr(&crate::os::canonical(other)).unwrap_or(Value::None),
     }
+}
+
+/// `sys.stdout = f` and the like: the only module attributes a program
+/// can assign (0.7.0).
+pub fn set_attr(name: &str, v: Value, line: u32) -> PyResult<()> {
+    let i = match name {
+        "sys.stdin" => 0,
+        "sys.stdout" => 1,
+        "sys.stderr" => 2,
+        _ => {
+            return Err(PyErr::new(
+                ErrorKind::TypeError,
+                "read-only attribute",
+                line,
+            ));
+        }
+    };
+    crate::files::set_sys_file(i, v, line)
 }
 
 const ATOI_ERROR: &str = "non-integer argument to string.atoi";
@@ -475,7 +461,7 @@ pub fn call(name: &str, args: &[Value], line: u32) -> PyResult<Value> {
             args.first().cloned(),
             line,
         )),
-        _ => Err(bad(line)),
+        other => crate::os::call(&crate::os::canonical(other), args, line),
     }
 }
 

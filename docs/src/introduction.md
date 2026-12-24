@@ -60,9 +60,16 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## In development: 0.7.0
+
+The `wip` branch is building 0.7.0: file objects and `open`, `sys.stdin`,
+`sys.stdout` and `sys.stderr`, `raw_input`, and the modules `os`, `posix`,
+`os.path`, `stat`, `time`, `getopt`, `glob` and `fnmatch`, all in dynamic
+mode.
+
 ## New in 0.6.0
 
-0.6.0 adds `lambda`, `map`, `filter`, `reduce`
+0.6.0 added `lambda`, `map`, `filter`, `reduce`
 and `apply`, built-in functions as values, `*args`, tuple parameters,
 unpacking (`a, b = b, a`) and `del`, all in dynamic mode.
 

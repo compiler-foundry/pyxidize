@@ -163,6 +163,19 @@ pub fn call_builtin(name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> 
                 value::pow(&args[0], &args[1], line)
             };
         }
+        "open" => {
+            return match args.as_slice() {
+                [n, m] => crate::os::open(n, m, line),
+                _ => Err(value::bad_argument(line)),
+            };
+        }
+        "raw_input" => {
+            return match args.as_slice() {
+                [] => crate::os::raw_input(None, line),
+                [p] => crate::os::raw_input(Some(p), line),
+                _ => crate::os::raw_input(Some(&Value::tuple(args.clone())), line),
+            };
+        }
         _ => {}
     }
     let arg = match args.len() {

@@ -37,6 +37,8 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
     ("fmt.rs", include_str!("../runtime/fmt.rs")),
     ("func.rs", include_str!("../runtime/func.rs")),
     ("modules.rs", include_str!("../runtime/modules.rs")),
+    ("files.rs", include_str!("../runtime/files.rs")),
+    ("os.rs", include_str!("../runtime/os.rs")),
 ];
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
@@ -425,10 +427,17 @@ struct Gen<'a> {
     has_classes: bool,
 }
 
+/// `os.path.walk` (or `posixpath.walk`), which calls a function value.
+pub fn is_walk(name: &str) -> bool {
+    name == "os.path.walk" || name == "posixpath.walk"
+}
+
 /// Whether evaluating the expression touches the execution context
 /// (calls a Python function or reads a shared global).
 fn uses_cx(e: &tir::Expr) -> bool {
     match &e.kind {
+        // os.path.walk calls the function it is given.
+        ExprKind::ModuleCall { name, .. } if is_walk(name) => true,
         ExprKind::CallFunction { .. }
         | ExprKind::CallValue { .. }
         | ExprKind::CallMethod { .. }
@@ -893,7 +902,10 @@ impl<'a> Gen<'a> {
                 let assign = self.assign_to(var, value);
                 self.w.line(&assign);
             }
-            Target::Attr { .. } | Target::Tuple { .. } | Target::List { .. } => {
+            Target::Attr { .. }
+            | Target::ModuleAttr { .. }
+            | Target::Tuple { .. }
+            | Target::List { .. } => {
                 unreachable!("attributes and unpacking compile in dynamic mode only (D27)")
             }
             Target::Item { seq, index } => {

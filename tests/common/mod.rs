@@ -158,12 +158,60 @@ pub fn build_and_run_with_modules(
     )
     .unwrap_or_else(|e| panic!("build failed: {e}\n--- main.rs ---\n{}", project.main_rs()));
     let output = Command::new(&out.binary).output().expect("run binary");
+    run_of(output)
+}
+
+fn run_of(output: std::process::Output) -> Run {
     Run {
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         raw: output.stdout.clone(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         code: output.status.code(),
     }
+}
+
+/// Builds a program and runs it in `dir` (created empty) with arguments
+/// and standard input (0.7.0: files, `sys.argv`, `raw_input`).
+pub fn build_and_run_io(name: &str, src: &str, args: &[&str], stdin: &str) -> (Run, PathBuf) {
+    use std::io::Write;
+    let source = SourceFile::new(format!("{name}.py"), src);
+    let project = pyxidize::compile_program(
+        &source,
+        &MapLoader(Vec::new()),
+        &BindingSet::new(),
+        pyxidize::semantics::Mode::Auto,
+        &GenOptions::default(),
+        &mut NoopObserver,
+    )
+    .unwrap_or_else(|d| panic!("compile failed:\n{}", d.render(&source)));
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("e2e");
+    let out = write_and_build(
+        &project,
+        &root.join(name),
+        &mut FsProjectWriter,
+        &mut CargoBuildHost::default(),
+        BuildProfile::Debug,
+    )
+    .unwrap_or_else(|e| panic!("build failed: {e}\n--- main.rs ---\n{}", project.main_rs()));
+    let work = root.join(format!("{name}-work"));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    let mut child = Command::new(&out.binary)
+        .args(args)
+        .current_dir(&work)
+        .env("TZ", "UTC")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("run binary");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    (run_of(child.wait_with_output().unwrap()), work)
 }
 
 pub fn run_ok(name: &str, src: &str) -> String {

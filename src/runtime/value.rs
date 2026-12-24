@@ -41,6 +41,8 @@ pub enum Value {
     /// A built-in function used as a value (0.6.0): `len`, or a built-in
     /// module's function by its qualified name, `string.upper`.
     Builtin(Rc<str>),
+    /// A file object (0.7.0): `open()`, `sys.stdout`, `posix.popen()`.
+    File(Rc<crate::files::FileObj>),
 }
 
 impl std::fmt::Debug for Value {
@@ -111,7 +113,7 @@ fn type_error(message: &str, line: u32) -> PyErr {
     PyErr::new(ErrorKind::TypeError, message, line)
 }
 
-fn bad_argument(line: u32) -> PyErr {
+pub fn bad_argument(line: u32) -> PyErr {
     type_error("illegal argument type for built-in operation", line)
 }
 
@@ -153,6 +155,7 @@ impl Value {
             Value::Func(_) => "function",
             Value::Method(_) => "instance method",
             Value::Builtin(_) => "builtin_function_or_method",
+            Value::File(_) => "file",
         }
     }
 
@@ -171,7 +174,8 @@ impl Value {
             | Value::Instance(_)
             | Value::Func(_)
             | Value::Method(_)
-            | Value::Builtin(_) => true,
+            | Value::Builtin(_)
+            | Value::File(_) => true,
         }
     }
 
@@ -497,6 +501,7 @@ pub fn compare(a: &Value, b: &Value) -> Ordering {
         (Value::Instance(x), Value::Instance(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
         (Value::Class(x), Value::Class(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
         (Value::Func(x), Value::Func(y)) => x.id.cmp(&y.id),
+        (Value::File(x), Value::File(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
         // Numbers of different kinds are coerced first.
         _ if a.is_number() && b.is_number() => match coerce(a, b) {
             Some(Num::I(x, y)) => x.cmp(&y),
@@ -775,6 +780,7 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::Class(c) => Key::Ptr(Rc::as_ptr(c) as *const u8 as usize),
         Value::Func(f) => Key::Func(f.id),
         Value::Builtin(b) => Key::Builtin(b.clone()),
+        Value::File(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
         Value::Method(_) => return Err(type_error("unhashable type", line)),
     })
 }
@@ -978,6 +984,7 @@ pub fn call_method(recv: &Value, name: &str, args: &[Value], line: u32) -> PyRes
             }
             _ => Err(attr_error()),
         },
+        Value::File(f) => crate::files::call_method(f, name, args, line),
         _ => Err(type_error("attribute-less object", line)),
     }
 }
@@ -1693,6 +1700,7 @@ impl Repr for Value {
                 format!("<built-in function {}>", b.rsplit('.').next().unwrap_or(b))
             }
             Value::Method(m) => format!("<method {}>", m.1.name),
+            Value::File(f) => crate::files::repr(f),
             Value::Float(f) => crate::fmt::float_repr(*f),
             Value::Str(s) => crate::repr_str(s),
             Value::List(l) => l.repr(),

@@ -3,6 +3,23 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased: 0.7.0 (in development on `wip`)
+
+Command-line tools. Profile `pyxidize-0.7`.
+
+- File objects: `open(name, mode)` and the methods `read`, `readline`,
+  `readlines`, `write`, `writelines`, `seek`, `tell`, `flush`, `fileno`,
+  `isatty` and `close`, buffered like stdio and closed when no longer used
+  (D35). `IOError` and `posix.error` carry `(errno, strerror)`.
+- `sys.stdin`, `sys.stdout` and `sys.stderr`; `print` writes to whatever
+  `sys.stdout` holds, with the soft space kept on the file. `raw_input`.
+- The modules `os` and `posix`, `os.path` (`posixpath`), `stat`, `time`,
+  `getopt`, `glob` and `fnmatch`, written in Rust from 1.0.1's sources
+  (D36); runtime `files.rs` and `os.rs`.
+- `E532` for assigning a module attribute other than the standard files;
+  `open(name)` gets a note that 1.0.1 needs the mode.
+- Examples `inventory.py` and the command-line tool `examples/cli/wc.py`.
+
 ## 0.6.0 (2026-12-24)
 
 Full functions. Profile `pyxidize-0.6`.

@@ -1,7 +1,8 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.6`, the profile of 0.6.0.
+`pyxidize-0.7`, the profile of 0.7.0 (in development on the `wip`
+branch).
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -593,9 +594,103 @@ These compile in dynamic mode; in typed mode each is `E410`.
 - **[profile]** D34: a name deleted inside a loop counts as unassigned
   everywhere in that loop and after it, so it is checked at run time there.
 
-## Not in 0.6.0
+## Files and the command line (0.7.0)
 
-`eval`/`exec`, keyword arguments, bitwise operators and shifts, `is`,
-special methods other than `__init__` and `__repr__`, the built-ins `max`,
-`min`, `cmp`, `repr` and `xrange`, and the rest of the standard library. The [roadmap](../project/roadmap.md) says when each
+These compile in dynamic mode; in typed mode each is `E410`.
+
+### File objects
+
+- **[1.0.1]** `open(name, mode)` opens a file as C's `fopen`, with the modes
+  `'r'`, `'w'`, `'a'`, `'r+'`, `'w+'` and `'a+'` (a `'b'` is ignored). 1.0.1
+  needs both arguments: `open(name)` is `E406`, with a note. A file that
+  cannot be opened raises `IOError` with the value `(errno, strerror)`,
+  as `IOError: (2, 'No such file or directory')`.
+- **[1.0.1]** The methods are those of `Objects/fileobject.c`: `read()` reads
+  to the end and `read(n)` at most n bytes; `readline()` keeps the newline
+  and `readline(n)` stops after n bytes; `readlines()` returns the rest as
+  a list; `write(s)`, `writelines(list)`, `seek(offset[, whence])`,
+  `tell()`, `flush()`, `fileno()`, `isatty()` and `close()`. Files have no
+  other attributes in 1.0.1. At the end of the file, reading gives `''`.
+- **[1.0.1]** Any method of a closed file but `close` raises
+  `ValueError: I/O operation on closed file`. Writing to a file opened for
+  reading is `IOError: (9, 'Bad file descriptor')`; reading a file opened
+  for writing gives `''`, as C's unchecked `fread`.
+- **[1.0.1]** A file prints as `<open file 'name', mode 'r' at ...>` (or
+  `closed`), compares and hashes by address, and is closed when the
+  program no longer uses it. Files are not sequences: loop over
+  `f.readlines()`, or call `f.readline()` until it returns `''`.
+- **[profile]** D35: reads and writes are buffered as by C's stdio, and every
+  open file is flushed when the program ends. Strings are byte strings
+  (D22): files are read and written byte for byte.
+
+### Standard input and output
+
+- **[1.0.1]** `sys.stdin`, `sys.stdout` and `sys.stderr` are file objects.
+  `print` writes to whatever `sys.stdout` holds, so `sys.stdout =
+  open('log', 'w')` sends `print` to the file; the soft space belongs to
+  the file, and `write()` clears it.
+- **[1.0.1]** `raw_input()` and `raw_input(prompt)` end an open `print`
+  line, write the prompt to `sys.stdout`, and read a line from `sys.stdin`
+  without its newline; at the end of the input they raise
+  `EOFError: EOF when reading a line`.
+- **[profile]** Only file objects can be assigned to `sys.stdin`,
+  `sys.stdout` and `sys.stderr` (1.0.1 also takes any object with a
+  `write` method); anything else is a `TypeError`. No other attribute of a
+  built-in module can be assigned (`E532`). Tracebacks go to the real
+  standard error.
+
+### `os`, `posix` and `os.path`
+
+- **[1.0.1]** `posix`, as `Modules/posixmodule.c`: `getcwd chdir listdir
+  mkdir(path, mode) rmdir unlink rename link symlink readlink stat lstat
+  chmod utime(path, (atime, mtime)) system popen(command, mode) getpid
+  getppid getuid geteuid getgid getegid getpgrp umask kill _exit`,
+  `environ` (a dictionary made at start-up; changing it does not change
+  the environment of commands) and `error`. A failure raises `posix.error`
+  with `(errno, strerror)`. `stat` gives the ten numbers `(mode, ino, dev,
+  nlink, uid, gid, size, atime, mtime, ctime)`; `listdir` includes `.` and
+  `..`, in the order the system gives; `system` and `popen` run the
+  command with `/bin/sh`, and `system` and a pipe's `close` give the wait
+  status (exit code times 256).
+- **[1.0.1]** `os`, as `Lib/os.py` on Unix: everything in `posix`, plus
+  `name` (`'posix'`), `curdir`, `pardir`, `sep` and `path`. `os.error` is
+  `posix.error`.
+- **[1.0.1]** `os.path` (also `import posixpath`), as `Lib/posixpath.py`:
+  `normcase isabs join(a, b) split splitext basename dirname commonprefix
+  exists isdir isfile islink samefile ismount walk expanduser expandvars
+  normpath`. As in 1.0.1, `splitext('a.tar.gz')` is `('a', '.tar.gz')`
+  (the first dot of the last part), `join` takes exactly two parts, and
+  `walk(top, func, arg)` calls `func(arg, dirname, names)`.
+- **[1.0.1]** `stat`, as `Lib/stat.py`: `ST_MODE` to `ST_CTIME`, the `S_IF*`
+  and permission constants, and `S_ISDIR`, `S_ISREG`, `S_ISLNK` and the
+  other tests.
+- **[profile]** `expanduser` expands `~` from `HOME`, but leaves `~user`
+  unchanged (that needs the `pwd` module). Process control (`fork`, the
+  `exec` family, `wait`, pipes and file descriptors) is not offered.
+
+### `time`, `getopt`, `glob` and `fnmatch`
+
+- **[1.0.1]** `time`, as `Modules/timemodule.c`: `time() sleep(secs)
+  millisleep(ms) millitimer() gmtime(t) localtime(t) asctime(tuple)
+  ctime(t) mktime(tuple)`, and `timezone`, `altzone`, `daylight` and
+  `tzname`. Time tuples are `(year, month, day, hour, minute, second,
+  weekday, yearday, isdst)` with January as 1, Monday as 0 and January 1
+  as day 1.
+- **[1.0.1]** `getopt.getopt(args, options)` as `Lib/getopt.py`: a list of
+  `(option, value)` pairs, with `''` for a flag, and the other arguments;
+  an unknown option or a missing value raises `getopt.error` (the string
+  `'getopt error'`) with a message.
+- **[1.0.1]** `glob.glob(pattern)` and `fnmatch.fnmatch(name, pattern)` with
+  `*`, `?`, `[abc]`, `[a-z]` and `[!abc]`; `glob` leaves out names that
+  start with a dot unless the pattern does, and returns names in the order
+  the system lists them.
+- **[profile]** D36: these modules are written in Rust from 1.0.1's sources,
+  not compiled from them; the time functions call the C library on Unix.
+
+## Not in 0.7.0
+
+`eval`/`exec` and `input`, keyword arguments, bitwise operators and shifts,
+`is`, special methods other than `__init__` and `__repr__`, the built-ins
+`max`, `min`, `cmp`, `repr`, `type` and `xrange`, process control in `os`,
+and the rest of the standard library. The [roadmap](../project/roadmap.md) says when each
 arrives.

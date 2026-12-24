@@ -13,15 +13,16 @@
 
 #![allow(dead_code)]
 
+pub mod files;
 pub mod fmt;
 pub mod func;
 pub mod long;
 pub mod modules;
+pub mod os;
 pub mod value;
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::io::{self, Write};
 use std::rc::Rc;
 
 /// The Python 1.0.1 exception classes a program can raise.
@@ -36,6 +37,7 @@ pub enum ErrorKind {
     TypeError,
     KeyError,
     AttributeError,
+    EOFError,
 }
 
 impl ErrorKind {
@@ -50,6 +52,7 @@ impl ErrorKind {
             ErrorKind::TypeError => "TypeError",
             ErrorKind::KeyError => "KeyError",
             ErrorKind::AttributeError => "AttributeError",
+            ErrorKind::EOFError => "EOFError",
         }
     }
 }
@@ -737,10 +740,11 @@ pub fn repr_str(s: &str) -> String {
     out
 }
 
-/// Standard output with Python 1.0.1's `softspace` rule for `print`.
+/// `print`'s output, with Python 1.0.1's `softspace` rule. Since 0.7.0 it
+/// writes to whatever `sys.stdout` holds, and the soft space belongs to
+/// that file object, as in 1.0.1.
 pub struct Out {
-    writer: io::BufWriter<io::Stdout>,
-    softspace: bool,
+    _private: (),
 }
 
 impl Default for Out {
@@ -751,36 +755,32 @@ impl Default for Out {
 
 impl Out {
     pub fn new() -> Self {
-        Out {
-            writer: io::BufWriter::new(io::stdout()),
-            softspace: false,
-        }
+        Out { _private: () }
     }
 
     fn write(&mut self, text: &str) {
-        // A closed stdout is not an error the program can observe.
-        if text.is_ascii() {
-            let _ = self.writer.write_all(text.as_bytes());
-        } else {
-            // Byte strings: characters 0-255 are single bytes. Anything
-            // wider can only come from a binding; it is written as UTF-8.
-            let mut bytes = Vec::with_capacity(text.len());
-            let mut buf = [0u8; 4];
-            for c in text.chars() {
-                match u8::try_from(c as u32) {
-                    Ok(b) => bytes.push(b),
-                    Err(_) => bytes.extend_from_slice(c.encode_utf8(&mut buf).as_bytes()),
-                }
-            }
-            let _ = self.writer.write_all(&bytes);
-        }
+        // [profile] A failed write to the standard output (a closed file,
+        // a full disk) is not reported to the program.
+        files::with_stdout(|f| {
+            let _ = f.write_text(text, 0);
+        });
+    }
+
+    fn softspace(&self) -> bool {
+        files::with_stdout(|f| f.softspace())
+    }
+
+    fn set_softspace(&mut self, v: bool) {
+        files::with_stdout(|f| f.set_softspace(v))
     }
 
     fn space(&mut self) {
-        if self.softspace {
-            self.write(" ");
-        }
-        self.softspace = true;
+        files::with_stdout(|f| {
+            if f.softspace() {
+                let _ = f.write_text(" ", 0);
+            }
+            f.set_softspace(true);
+        });
     }
 
     /// One `print` item that is an int.
@@ -798,7 +798,7 @@ impl Out {
             && last.is_ascii_whitespace()
             && last != ' '
         {
-            self.softspace = false;
+            self.set_softspace(false);
         }
     }
 
@@ -826,14 +826,14 @@ impl Out {
     /// The newline at the end of a `print` without a trailing comma.
     pub fn newline(&mut self) {
         self.write("\n");
-        self.softspace = false;
+        self.set_softspace(false);
     }
 
     /// Ends a line left open by `print x,`.
     pub fn flushline(&mut self) {
-        if self.softspace {
+        if self.softspace() {
             self.write("\n");
-            self.softspace = false;
+            self.set_softspace(false);
         }
     }
 
@@ -863,6 +863,6 @@ impl Out {
     /// Called once when the program ends.
     pub fn finish(&mut self) {
         self.flushline();
-        let _ = self.writer.flush();
+        files::flush_all();
     }
 }
