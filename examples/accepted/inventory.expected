@@ -1,0 +1,11 @@
+Stock report
+============
+apples    12   6.00
+pears      0   0.00
+figs      30   7.50
+total 13.50
+files: ['report.txt', 'stock.txt']
+size of the data file: 41 bytes
+leftover arguments: ['extra']
+stamped Wed Jan 26 12:00:00 1994
+cleaned up: 1

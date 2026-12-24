@@ -76,9 +76,9 @@ Ranges:
 | E403 | An ambiguous `*`: it could be int × int, str × int, int × str, list × int or int × list. |
 | E404 | None (a procedure's result) used where a value is needed. |
 | E405 | Indexing, slicing, `len()`, `in` or a `for` loop on a value that is neither a string nor a list. |
-| E406 | Wrong number of arguments. |
-| E407 | A method that neither lists nor dictionaries have (strings have no methods in 1.0.1). |
-| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins; since 0.5.0 classes, attributes, function values and the built-in modules; since 0.6.0 `lambda`, `map`, `filter`, `reduce`, `apply`, `*args`, tuple parameters, unpacking, `del` and built-ins as values), when typed mode was requested. |
+| E406 | Wrong number of arguments. For `open(name)`, a note says that 1.0.1 needs the mode too. |
+| E407 | In typed mode, a method that neither lists, dictionaries nor files have (strings have no methods in 1.0.1). |
+| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins; since 0.5.0 classes, attributes, function values and the built-in modules; since 0.6.0 `lambda`, `map`, `filter`, `reduce`, `apply`, `*args`, tuple parameters, unpacking, `del` and built-ins as values; since 0.7.0 `open`, `raw_input`, file methods and the modules os, posix, posixpath, stat, time, getopt, glob and fnmatch), when typed mode was requested. |
 
 In auto mode (the default), `E310`, `E401` to `E405` and `E410` do not stop
 the program: it is compiled in dynamic mode instead, where these problems
@@ -124,5 +124,6 @@ never reused.
 | E529 | A name a module does not define (`from m import x`, `string.nothere`) |
 | E530 | An import cycle between the program's modules |
 | E531 | Errors inside an imported module (its own messages follow as notes) |
+| E532 | Assigning a built-in module's attribute other than `sys.stdin`, `sys.stdout` and `sys.stderr` (`sys.argv = []`), or deleting one |
 
 Each `E5xx` also produces an `unsupported_construct` event.

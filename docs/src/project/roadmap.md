@@ -89,6 +89,9 @@ variables, and old scripts pass them in by hand.
 
 ## 0.7.0: command-line tools
 
+Released on 2026-12-24, with `raw_input`, `os.path`, `stat` and `fnmatch`
+too.
+
 - File objects: `open()`, `read()`, `readline()`, `readlines()`, `write()`
   and `close()`.
 - `sys.argv`, `sys.stdin`, `sys.stdout`, `sys.stderr` and `sys.exit()`.

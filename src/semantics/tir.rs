@@ -230,6 +230,10 @@ pub enum Target {
         seq: Expr,
         index: Expr,
     },
+    /// `sys.stdout = f` (0.7.0): an assignable built-in module attribute.
+    ModuleAttr {
+        name: String,
+    },
     /// `seq[lower:upper] = value` on a list.
     Slice {
         seq: Expr,
@@ -250,7 +254,7 @@ impl Target {
     /// Expressions the target evaluates, in order.
     pub fn exprs(&self) -> Vec<&Expr> {
         match self {
-            Target::Var { .. } => Vec::new(),
+            Target::Var { .. } | Target::ModuleAttr { .. } => Vec::new(),
             Target::Attr { object, .. } => vec![object],
             Target::Item { seq, index } => vec![seq, index],
             Target::Slice { seq, lower, upper } => {
@@ -278,7 +282,7 @@ impl Target {
 
     pub fn exprs_mut(&mut self) -> Vec<&mut Expr> {
         match self {
-            Target::Var { .. } => Vec::new(),
+            Target::Var { .. } | Target::ModuleAttr { .. } => Vec::new(),
             Target::Attr { object, .. } => vec![object],
             Target::Item { seq, index } => vec![seq, index],
             Target::Slice { seq, lower, upper } => {
@@ -322,6 +326,11 @@ pub enum Builtin {
     /// `reduce(f, s)` or `reduce(f, s, initial)`.
     Reduce,
     Apply,
+    // Files (0.7.0, dynamic mode only).
+    /// `open(name, mode)`: 1.0.1 needs both.
+    Open,
+    /// `raw_input()` or `raw_input(prompt)`.
+    RawInput,
 }
 
 impl Builtin {
@@ -345,6 +354,8 @@ impl Builtin {
             "filter" => Some(Builtin::Filter),
             "reduce" => Some(Builtin::Reduce),
             "apply" => Some(Builtin::Apply),
+            "open" => Some(Builtin::Open),
+            "raw_input" => Some(Builtin::RawInput),
             _ => None,
         }
     }
@@ -369,6 +380,8 @@ impl Builtin {
             Builtin::Filter => "filter",
             Builtin::Reduce => "reduce",
             Builtin::Apply => "apply",
+            Builtin::Open => "open",
+            Builtin::RawInput => "raw_input",
         }
     }
 
@@ -399,7 +412,10 @@ impl Builtin {
         match self {
             Builtin::Range => 1..=3,
             Builtin::Round => 1..=2,
-            Builtin::Divmod | Builtin::Pow | Builtin::Filter | Builtin::Apply => 2..=2,
+            Builtin::Divmod | Builtin::Pow | Builtin::Filter | Builtin::Apply | Builtin::Open => {
+                2..=2
+            }
+            Builtin::RawInput => 0..=1,
             Builtin::Reduce => 2..=3,
             Builtin::Map => 2..=usize::MAX,
             _ => 1..=1,

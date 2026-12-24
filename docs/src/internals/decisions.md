@@ -297,6 +297,34 @@ errors, since `del` is dynamic mode only. In auto mode, a program that
 needs dynamic mode now reports the errors dynamic mode finds rather than
 typed mode's.
 
+## D35. Files buffer like stdio, and `print` follows `sys.stdout`
+
+Decided 2026-12-24, for 0.7.0. A 1.0.1 file object is a C `FILE *`. Pyxidize
+keeps a read buffer and a write buffer per file, flushes or seeks back when
+a program switches between reading and writing, writes `sys.stderr` at
+once, and flushes every open file when the program ends (C's `exit` does
+the same). A file is closed when the program no longer holds it, as with
+1.0.1's reference counting. `print` and expression statements write to
+whatever `sys.stdout` holds and keep the soft space on that file object, so
+`sys.stdout = f` redirects them and `f.write()` clears the soft space, as in
+`writeobject` and `softspace`. Only file objects can stand in for the
+standard files; 1.0.1 also calls a `write` method of any object, which
+needs calls from the runtime into the program and can come later.
+
+## D36. The command-line modules are written in Rust from 1.0.1's sources
+
+Decided 2026-12-24, for 0.7.0. `os.py`, `posixpath.py`, `stat.py`,
+`getopt.py`, `glob.py` and `fnmatch.py` are Python in 1.0.1, and `posix`
+and `time` are C. Pyxidize writes all of them in its runtime, following
+those sources line by line, rather than compiling the Python ones: they
+need `regex`, `try` on module import and other features the profile does
+not have yet, and a native version builds into every program without extra
+files. `os.x` is `posix.x` and `os.path.x` is `posixpath.x`. The runtime
+stays free of dependencies (generated programs must build offline), so
+`time` and a few `posix` calls (`umask`, the user ids) declare the C
+functions they need, on Unix only. Process control (`fork`, `exec`, `wait`,
+descriptors) is left out.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

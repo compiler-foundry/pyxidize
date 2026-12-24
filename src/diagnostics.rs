@@ -5,7 +5,7 @@
 //! - `E2xx` syntax that is not Python 1.0.1,
 //! - `E3xx` names and scopes,
 //! - `E4xx` types,
-//! - `E5xx` valid Python 1.0.1 outside the 0.6.0 profile,
+//! - `E5xx` valid Python 1.0.1 outside the 0.7.0 profile,
 //! - `E6xx` external bindings.
 //!
 //! The full catalogue is in `docs/src/language/diagnostics.md`.
@@ -118,6 +118,11 @@ impl Diagnostics {
 
     pub fn extend(&mut self, other: Diagnostics) {
         self.items.extend(other.items);
+    }
+
+    /// The diagnostic pushed last, to add a note to it.
+    pub fn last_mut(&mut self) -> Option<&mut Diagnostic> {
+        self.items.last_mut()
     }
 
     pub fn has_errors(&self) -> bool {

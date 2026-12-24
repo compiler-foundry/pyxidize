@@ -59,6 +59,21 @@ pub fn analyze<O: Observer>(
 /// in auto mode they send the program to dynamic mode instead.
 /// Python 1.0.1's built-in exceptions (`Python/bltinmodule.c`,
 /// `initerrors`): string objects that hold their own names.
+/// The methods of a file object in Python 1.0.1 (`Objects/fileobject.c`).
+const FILE_METHODS: &[&str] = &[
+    "close",
+    "flush",
+    "fileno",
+    "isatty",
+    "read",
+    "readline",
+    "readlines",
+    "seek",
+    "tell",
+    "write",
+    "writelines",
+];
+
 pub const BUILTIN_EXCEPTIONS: &[&str] = &[
     "AccessError",
     "AttributeError",
@@ -352,7 +367,7 @@ impl<'m> Analyzer<'m> {
     fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, note: &str) {
         let mut d = Diagnostic::error(
             code,
-            format!("{construct}: valid Python 1.0.1, but outside the 0.6.0 profile"),
+            format!("{construct}: valid Python 1.0.1, but outside the 0.7.0 profile"),
             span,
         );
         if !note.is_empty() {
@@ -380,7 +395,7 @@ impl<'m> Analyzer<'m> {
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.6.0 profile"),
+                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.7.0 profile"),
                 construct,
                 code: code.to_string(),
                 location: span.into(),
@@ -590,7 +605,7 @@ impl<'m> Analyzer<'m> {
                                 &format!("importing your own module `{}`", n.id),
                                 "E528",
                                 n.span,
-                                "the built-in modules are string, math and sys; your own modules are found next to the program",
+                                "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob and fnmatch; your own modules are found next to the program",
                             );
                         }
                     }
@@ -601,7 +616,7 @@ impl<'m> Analyzer<'m> {
                             &format!("importing your own module `{}`", module.id),
                             "E528",
                             module.span,
-                            "the built-in modules are string, math and sys; your own modules are found next to the program",
+                            "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob and fnmatch; your own modules are found next to the program",
                         );
                     } else {
                         match names {
@@ -1500,6 +1515,18 @@ impl<'m> Analyzer<'m> {
                 if !self.dynamic {
                     self.needs_dynamic("attribute assignment", *span);
                 }
+                if let Some(q) = self.module_member(object, &name.id, ctx) {
+                    if modules::is_assignable(&q) {
+                        return Some(tir::Target::ModuleAttr { name: q });
+                    }
+                    self.unsupported(
+                        &format!("assigning `{q}`"),
+                        "E532",
+                        *span,
+                        "of the built-in modules' attributes, only sys.stdin, sys.stdout and sys.stderr can be assigned",
+                    );
+                    return None;
+                }
                 let object = self.lower_expr(object, ctx);
                 Some(tir::Target::Attr {
                     object,
@@ -1597,10 +1624,21 @@ impl<'m> Analyzer<'m> {
                 self.note_assignment(ctx, &var);
                 tir::Target::Var { var }
             }
-            ast::Target::Attr { object, name, .. } => tir::Target::Attr {
-                object: self.lower_expr(object, ctx),
-                name: name.id.clone(),
-            },
+            ast::Target::Attr { object, name, span } => {
+                if let Some(q) = self.module_member(object, &name.id, ctx) {
+                    self.unsupported(
+                        &format!("deleting `{q}`"),
+                        "E532",
+                        *span,
+                        "the attributes of the built-in modules cannot be deleted",
+                    );
+                    return None;
+                }
+                tir::Target::Attr {
+                    object: self.lower_expr(object, ctx),
+                    name: name.id.clone(),
+                }
+            }
             ast::Target::Item { seq, index, .. } => tir::Target::Item {
                 seq: self.lower_expr(seq, ctx),
                 index: self.lower_expr(index, ctx),
@@ -2010,6 +2048,19 @@ impl<'m> Analyzer<'m> {
     /// `m.name` where `m` is an imported built-in module: the qualified
     /// name.
     fn module_member(&mut self, object: &ast::Expr, name: &str, ctx: Ctx) -> Option<String> {
+        // `os.path.join`: the `path` of `os` is the module `posixpath`.
+        if let ast::ExprKind::Attr {
+            object: inner,
+            name: sub,
+        } = &object.kind
+            && sub.id == "path"
+            && let ast::ExprKind::Name { id } = &inner.kind
+            && id == "os"
+            && self.module_aliases.contains(id)
+            && self.resolve_var(id, ctx).is_none()
+        {
+            return Some(format!("os.path.{name}"));
+        }
         let ast::ExprKind::Name { id } = &object.kind else {
             return None;
         };
@@ -2094,6 +2145,12 @@ impl<'m> Analyzer<'m> {
         }
         if self.has_classes && ListMethod::from_name(&method.id).is_none() {
             self.needs_dynamic("method calls on instances", method.span);
+            let slot = self.new_slot();
+            return self.mk(tir::ExprKind::NoneValue, slot, span);
+        }
+        if ListMethod::from_name(&method.id).is_none() && FILE_METHODS.contains(&method.id.as_str())
+        {
+            self.needs_dynamic("file methods", method.span);
             let slot = self.new_slot();
             return self.mk(tir::ExprKind::NoneValue, slot, span);
         }
@@ -2426,6 +2483,13 @@ impl<'m> Analyzer<'m> {
                     );
                 } else {
                     arity_error(self, *arity.start());
+                }
+                if builtin == Builtin::Open
+                    && let Some(d) = self.diags.last_mut()
+                {
+                    *d = d.clone().with_note(
+                        "Python 1.0.1's open() needs the mode too: open(name, 'r'), 'w', 'a', 'r+', 'w+' or 'a+'",
+                    );
                 }
             } else if builtin.is_dynamic_only() {
                 // Checked at run time.

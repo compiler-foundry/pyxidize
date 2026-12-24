@@ -133,6 +133,37 @@ Output:
 {{#include ../../../examples/accepted/functional.expected}}
 ```
 
+### `inventory.py`
+
+Files, `sys.stdout` redirection, `getopt`, `glob`, `os` and `time`
+(0.7.0). A list unpacks only into a list target
+in 1.0.1, hence `[name, count, price] = ...`.
+
+```python
+{{#include ../../../examples/accepted/inventory.py}}
+```
+
+Output:
+
+```text
+{{#include ../../../examples/accepted/inventory.expected}}
+```
+
+### A command-line tool: `wc.py`
+
+`examples/cli/wc.py` counts lines, words and characters like the Unix
+`wc`, from files named on the command line or from standard input:
+
+```text
+pyxidize build examples/cli/wc.py --out-dir wc
+printf 'hello world\n' | wc/target/release/wc
+wc/target/release/wc -l README.md CHANGELOG.md
+```
+
+```python
+{{#include ../../../examples/cli/wc.py}}
+```
+
 ### A program with its own module
 
 `examples/modules/report.py` imports `examples/modules/geometry.py`; build
@@ -234,7 +265,7 @@ Each of these stops with the diagnostics named, in every mode. Run
 {{#include ../../../examples/rejected/not_python_1.py}}
 ```
 
-### `unsupported.py` (E510, E512, E516)
+### `unsupported.py` (E512, E515, E516)
 
 ```python
 {{#include ../../../examples/rejected/unsupported.py}}

@@ -511,6 +511,11 @@ impl<'a> Gen<'a> {
                 self.w
                     .line(&format!("pv::setattr(&{o}, {name:?}, {value}, {line})?;"));
             }
+            Target::ModuleAttr { name } => {
+                self.w.line(&format!(
+                    "pyxidize_rt::modules::set_attr({name:?}, {value}, {line})?;"
+                ));
+            }
             Target::Item { seq, index } => {
                 let s = self.d_value(seq);
                 let i = self.d_value(index);
@@ -565,6 +570,7 @@ impl<'a> Gen<'a> {
                     }
                 }
             },
+            Target::ModuleAttr { .. } => unreachable!("`del` of a module attribute is rejected"),
             Target::Attr { object, name } => {
                 let o = self.d_value(object);
                 self.w
@@ -763,6 +769,13 @@ impl<'a> Gen<'a> {
                     Builtin::Round => format!("pv::round(&[{}], {line})?", vals.join(", ")),
                     Builtin::Hex => format!("pv::hex_oct(&{}, 16, {line})?", vals[0]),
                     Builtin::Oct => format!("pv::hex_oct(&{}, 8, {line})?", vals[0]),
+                    Builtin::Open => {
+                        format!("pyxidize_rt::os::open(&{}, &{}, {line})?", vals[0], vals[1])
+                    }
+                    Builtin::RawInput => match vals.first() {
+                        Some(p) => format!("pyxidize_rt::os::raw_input(Some(&{p}), {line})?"),
+                        None => format!("pyxidize_rt::os::raw_input(None, {line})?"),
+                    },
                     Builtin::Map | Builtin::Filter | Builtin::Reduce | Builtin::Apply => {
                         // The arguments first, then the call, which lends
                         // `cx` to each call of the function value.
@@ -877,6 +890,12 @@ impl<'a> Gen<'a> {
                     let t = self.tmp("a");
                     lets.push_str(&format!("let {t} = {v}; "));
                     names.push(t);
+                }
+                if super::is_walk(name) {
+                    return format!(
+                        "{{ {lets}pyxidize_rt::os::walk(&{}, &{}, &{}, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, {line}), {line})? }}",
+                        names[0], names[1], names[2]
+                    );
                 }
                 format!(
                     "{{ {lets}pyxidize_rt::modules::call({name:?}, &[{}], {line})? }}",

@@ -59,7 +59,6 @@ impl Profile {
         summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples, dictionaries, exceptions, floats, long integers, % formatting, classes and modules",
     };
 
-    /// The profile this release compiles with.
     /// The profile of 0.6.0: 0.5 plus lambda, map, filter, reduce, apply,
     /// `*args`, tuple parameters, `del` and unpacking.
     pub const V0_6: Profile = Profile {
@@ -68,7 +67,17 @@ impl Profile {
         summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples, dictionaries, exceptions, floats, long integers, % formatting, classes, modules, lambda and functions as values",
     };
 
-    pub const CURRENT: Profile = Profile::V0_6;
+    /// The profile of 0.7.0: 0.6 plus file objects, `open`, `raw_input`,
+    /// `sys.stdin`/`stdout`/`stderr` and the modules os, posix, os.path,
+    /// stat, time, getopt, glob and fnmatch.
+    pub const V0_7: Profile = Profile {
+        name: "pyxidize-0.7",
+        python: "1.0.1",
+        summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples, dictionaries, exceptions, floats, long integers, % formatting, classes, modules, lambda, functions as values, files and the command-line modules",
+    };
+
+    /// The profile this release compiles with.
+    pub const CURRENT: Profile = Profile::V0_7;
 }
 
 impl Default for Profile {
