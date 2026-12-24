@@ -93,9 +93,9 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
-## In development: 0.7.0
+## New in 0.7.0
 
-The `wip` branch is building 0.7.0, command-line tools:
+0.7.0 adds command-line tools:
 
 - **Files:** `open(name, mode)`, `read`, `readline`, `readlines`, `write`,
   `seek` and the other file methods, with 1.0.1's `IOError` values.
@@ -286,7 +286,7 @@ script:
   `apply()`, `*args`, tuple parameters, `global`, `del` and tuple
   unpacking. Scopes stay as in 1.0.1: a `lambda` cannot see the enclosing
   function's variables. (1.0.1 has no default argument values.)
-- **0.7.0, command-line tools (in development on `wip`):** file objects and `open()`, `sys.argv`,
+- **0.7.0, command-line tools (released 2026-12-24):** file objects and `open()`, `sys.argv`,
   `sys.stdin` and `sys.exit()`, `os` and `posix`, `time`, `getopt` and
   `glob`.
 - **0.8.0, text and binary data:** the old `regex` and `regsub` modules

@@ -136,7 +136,7 @@ Output:
 ### `inventory.py`
 
 Files, `sys.stdout` redirection, `getopt`, `glob`, `os` and `time`
-(0.7.0, in development on `wip`). A list unpacks only into a list target
+(0.7.0). A list unpacks only into a list target
 in 1.0.1, hence `[name, count, price] = ...`.
 
 ```python

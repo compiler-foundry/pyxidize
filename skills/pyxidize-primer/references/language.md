@@ -1,4 +1,4 @@
-# Language (0.6.0 profile, `pyxidize-0.6`; 0.7.0 `pyxidize-0.7` on `wip`)
+# Language (0.7.0 profile, `pyxidize-0.7`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -104,7 +104,7 @@ ASCII strings.
 - Tuple targets need tuples, list targets lists (1.0.1: `a, b = [1, 2]` is
   `TypeError: unpack non-tuple`). No default argument values in 1.0.1.
 
-## Files and the command line (0.7.0, `wip` only; dynamic mode)
+## Files and the command line (0.7.0; dynamic mode)
 
 - `open(name, mode)`: the mode is required in 1.0.1 (`open(name)` is E406).
   Methods: read([n]) readline([n]) readlines() write(s) writelines(list)
@@ -120,7 +120,7 @@ ASCII strings.
   from 1, Monday 0), `getopt.getopt(args, 'ab:')`, `glob.glob`,
   `fnmatch.fnmatch`. `listdir` includes `.` and `..`.
 
-## Rejected in 0.6.0
+## Rejected in 0.7.0
 
 `exec`, `access`, `is`, bitwise operators, nested or conditional `def`,
 `**` (1.0.1 has none; use `pow`). Not yet: `max`, `min`, `cmp`, `repr`,
