@@ -1,4 +1,4 @@
-# Language (0.5.0 profile, `pyxidize-0.5`; 0.6.0 `pyxidize-0.6` on `wip`)
+# Language (0.6.0 profile, `pyxidize-0.6`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -90,7 +90,7 @@ ASCII strings.
 - `string` (1.0.1 + strop: split, joinfields, atoi, find, ...), `math`,
   `sys.argv`, `sys.exit`.
 
-## Functions (0.6.0, `wip` only; dynamic mode)
+## Functions (0.6.0; dynamic mode)
 
 - `lambda params: expr` sees only its params, module names and built-ins (no
   nested scopes): pass outer values in as arguments, or E308.

@@ -121,7 +121,7 @@ Output:
 ### `functional.py`
 
 Functions as values: `lambda`, `map`, `filter`, `reduce`, `apply`, `*args`,
-tuple parameters, unpacking and `del` (0.6.0, in development on `wip`).
+tuple parameters, unpacking and `del` (0.6.0).
 
 ```python
 {{#include ../../../examples/accepted/functional.py}}

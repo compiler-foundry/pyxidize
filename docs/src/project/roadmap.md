@@ -73,7 +73,7 @@ With 0.5.0, most small and medium 1.0.1-era scripts should compile.
 
 ## 0.6.0: full functions
 
-In development on the `wip` branch; the items below work there.
+Released on 2026-12-24.
 
 - `lambda`, and the built-ins `map()`, `filter()`, `reduce()` and `apply()`.
 - `*args` (1.0.1 writes it as the last parameter: `def f(a, *rest):`) and
