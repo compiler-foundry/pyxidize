@@ -87,29 +87,35 @@ fn unsupported_constructs_are_named() {
         "E213",
     );
     assert_code("x = 1, 2\n", "E410");
-    assert_code("a, b = 1, 2\n", "E511");
+    assert_code("a, b = 1, 2\n", "E410");
     assert_code("x = 1.5\n", "E410");
     assert_code("x = 10L\n", "E410");
     assert_code("x = 1 | 2\n", "E516");
-    assert_code("f = lambda x: x\n", "E514");
+    assert_code("f = lambda x: x\n", "E410");
     assert_code("x = 1\ny = x.real\n", "E410");
     assert_code("if 1 is 2: pass\n", "E515");
-    assert_code("for i, j in x:\n    pass\n", "E511");
+    assert_code("x = []\nfor i, j in x:\n    pass\n", "E410");
     assert_code("for x[0] in y:\n    pass\n", "E525");
-    assert_code("del x\n", "E512");
+    assert_code("x = 1\ndel x\n", "E410");
+    assert_code("exec 'x = 1'\n", "E512");
+    assert_code("def f(*args):\n    pass\n", "E410");
+    assert_code("def f((a, b)):\n    pass\n", "E410");
+    assert_code("f = len\n", "E410");
+    assert_code("x = map(len, [])\n", "E410");
+    assert_code("y = map\n", "E524");
 }
 
 #[test]
 fn several_errors_are_reported_in_one_run() {
-    let found = codes("x = 2 ** 3\nx = lambda y: y\nexec 'z'\n");
+    let found = codes("x = 2 ** 3\nx = 1 | 2\nexec 'z'\n");
     assert!(found.contains(&"E204"));
-    assert!(found.contains(&"E514"));
+    assert!(found.contains(&"E516"));
     assert!(found.contains(&"E512"));
 }
 
 #[test]
 fn unsupported_constructs_produce_events() {
-    let source = SourceFile::new("t.py", "del x\nexec 'y'\n");
+    let source = SourceFile::new("t.py", "access x: public\nexec 'y'\n");
     let mut obs = CollectingObserver::new();
     let _ = pyxidize::parse(&source, &mut obs);
     let events: Vec<&CompilerEvent> = obs.of_kind("unsupported_construct").collect();
@@ -120,7 +126,7 @@ fn unsupported_constructs_produce_events() {
             location,
             ..
         } => {
-            assert_eq!(construct, "the `del` statement");
+            assert_eq!(construct, "the `access` statement");
             assert_eq!((location.line, location.column), (1, 1));
         }
         _ => unreachable!(),

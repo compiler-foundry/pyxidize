@@ -93,9 +93,23 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
+## New in 0.6.0
+
+0.6.0 adds full functions:
+
+- **`lambda`** and **`map`, `filter`, `reduce`, `apply`**, with built-in
+  functions as values (`map(len, words)`) and `sort` with a comparison
+  function.
+- **Parameters:** `*args` and tuple parameters (`def f((x, y)):`).
+- **Unpacking and `del`:** `a, b = b, a`, `for k, v in pairs:` and
+  `del x[i]`.
+
+Scopes stay as in 1.0.1: a `lambda` cannot see the variables of the
+function around it.
+
 ## New in 0.5.0
 
-0.5.0 adds programs:
+0.5.0 added programs:
 
 - **Classes:** methods, inheritance, class attributes, `__init__` and
   `__repr__`.
@@ -257,7 +271,7 @@ script:
   formatting.
 - **0.5.0, programs (released 2026-12-23):** classes and methods, `import` of your own modules,
   and a small standard library (`sys`, `string`, `math`).
-- **0.6.0, full functions:** `lambda`, `map()`, `filter()`, `reduce()` and
+- **0.6.0, full functions (released 2026-12-24):** `lambda`, `map()`, `filter()`, `reduce()` and
   `apply()`, `*args`, tuple parameters, `global`, `del` and tuple
   unpacking. Scopes stay as in 1.0.1: a `lambda` cannot see the enclosing
   function's variables. (1.0.1 has no default argument values.)

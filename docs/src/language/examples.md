@@ -118,6 +118,21 @@ Output:
 {{#include ../../../examples/accepted/bank.expected}}
 ```
 
+### `functional.py`
+
+Functions as values: `lambda`, `map`, `filter`, `reduce`, `apply`, `*args`,
+tuple parameters, unpacking and `del` (0.6.0).
+
+```python
+{{#include ../../../examples/accepted/functional.py}}
+```
+
+Output:
+
+```text
+{{#include ../../../examples/accepted/functional.expected}}
+```
+
 ### A program with its own module
 
 `examples/modules/report.py` imports `examples/modules/geometry.py`; build

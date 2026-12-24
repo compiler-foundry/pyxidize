@@ -109,6 +109,15 @@ pub fn analyze_with<O: Observer>(
                 );
                 analyze_once(module, bindings, true, Some(reason), observer)
             }
+            // The program needs dynamic mode anyway: its real errors are
+            // the ones dynamic mode finds, without typed mode's noise.
+            Err(d) if d.iter().any(|x| x.code == "E410") => analyze_once(
+                module,
+                bindings,
+                true,
+                Some("the program needs the dynamic runtime".to_string()),
+                observer,
+            ),
             Err(d) => Err(d),
         },
     }
@@ -296,6 +305,9 @@ struct Analyzer<'m> {
     module_aliases: HashSet<String>,
     /// Names brought in by `from m import name`: name -> `m.name`.
     from_names: HashMap<String, String>,
+    /// Each `lambda` (by the address of its definition in the tree) and the
+    /// index of the function it is registered as.
+    lambda_index: HashMap<*const ast::FuncDef, usize>,
 }
 
 fn is_const_true(e: &tir::Expr) -> bool {
@@ -329,6 +341,7 @@ impl<'m> Analyzer<'m> {
             has_classes: false,
             module_aliases: HashSet::new(),
             from_names: HashMap::new(),
+            lambda_index: HashMap::new(),
         }
     }
 
@@ -339,7 +352,7 @@ impl<'m> Analyzer<'m> {
     fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, note: &str) {
         let mut d = Diagnostic::error(
             code,
-            format!("{construct}: valid Python 1.0.1, but outside the 0.5.0 profile"),
+            format!("{construct}: valid Python 1.0.1, but outside the 0.6.0 profile"),
             span,
         );
         if !note.is_empty() {
@@ -367,7 +380,7 @@ impl<'m> Analyzer<'m> {
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.5.0 profile"),
+                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.6.0 profile"),
                 construct,
                 code: code.to_string(),
                 location: span.into(),
@@ -630,6 +643,16 @@ impl<'m> Analyzer<'m> {
             let body = &self.funcs[i].def.body;
             self.reject_nested_defs(body, false);
         }
+        // Lambdas, anywhere: each is a function of its own.
+        let mut lambdas = Vec::new();
+        lambdas_in_block(&module.body, &mut lambdas);
+        for (n, def) in lambdas.into_iter().enumerate() {
+            let index = self.funcs.len();
+            self.register_def(def, None, Some(format!("lambda.{}", n + 1)));
+            if self.funcs.len() > index {
+                self.lambda_index.insert(def as *const ast::FuncDef, index);
+            }
+        }
         // Module variables: names assigned at module level, in order.
         let mut names = Vec::new();
         collect_assigned(&module.body, &mut names);
@@ -646,7 +669,7 @@ impl<'m> Analyzer<'m> {
         self.has_classes = true;
         for s in &class.body {
             match &s.kind {
-                ast::StmtKind::FuncDef(def) => self.register_def(def, Some(&class.name.id)),
+                ast::StmtKind::FuncDef(def) => self.register_def(def, Some(&class.name.id), None),
                 ast::StmtKind::Assign { targets, .. }
                     if targets
                         .iter()
@@ -665,15 +688,17 @@ impl<'m> Analyzer<'m> {
     }
 
     fn register_function(&mut self, def: &'m ast::FuncDef) {
-        self.register_def(def, None);
+        self.register_def(def, None, None);
     }
 
     /// A function, or with `class` a method, which is registered under
-    /// `Class.method` and so cannot be called by its bare name.
-    fn register_def(&mut self, def: &'m ast::FuncDef, class: Option<&str>) {
-        let qual = match class {
-            Some(c) => format!("{c}.{}", def.name.id),
-            None => def.name.id.clone(),
+    /// `Class.method` and so cannot be called by its bare name. A lambda
+    /// comes with its own `lambda.N` name.
+    fn register_def(&mut self, def: &'m ast::FuncDef, class: Option<&str>, lambda: Option<String>) {
+        let qual = match (class, lambda) {
+            (_, Some(q)) => q,
+            (Some(c), None) => format!("{c}.{}", def.name.id),
+            (None, None) => def.name.id.clone(),
         };
         let name = &qual;
         if self.func_index.contains_key(name) {
@@ -962,7 +987,12 @@ impl<'m> Analyzer<'m> {
                     orelse,
                 } => {
                     expr_names(iter, used);
-                    used.insert(target.id.clone());
+                    for e in target.exprs() {
+                        expr_names(e, used);
+                    }
+                    for n in target.names() {
+                        used.insert(n.id.clone());
+                    }
                     self.scan_globals(body, used, globals);
                     if let Some(body) = orelse {
                         self.scan_globals(body, used, globals);
@@ -982,8 +1012,8 @@ impl<'m> Analyzer<'m> {
                             for e in t.exprs() {
                                 expr_names(e, used);
                             }
-                            if let ast::Target::Name { name } = t {
-                                used.insert(name.id.clone());
+                            for n in t.names() {
+                                used.insert(n.id.clone());
                             }
                         }
                         self.scan_globals(&h.body, used, globals);
@@ -1020,6 +1050,9 @@ impl<'m> Analyzer<'m> {
 
     fn lower_function(&mut self, index: usize) -> tir::Function {
         let def = self.funcs[index].def;
+        if def.varargs && !self.dynamic {
+            self.needs_dynamic("`*args` parameters", def.header);
+        }
         let mut body = Vec::new();
         self.loop_depth = 0;
         for stmt in &def.body {
@@ -1053,6 +1086,7 @@ impl<'m> Analyzer<'m> {
             body,
             span: def.header,
             falls_off_end,
+            varargs: def.varargs,
         }
     }
 
@@ -1232,11 +1266,37 @@ impl<'m> Analyzer<'m> {
                 }
             }
             ast::StmtKind::For {
-                target,
+                target: for_target,
+                iter,
+                body,
+                orelse,
+            } if for_target.as_name().is_none() => {
+                // `for a, b in pairs:` (dynamic mode).
+                if !self.dynamic {
+                    self.needs_dynamic("tuple unpacking in `for` loops", for_target.span());
+                }
+                let seq = self.lower_expr(iter, ctx);
+                let slot = self.new_slot();
+                let item = self.mk(tir::ExprKind::NoneValue, slot, seq.span);
+                let target = self.lower_target(for_target, &item, ctx)?;
+                self.loop_depth += 1;
+                let body = self.lower_block(body, ctx);
+                self.loop_depth -= 1;
+                let orelse = orelse.as_ref().map(|b| self.lower_block(b, ctx));
+                tir::StmtKind::For {
+                    target,
+                    iter: tir::ForIter::Seq { seq: Box::new(seq) },
+                    body,
+                    orelse,
+                }
+            }
+            ast::StmtKind::For {
+                target: for_target,
                 iter,
                 body,
                 orelse,
             } => {
+                let target = for_target.as_name().expect("checked above");
                 let (var, slot) = self.resolve_var(&target.id, ctx)?;
                 let at = format!("line {}, column {}", iter.span.line, iter.span.column);
                 let iter = match self.range_args(iter) {
@@ -1297,11 +1357,23 @@ impl<'m> Analyzer<'m> {
                 self.loop_depth -= 1;
                 let orelse = orelse.as_ref().map(|b| self.lower_block(b, ctx));
                 tir::StmtKind::For {
-                    target: var,
+                    target: tir::Target::Var { var },
                     iter,
                     body,
                     orelse,
                 }
+            }
+            ast::StmtKind::Del { targets } => {
+                if !self.dynamic {
+                    self.needs_dynamic("`del` statements", span);
+                }
+                let mut lowered = Vec::new();
+                for t in targets {
+                    if let Some(t) = self.lower_del_target(t, ctx) {
+                        lowered.push(t);
+                    }
+                }
+                tir::StmtKind::Del { targets: lowered }
             }
             ast::StmtKind::FuncDef(_) => return None,
             ast::StmtKind::Import { names } => {
@@ -1466,6 +1538,22 @@ impl<'m> Analyzer<'m> {
                 );
                 Some(tir::Target::Item { seq, index })
             }
+            ast::Target::Tuple { items, span } | ast::Target::List { items, span } => {
+                if !self.dynamic {
+                    self.needs_dynamic("tuple unpacking", *span);
+                }
+                let mut lowered = Vec::new();
+                for t in items {
+                    let slot = self.new_slot();
+                    let item = self.mk(tir::ExprKind::NoneValue, slot, t.span());
+                    lowered.push(self.lower_target(t, &item, ctx)?);
+                }
+                Some(if matches!(t, ast::Target::Tuple { .. }) {
+                    tir::Target::Tuple { items: lowered }
+                } else {
+                    tir::Target::List { items: lowered }
+                })
+            }
             ast::Target::Slice {
                 seq,
                 lower,
@@ -1499,6 +1587,39 @@ impl<'m> Analyzer<'m> {
                 Some(tir::Target::Slice { seq, lower, upper })
             }
         }
+    }
+
+    /// A target of `del` (dynamic mode): checked at run time, no types.
+    fn lower_del_target(&mut self, t: &ast::Target, ctx: Ctx) -> Option<tir::Target> {
+        Some(match t {
+            ast::Target::Name { name } => {
+                let (var, _) = self.resolve_var(&name.id, ctx)?;
+                self.note_assignment(ctx, &var);
+                tir::Target::Var { var }
+            }
+            ast::Target::Attr { object, name, .. } => tir::Target::Attr {
+                object: self.lower_expr(object, ctx),
+                name: name.id.clone(),
+            },
+            ast::Target::Item { seq, index, .. } => tir::Target::Item {
+                seq: self.lower_expr(seq, ctx),
+                index: self.lower_expr(index, ctx),
+            },
+            ast::Target::Slice {
+                seq, lower, upper, ..
+            } => tir::Target::Slice {
+                seq: self.lower_expr(seq, ctx),
+                lower: lower.as_ref().map(|e| self.lower_expr(e, ctx)),
+                upper: upper.as_ref().map(|e| self.lower_expr(e, ctx)),
+            },
+            ast::Target::Tuple { items, .. } | ast::Target::List { items, .. } => {
+                let mut lowered = Vec::new();
+                for t in items {
+                    lowered.push(self.lower_del_target(t, ctx)?);
+                }
+                tir::Target::Tuple { items: lowered }
+            }
+        })
     }
 
     fn require_index(&mut self, index: &tir::Expr, at: &str) {
@@ -1536,14 +1657,11 @@ impl<'m> Analyzer<'m> {
                             self.mk(tir::ExprKind::ModuleAttr { name: q }, slot, span)
                         }
                         Some(modules::Member::Func(..)) => {
-                            self.unsupported(
-                                "a module function used as a value",
-                                "E524",
-                                span,
-                                "call it, as in string.atoi(s)",
-                            );
+                            if !self.dynamic {
+                                self.needs_dynamic("a module function used as a value", span);
+                            }
                             let slot = self.new_slot();
-                            self.mk(tir::ExprKind::NoneValue, slot, span)
+                            self.mk(tir::ExprKind::BuiltinRef { name: q }, slot, span)
                         }
                         None => {
                             self.error("E529", format!("module has no `{q}`"), span);
@@ -1840,6 +1958,40 @@ impl<'m> Analyzer<'m> {
                 let slot = self.new_slot();
                 self.mk(tir::ExprKind::Dict { pairs }, slot, span)
             }
+            ast::ExprKind::Lambda { def } => {
+                if !self.dynamic {
+                    self.needs_dynamic("`lambda` expressions", span);
+                }
+                let slot = self.new_slot();
+                match self.lambda_index.get(&(&**def as *const ast::FuncDef)) {
+                    Some(&index) => self.mk(
+                        tir::ExprKind::FuncRef {
+                            index,
+                            name: String::new(),
+                        },
+                        slot,
+                        span,
+                    ),
+                    // Not registered: an error was reported.
+                    None => self.mk(tir::ExprKind::NoneValue, slot, span),
+                }
+            }
+            ast::ExprKind::CallExpr { callee, args } => {
+                if !self.dynamic {
+                    self.needs_dynamic("calling the result of an expression", span);
+                }
+                let callee = self.lower_expr(callee, ctx);
+                let args = args.iter().map(|a| self.lower_expr(a, ctx)).collect();
+                let slot = self.new_slot();
+                self.mk(
+                    tir::ExprKind::CallValue {
+                        callee: Box::new(callee),
+                        args,
+                    },
+                    slot,
+                    span,
+                )
+            }
             ast::ExprKind::Repr { value } => {
                 let value = self.lower_expr(value, ctx);
                 self.not_none(&value, "a backquoted value");
@@ -1955,7 +2107,7 @@ impl<'m> Analyzer<'m> {
                 )
                 .with_note(format!("lists have {}", names.join(", ")))
                 .with_note("dictionaries have has_key, items, keys and values")
-                .with_note("strings have no methods in Python 1.0.1; the `string` module comes with `import` in 0.5.0"),
+                .with_note("strings have no methods in Python 1.0.1; use the `string` module (import string)"),
             );
             let slot = self.new_slot();
             return self.mk(tir::ExprKind::NoneValue, slot, span);
@@ -1966,12 +2118,7 @@ impl<'m> Analyzer<'m> {
         }
         let expected = match m {
             ListMethod::Sort if lowered.len() == 1 => {
-                self.unsupported(
-                    "sorting with a comparison function",
-                    "E524",
-                    span,
-                    "functions are not values in the 0.5.0 profile; `sort()` with no argument works",
-                );
+                self.needs_dynamic("sorting with a comparison function", span);
                 let slot = self.new_slot();
                 return self.mk(tir::ExprKind::NoneValue, slot, span);
             }
@@ -2047,13 +2194,7 @@ impl<'m> Analyzer<'m> {
             if modules::member(&q) == Some(modules::Member::Const) {
                 return self.mk(tir::ExprKind::ModuleAttr { name: q }, slot, span);
             }
-            self.unsupported(
-                "a module function used as a value",
-                "E524",
-                span,
-                "call it, as in atoi(s)",
-            );
-            return self.mk(tir::ExprKind::NoneValue, slot, span);
+            return self.mk(tir::ExprKind::BuiltinRef { name: q }, slot, span);
         }
         if BUILTIN_EXCEPTIONS.contains(&id) {
             // 1.0.1's built-in exceptions are strings holding their names.
@@ -2085,15 +2226,36 @@ impl<'m> Analyzer<'m> {
                 span,
             );
         }
+        if let Some(b) = Builtin::from_name(id)
+            && !b.calls_functions()
+        {
+            if !self.dynamic {
+                self.needs_dynamic("a built-in function used as a value", span);
+            }
+            return self.mk(
+                tir::ExprKind::BuiltinRef {
+                    name: id.to_string(),
+                },
+                slot,
+                span,
+            );
+        }
         if Builtin::from_name(id).is_some() || self.bindings.get(id).is_some() {
             self.unsupported(
-                "using a function as a value",
+                "using this function as a value",
                 "E524",
                 span,
-                "functions can only be called in the 0.5.0 profile",
+                "map, filter, reduce, apply and Rust bindings can only be called",
             );
         } else {
             let mut d = Diagnostic::error("E308", format!("name `{id}` is not defined"), span);
+            if let Ctx::Function(i) = ctx
+                && self.funcs[i].qual.starts_with("lambda.")
+            {
+                d = d.with_note(
+                    "a `lambda` sees only its parameters, the module's names and the built-ins: Python 1.0.1 has no nested scopes, so pass the value in as an argument",
+                );
+            }
             if id == "True" || id == "False" {
                 d = d.with_note(
                     "Python 1.0.1 has no True or False; truth values are the ints 1 and 0",
@@ -2164,7 +2326,22 @@ impl<'m> Analyzer<'m> {
                 );
             }
             let params: Vec<(String, usize)> = self.funcs[index].params.clone();
-            if params.len() != lowered.len() {
+            if self.funcs[index].def.varargs {
+                // `def f(a, *rest)`: checked here, packed by the generator.
+                let fixed = params.len() - 1;
+                if lowered.len() < fixed {
+                    self.error(
+                        "E406",
+                        format!(
+                            "`{name}` takes at least {fixed} argument{} but {} {} given",
+                            if fixed == 1 { "" } else { "s" },
+                            lowered.len(),
+                            if lowered.len() == 1 { "was" } else { "were" }
+                        ),
+                        span,
+                    );
+                }
+            } else if params.len() != lowered.len() {
                 arity_error(self, params.len());
             } else {
                 for (i, (arg, (pname, pslot))) in lowered.iter().zip(params.iter()).enumerate() {
@@ -2224,7 +2401,18 @@ impl<'m> Analyzer<'m> {
             let arity = builtin.arity();
             let arity_ok = arity.contains(&lowered.len());
             if !arity_ok {
-                if arity.start() != arity.end() {
+                if *arity.end() == usize::MAX {
+                    self.error(
+                        "E406",
+                        format!(
+                            "`{name}` takes at least {} arguments but {} {} given",
+                            arity.start(),
+                            lowered.len(),
+                            if lowered.len() == 1 { "was" } else { "were" }
+                        ),
+                        span,
+                    );
+                } else if arity.start() != arity.end() {
                     self.error(
                         "E406",
                         format!(
@@ -2646,9 +2834,22 @@ impl<'m> Analyzer<'m> {
                         }
                     }
                 }
+                tir::StmtKind::Del { targets } => {
+                    for t in targets {
+                        for e in t.exprs_mut() {
+                            self.finalize_expr(e);
+                        }
+                    }
+                }
                 tir::StmtKind::For {
-                    iter, body, orelse, ..
+                    iter,
+                    body,
+                    orelse,
+                    target,
                 } => {
+                    for e in target.exprs_mut() {
+                        self.finalize_expr(e);
+                    }
                     match iter {
                         tir::ForIter::Range { start, stop, step } => {
                             self.finalize_expr(start);
@@ -2805,11 +3006,15 @@ impl<'m> Analyzer<'m> {
             let params = self.funcs[i].params.clone();
             f.params = params
                 .iter()
-                .map(|(n, s)| tir::LocalVar {
-                    name: n.clone(),
-                    ty: self.ty(*s).unwrap_or(ValueType::None),
-                    mutable: self.assigned(&fname, n),
-                    checked: false,
+                .map(|(n, s)| {
+                    // A parameter that `del` may unassign (dynamic mode).
+                    let checked = self.maybe_unassigned.contains(&(fname.clone(), n.clone()));
+                    tir::LocalVar {
+                        name: n.clone(),
+                        ty: self.ty(*s).unwrap_or(ValueType::None),
+                        mutable: self.assigned(&fname, n) || checked,
+                        checked,
+                    }
                 })
                 .collect();
             let locals = self.funcs[i].locals.clone();
@@ -3051,12 +3256,12 @@ impl<'m> Analyzer<'m> {
 fn collect_assigned(stmts: &[ast::Stmt], out: &mut Vec<ast::Name>) {
     for s in stmts {
         match &s.kind {
-            ast::StmtKind::Assign { targets, .. } => {
+            ast::StmtKind::Assign { targets, .. } | ast::StmtKind::Del { targets } => {
                 for t in targets {
-                    if let ast::Target::Name { name } = t
-                        && !out.iter().any(|n| n.id == name.id)
-                    {
-                        out.push(name.clone());
+                    for name in t.names() {
+                        if !out.iter().any(|n| n.id == name.id) {
+                            out.push(name.clone());
+                        }
                     }
                 }
             }
@@ -3066,8 +3271,10 @@ fn collect_assigned(stmts: &[ast::Stmt], out: &mut Vec<ast::Name>) {
                 orelse,
                 ..
             } => {
-                if !out.iter().any(|n| n.id == target.id) {
-                    out.push(target.clone());
+                for name in target.names() {
+                    if !out.iter().any(|n| n.id == name.id) {
+                        out.push(name.clone());
+                    }
                 }
                 collect_assigned(body, out);
                 if let Some(b) = orelse {
@@ -3100,10 +3307,10 @@ fn collect_assigned(stmts: &[ast::Stmt], out: &mut Vec<ast::Name>) {
             } => {
                 collect_assigned(body, out);
                 for h in handlers {
-                    if let Some(ast::Target::Name { name }) = &h.target
-                        && !out.iter().any(|n| n.id == name.id)
-                    {
-                        out.push(name.clone());
+                    for name in h.target.iter().flat_map(|t| t.names()) {
+                        if !out.iter().any(|n| n.id == name.id) {
+                            out.push(name.clone());
+                        }
                     }
                     collect_assigned(&h.body, out);
                 }
@@ -3138,9 +3345,15 @@ fn collect_reads(stmts: &[ast::Stmt], out: &mut Vec<String>) {
                 }
             }
             ast::StmtKind::For {
-                iter, body, orelse, ..
+                iter,
+                target,
+                body,
+                orelse,
             } => {
                 expr_names(iter, &mut set);
+                for e in target.exprs() {
+                    expr_names(e, &mut set);
+                }
                 collect_reads(body, out);
                 if let Some(b) = orelse {
                     collect_reads(b, out);
@@ -3207,6 +3420,13 @@ fn stmt_shallow_reads(kind: &ast::StmtKind, out: &mut Vec<String>) {
             }
         }
         ast::StmtKind::Return { value: Some(v) } => expr_names(v, &mut set),
+        ast::StmtKind::Del { targets } => {
+            for t in targets {
+                for e in t.exprs() {
+                    expr_names(e, &mut set);
+                }
+            }
+        }
         ast::StmtKind::Raise { exc, value } => {
             expr_names(exc, &mut set);
             if let Some(v) = value {
@@ -3221,9 +3441,9 @@ fn stmt_shallow_reads(kind: &ast::StmtKind, out: &mut Vec<String>) {
 /// Names read or assigned by a simple statement.
 fn stmt_shallow_names(kind: &ast::StmtKind, out: &mut Vec<String>) {
     stmt_shallow_reads(kind, out);
-    if let ast::StmtKind::Assign { targets, .. } = kind {
+    if let ast::StmtKind::Assign { targets, .. } | ast::StmtKind::Del { targets } = kind {
         for t in targets {
-            if let ast::Target::Name { name } = t {
+            for name in t.names() {
                 out.push(name.id.clone());
             }
         }
@@ -3412,7 +3632,7 @@ fn da_reads(
                 format!("`{name}` may be used before it is assigned {where_}"),
                 span,
             )
-            .with_note("Python 1.0.1 would raise NameError here on some paths; the 0.5.0 profile rejects it at compile time"),
+            .with_note("Python 1.0.1 would raise NameError here on some paths; the profile rejects it at compile time"),
         );
     }
     for c in e.children() {
@@ -3442,10 +3662,35 @@ fn da_stmt(
                 for e in t.exprs() {
                     da_reads(e, state, tracked, report, diags);
                 }
-                if let (Some(set), tir::Target::Var { var }) = (state.as_mut(), t)
-                    && tracked(var)
-                {
-                    set.insert(var.name().to_string());
+                if let Some(set) = state.as_mut() {
+                    for var in t.vars() {
+                        if tracked(var) {
+                            set.insert(var.name().to_string());
+                        }
+                    }
+                }
+            }
+        }
+        tir::StmtKind::Del { targets } => {
+            for t in targets {
+                for e in t.exprs() {
+                    da_reads(e, state, tracked, report, diags);
+                }
+                for var in t.vars() {
+                    if !tracked(var) {
+                        continue;
+                    }
+                    // Deleting an unassigned name is a NameError: read it.
+                    let read = tir::Expr {
+                        kind: tir::ExprKind::Var { var: var.clone() },
+                        ty: ValueType::None,
+                        span: s.span,
+                        slot: 0,
+                    };
+                    da_reads(&read, state, tracked, report, diags);
+                    if let Some(set) = state.as_mut() {
+                        set.remove(var.name());
+                    }
                 }
             }
         }
@@ -3489,6 +3734,9 @@ fn da_stmt(
             orelse,
             infinite,
         } => {
+            // A name deleted in the body is unassigned from the second
+            // time round, and after the loop.
+            forget_deleted(state, body);
             da_reads(test, state, tracked, report, diags);
             let mut inner = state.clone();
             da_block(body, &mut inner, tracked, report, diags);
@@ -3516,11 +3764,17 @@ fn da_stmt(
                 }
                 tir::ForIter::Seq { seq } => da_reads(seq, state, tracked, report, diags),
             }
+            forget_deleted(state, body);
             let mut inner = state.clone();
-            if let Some(set) = inner.as_mut()
-                && tracked(target)
-            {
-                set.insert(target.name().to_string());
+            for e in target.exprs() {
+                da_reads(e, &inner, tracked, report, diags);
+            }
+            if let Some(set) = inner.as_mut() {
+                for var in target.vars() {
+                    if tracked(var) {
+                        set.insert(var.name().to_string());
+                    }
+                }
             }
             da_block(body, &mut inner, tracked, report, diags);
             if let Some(body) = orelse {
@@ -3560,9 +3814,11 @@ fn da_stmt(
             handlers,
             finally,
         } => {
-            let before = state.clone();
+            let mut before = state.clone();
             let mut after = before.clone();
             da_block(body, &mut after, tracked, report, diags);
+            // A handler or `finally` can start after a `del` in the body.
+            forget_deleted(&mut before, body);
             if let Some(fin) = finally {
                 // The finally suite can run after any part of the body, so
                 // only what was assigned before counts inside it.
@@ -3584,10 +3840,12 @@ fn da_stmt(
                         for e in t.exprs() {
                             da_reads(e, &hs, tracked, report, diags);
                         }
-                        if let (Some(set), tir::Target::Var { var }) = (hs.as_mut(), t)
-                            && tracked(var)
-                        {
-                            set.insert(var.name().to_string());
+                        if let Some(set) = hs.as_mut() {
+                            for var in t.vars() {
+                                if tracked(var) {
+                                    set.insert(var.name().to_string());
+                                }
+                            }
                         }
                     }
                     da_block(&h.body, &mut hs, tracked, report, diags);
@@ -3596,5 +3854,159 @@ fn da_stmt(
                 *state = result;
             }
         }
+    }
+}
+
+/// Takes out of `state` every name a `del` in `stmts` may delete.
+fn forget_deleted(state: &mut Option<BTreeSet<String>>, stmts: &[tir::Stmt]) {
+    let Some(set) = state.as_mut() else { return };
+    let mut deleted = Vec::new();
+    deleted_in(stmts, &mut deleted);
+    for name in deleted {
+        set.remove(&name);
+    }
+}
+
+fn deleted_in(stmts: &[tir::Stmt], out: &mut Vec<String>) {
+    for s in stmts {
+        match &s.kind {
+            tir::StmtKind::Del { targets } => {
+                for t in targets {
+                    out.extend(t.vars().into_iter().map(|v| v.name().to_string()));
+                }
+            }
+            tir::StmtKind::If { branches, orelse } => {
+                for (_, b) in branches {
+                    deleted_in(b, out);
+                }
+                if let Some(b) = orelse {
+                    deleted_in(b, out);
+                }
+            }
+            tir::StmtKind::While { body, orelse, .. } | tir::StmtKind::For { body, orelse, .. } => {
+                deleted_in(body, out);
+                if let Some(b) = orelse {
+                    deleted_in(b, out);
+                }
+            }
+            tir::StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                deleted_in(body, out);
+                for h in handlers {
+                    deleted_in(&h.body, out);
+                }
+                if let Some(b) = finally {
+                    deleted_in(b, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Every `lambda` in a block, outermost first, including those inside
+/// function, class and lambda bodies.
+fn lambdas_in_block<'m>(stmts: &'m [ast::Stmt], out: &mut Vec<&'m ast::FuncDef>) {
+    for s in stmts {
+        match &s.kind {
+            ast::StmtKind::Expr { value } => lambdas_in_expr(value, out),
+            ast::StmtKind::Assign { targets, value } => {
+                for t in targets {
+                    for e in t.exprs() {
+                        lambdas_in_expr(e, out);
+                    }
+                }
+                lambdas_in_expr(value, out);
+            }
+            ast::StmtKind::Del { targets } => {
+                for e in targets.iter().flat_map(|t| t.exprs()) {
+                    lambdas_in_expr(e, out);
+                }
+            }
+            ast::StmtKind::Print { items, .. } => {
+                for e in items {
+                    lambdas_in_expr(e, out);
+                }
+            }
+            ast::StmtKind::Return { value: Some(v) } => lambdas_in_expr(v, out),
+            ast::StmtKind::If { branches, orelse } => {
+                for (t, b) in branches {
+                    lambdas_in_expr(t, out);
+                    lambdas_in_block(b, out);
+                }
+                if let Some(b) = orelse {
+                    lambdas_in_block(b, out);
+                }
+            }
+            ast::StmtKind::While { test, body, orelse } => {
+                lambdas_in_expr(test, out);
+                lambdas_in_block(body, out);
+                if let Some(b) = orelse {
+                    lambdas_in_block(b, out);
+                }
+            }
+            ast::StmtKind::For {
+                target,
+                iter,
+                body,
+                orelse,
+            } => {
+                for e in target.exprs() {
+                    lambdas_in_expr(e, out);
+                }
+                lambdas_in_expr(iter, out);
+                lambdas_in_block(body, out);
+                if let Some(b) = orelse {
+                    lambdas_in_block(b, out);
+                }
+            }
+            ast::StmtKind::FuncDef(def) => lambdas_in_block(&def.body, out),
+            ast::StmtKind::ClassDef(class) => {
+                for b in &class.bases {
+                    lambdas_in_expr(b, out);
+                }
+                lambdas_in_block(&class.body, out);
+            }
+            ast::StmtKind::Raise { exc, value } => {
+                lambdas_in_expr(exc, out);
+                if let Some(v) = value {
+                    lambdas_in_expr(v, out);
+                }
+            }
+            ast::StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                lambdas_in_block(body, out);
+                for h in handlers {
+                    if let Some(spec) = &h.spec {
+                        lambdas_in_expr(spec, out);
+                    }
+                    for e in h.target.iter().flat_map(|t| t.exprs()) {
+                        lambdas_in_expr(e, out);
+                    }
+                    lambdas_in_block(&h.body, out);
+                }
+                if let Some(b) = finally {
+                    lambdas_in_block(b, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn lambdas_in_expr<'m>(e: &'m ast::Expr, out: &mut Vec<&'m ast::FuncDef>) {
+    if let ast::ExprKind::Lambda { def } = &e.kind {
+        out.push(def);
+        lambdas_in_block(&def.body, out);
+        return;
+    }
+    for c in e.children() {
+        lambdas_in_expr(c, out);
     }
 }

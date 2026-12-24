@@ -63,6 +63,10 @@ pub enum StmtKind {
     Global {
         names: Vec<Name>,
     },
+    /// `del a, b[i], c.x`: each target is deleted, left to right.
+    Del {
+        targets: Vec<Target>,
+    },
     /// `if`/`elif` branches in order, then the optional `else` suite.
     If {
         branches: Vec<(Expr, Vec<Stmt>)>,
@@ -75,7 +79,7 @@ pub enum StmtKind {
     },
     /// `for target in iter:` with an optional `else` suite.
     For {
-        target: Name,
+        target: Box<Target>,
         iter: Expr,
         body: Vec<Stmt>,
         orelse: Option<Vec<Stmt>>,
@@ -141,15 +145,46 @@ pub enum Target {
         upper: Option<Expr>,
         span: Span,
     },
+    /// `a, b = value` or `(a, b) = value`: unpacks a tuple.
+    Tuple {
+        items: Vec<Target>,
+        span: Span,
+    },
+    /// `[a, b] = value`: unpacks a list.
+    List {
+        items: Vec<Target>,
+        span: Span,
+    },
 }
 
 impl Target {
     pub fn span(&self) -> Span {
         match self {
             Target::Name { name } => name.span,
-            Target::Attr { span, .. } | Target::Item { span, .. } | Target::Slice { span, .. } => {
-                *span
+            Target::Attr { span, .. }
+            | Target::Item { span, .. }
+            | Target::Slice { span, .. }
+            | Target::Tuple { span, .. }
+            | Target::List { span, .. } => *span,
+        }
+    }
+
+    /// The names the target assigns, left to right, through any nesting.
+    pub fn names(&self) -> Vec<&Name> {
+        match self {
+            Target::Name { name } => vec![name],
+            Target::Tuple { items, .. } | Target::List { items, .. } => {
+                items.iter().flat_map(|t| t.names()).collect()
             }
+            _ => Vec::new(),
+        }
+    }
+
+    /// A plain name, the one target the typed profile allows everywhere.
+    pub fn as_name(&self) -> Option<&Name> {
+        match self {
+            Target::Name { name } => Some(name),
+            _ => None,
         }
     }
 
@@ -167,6 +202,9 @@ impl Target {
                 v.extend(upper.iter());
                 v
             }
+            Target::Tuple { items, .. } | Target::List { items, .. } => {
+                items.iter().flat_map(|t| t.exprs()).collect()
+            }
         }
     }
 }
@@ -183,7 +221,13 @@ pub struct ClassDef {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct FuncDef {
     pub name: Name,
+    /// The parameters. A tuple parameter `(a, b)` is a hidden name
+    /// (`.0`, `.1`, ...) unpacked by an assignment at the top of the body,
+    /// as 1.0.1 does with `UNPACK_TUPLE`.
     pub params: Vec<Name>,
+    /// `def f(a, *rest):` the last parameter takes the remaining
+    /// arguments as a tuple.
+    pub varargs: bool,
     pub body: Vec<Stmt>,
     /// Span of the `def name(params):` header.
     pub header: Span,
@@ -351,6 +395,18 @@ pub enum ExprKind {
     Dict {
         pairs: Vec<(Expr, Expr)>,
     },
+    /// `lambda params: expr`, held as a function whose body returns the
+    /// expression. Its body is a scope of its own (no nested scopes, as in
+    /// 1.0.1), so [`Expr::children`] does not look inside it.
+    Lambda {
+        def: Box<FuncDef>,
+    },
+    /// A call of something other than a plain name or a method:
+    /// `f(1)(2)`, `ops[0](x)`, `(lambda x: x)(3)`.
+    CallExpr {
+        callee: Box<Expr>,
+        args: Vec<Expr>,
+    },
 }
 
 impl Expr {
@@ -361,7 +417,13 @@ impl Expr {
             | ExprKind::Float { .. }
             | ExprKind::Long { .. }
             | ExprKind::Str { .. }
+            | ExprKind::Lambda { .. }
             | ExprKind::Name { .. } => Vec::new(),
+            ExprKind::CallExpr { callee, args } => {
+                let mut v = vec![callee.as_ref()];
+                v.extend(args.iter());
+                v
+            }
             ExprKind::Unary { operand, .. }
             | ExprKind::Not { operand }
             | ExprKind::Repr { value: operand } => vec![operand],

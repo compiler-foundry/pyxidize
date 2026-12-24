@@ -2,7 +2,7 @@
 //!
 //! This file is copied into every generated project so that the program
 //! builds with no dependency on pyxidize itself. It implements the Python
-//! 1.0.1 behaviour that the 0.5.0 profile keeps: checked integer arithmetic
+//! 1.0.1 behaviour that the profile keeps: checked integer arithmetic
 //! with floor division, byte strings, shared lists, indexing and slicing,
 //! `range()`, `print` soft spaces, printing of expression statements, and
 //! tracebacks. Programs use only part of it.
@@ -14,6 +14,7 @@
 #![allow(dead_code)]
 
 pub mod fmt;
+pub mod func;
 pub mod long;
 pub mod modules;
 pub mod value;
@@ -496,6 +497,32 @@ impl<T: Clone> List<T> {
                 line,
             )),
         }
+    }
+
+    /// `del list[i]` (`list_ass_item` with no value).
+    pub fn delete(&self, i: i64, line: u32) -> PyResult<()> {
+        match self.position(i) {
+            Some(i) => {
+                self.0.borrow_mut().remove(i);
+                Ok(())
+            }
+            None => Err(PyErr::new(
+                ErrorKind::IndexError,
+                "list assignment index out of range",
+                line,
+            )),
+        }
+    }
+
+    /// Replaces every item (`list.sort(f)`).
+    pub fn replace_all(&self, items: Vec<T>) {
+        *self.0.borrow_mut() = items;
+    }
+
+    /// `del list[lower:upper]`.
+    pub fn delete_slice(&self, lower: Option<i64>, upper: Option<i64>) {
+        let (lo, hi) = slice_bounds(self.len_py(), lower, upper);
+        self.0.borrow_mut().drain(lo..hi);
     }
 
     /// `list[lower:upper]`: a new list.

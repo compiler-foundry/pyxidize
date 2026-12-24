@@ -105,6 +105,11 @@ impl<'a> Gen<'a> {
                 handlers,
                 finally,
             } => self.d_try(body, handlers, finally.as_deref(), line),
+            StmtKind::Del { targets } => {
+                for t in targets {
+                    self.d_del(t, line);
+                }
+            }
             StmtKind::ClassDef {
                 target,
                 name,
@@ -222,8 +227,7 @@ impl<'a> Gen<'a> {
                         x.clone()
                     }
                 };
-                let assign = self.d_assign_var(target, item);
-                self.w.line(&assign);
+                self.d_target(target, item, line);
                 self.loops.push(label.clone());
                 self.d_block(body);
                 self.loops.pop();
@@ -371,11 +375,26 @@ impl<'a> Gen<'a> {
         self.w.open("match id {");
         for (i, f) in module.functions.iter().enumerate() {
             let n = f.params.len();
+            if f.varargs {
+                // UNPACK_VARARG: at least the fixed parameters, the rest
+                // as a tuple.
+                let fixed = n - 1;
+                let mut params: Vec<String> = (0..fixed)
+                    .map(|_| "a.next().expect(\"counted\")".to_string())
+                    .collect();
+                params.push("Value::tuple(a.collect())".to_string());
+                self.w.line(&format!(
+                    "{i} => {{ if a.len() < {fixed} {{ return Err(pv::not_enough_arguments(line)); }} {}(cx, {}) }}",
+                    super::fn_ident(f),
+                    params.join(", ")
+                ));
+                continue;
+            }
             let params: Vec<String> = (0..n)
                 .map(|_| "a.next().expect(\"counted\")".to_string())
                 .collect();
             self.w.line(&format!(
-                "{i} => {{ if a.len() != {n} {{ return Err(pv::bad_argument_list(line)); }} {}(cx{}{}) }}",
+                "{i} => {{ if a.len() != {n} {{ return Err(pv::arg_count_mismatch(line)); }} {}(cx{}{}) }}",
                 super::fn_ident(f),
                 if n > 0 { ", " } else { "" },
                 params.join(", ")
@@ -394,6 +413,15 @@ impl<'a> Gen<'a> {
         self.w.open("match pv::callee(f, args, line)? {");
         self.w
             .line("pv::Callee::Func(id, args) => pyx_call_func(cx, id, args, line),");
+        if self.has_classes {
+            // `str` of an instance calls its `__repr__`.
+            self.w.line(
+                "pv::Callee::Builtin(name, args) if &*name == \"str\" && args.len() == 1 && matches!(args[0], Value::Instance(_)) => Ok(Value::from(pyx_repr(cx, &args[0], line)?)),",
+            );
+        }
+        self.w.line(
+            "pv::Callee::Builtin(name, args) => pyxidize_rt::func::call_builtin(&name, args, line),",
+        );
         self.w.open("pv::Callee::Class(class, args) => {");
         self.w.line("let inst = pv::new_instance(&class);");
         self.w.open("match class.lookup(\"__init__\") {");
@@ -422,6 +450,9 @@ impl<'a> Gen<'a> {
         self.w.line("let m = pv::getattr(recv, name, line)?;");
         self.w.line("pyx_call_value(cx, &m, args, line)");
         self.w.close("}");
+        self.w.line(
+            "Value::List(l) if name == \"sort\" && args.len() == 1 => { pyxidize_rt::func::sort(l, &args[0], &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line)?; Ok(Value::None) }",
+        );
         self.w
             .line("_ => pv::call_method(recv, name, &args, line),");
         self.w.close("}");
@@ -493,6 +524,68 @@ impl<'a> Gen<'a> {
                 self.w.line(&format!(
                     "pv::setslice(&{s}, {lo}, {hi}, &{value}, {line})?;"
                 ));
+            }
+            Target::Tuple { items } | Target::List { items } => {
+                // UNPACK_TUPLE / UNPACK_LIST, then the items left to right.
+                let f = if matches!(target, Target::Tuple { .. }) {
+                    "unpack_tuple"
+                } else {
+                    "unpack_list"
+                };
+                let it = self.tmp("it");
+                self.w.line(&format!(
+                    "let mut {it} = pv::{f}({value}, {}, {line})?.into_iter();",
+                    items.len()
+                ));
+                for t in items {
+                    self.d_target(t, format!("{it}.next().expect(\"unpacked\")"), line);
+                }
+            }
+        }
+    }
+
+    /// `del target` (DELETE_NAME, DELETE_SUBSCR, DELETE_SLICE, DELETE_ATTR).
+    fn d_del(&mut self, target: &Target, line: u32) {
+        match target {
+            Target::Var { var } => match var {
+                VarRef::Shared { name } => self.w.line(&format!(
+                    "pv::del_checked(&mut cx.g.{}, {name:?}, {line})?;",
+                    rust_ident(name)
+                )),
+                VarRef::Local { name } | VarRef::ModuleLocal { name } => {
+                    if self.is_checked(var) {
+                        self.w.line(&format!(
+                            "pv::del_checked(&mut {}, {name:?}, {line})?;",
+                            rust_ident(name)
+                        ));
+                    } else {
+                        // Assigned on every path, and never read again
+                        // before a new assignment: only the value goes.
+                        self.w.line(&format!("{} = Value::None;", rust_ident(name)));
+                    }
+                }
+            },
+            Target::Attr { object, name } => {
+                let o = self.d_value(object);
+                self.w
+                    .line(&format!("pv::delattr(&{o}, {name:?}, {line})?;"));
+            }
+            Target::Item { seq, index } => {
+                let s = self.d_value(seq);
+                let i = self.d_value(index);
+                self.w.line(&format!("pv::delitem(&{s}, &{i}, {line})?;"));
+            }
+            Target::Slice { seq, lower, upper } => {
+                let s = self.d_value(seq);
+                let lo = self.d_bound(lower.as_ref());
+                let hi = self.d_bound(upper.as_ref());
+                self.w
+                    .line(&format!("pv::delslice(&{s}, {lo}, {hi}, {line})?;"));
+            }
+            Target::Tuple { items } | Target::List { items } => {
+                for t in items {
+                    self.d_del(t, line);
+                }
             }
         }
     }
@@ -584,7 +677,18 @@ impl<'a> Gen<'a> {
                 }
             }
             ExprKind::CallFunction { name, args } => {
-                let call_args: Vec<String> = args.iter().map(|a| self.d_value(a)).collect();
+                let mut call_args: Vec<String> = args.iter().map(|a| self.d_value(a)).collect();
+                // `def f(a, *rest)`: the extra arguments become a tuple.
+                if let Some(f) = self
+                    .module
+                    .functions
+                    .iter()
+                    .find(|f| &f.qual_name == name && f.varargs)
+                {
+                    let fixed = f.params.len() - 1;
+                    let rest = call_args.split_off(fixed.min(call_args.len()));
+                    call_args.push(format!("Value::tuple(vec![{}])", rest.join(", ")));
+                }
                 if args.iter().any(uses_cx) {
                     let mut lets = String::new();
                     let mut names = Vec::new();
@@ -659,6 +763,39 @@ impl<'a> Gen<'a> {
                     Builtin::Round => format!("pv::round(&[{}], {line})?", vals.join(", ")),
                     Builtin::Hex => format!("pv::hex_oct(&{}, 16, {line})?", vals[0]),
                     Builtin::Oct => format!("pv::hex_oct(&{}, 8, {line})?", vals[0]),
+                    Builtin::Map | Builtin::Filter | Builtin::Reduce | Builtin::Apply => {
+                        // The arguments first, then the call, which lends
+                        // `cx` to each call of the function value.
+                        let mut lets = String::new();
+                        let mut names = Vec::new();
+                        for v in vals {
+                            let t = self.tmp("a");
+                            lets.push_str(&format!("let {t} = {v}; "));
+                            names.push(t);
+                        }
+                        let call = format!(
+                            "&mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, {line})"
+                        );
+                        let body = match builtin {
+                            Builtin::Map => format!(
+                                "pyxidize_rt::func::map(&[{}], {call}, {line})?",
+                                names.join(", ")
+                            ),
+                            Builtin::Reduce => format!(
+                                "pyxidize_rt::func::reduce(&[{}], {call}, {line})?",
+                                names.join(", ")
+                            ),
+                            Builtin::Filter => format!(
+                                "pyxidize_rt::func::filter(&{}, &{}, {call}, {line})?",
+                                names[0], names[1]
+                            ),
+                            _ => format!(
+                                "pyxidize_rt::func::apply(&{}, &{}, {call}, {line})?",
+                                names[0], names[1]
+                            ),
+                        };
+                        format!("{{ {lets}{body} }}")
+                    }
                 }
             }
             ExprKind::List { items } => {
@@ -749,6 +886,7 @@ impl<'a> Gen<'a> {
             ExprKind::FuncRef { index, name } => {
                 format!("Value::Func(pv::FuncObj::new({index}, {name:?}))")
             }
+            ExprKind::BuiltinRef { name } => format!("Value::builtin({name:?})"),
             ExprKind::CallValue { callee, args } => {
                 let f = self.d_value(callee);
                 let mut lets = format!("let pyx_f = {f}; ");

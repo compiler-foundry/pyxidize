@@ -1,0 +1,13 @@
+apples   12 0.5
+pears    0 0.75
+figs     30 0.25
+in stock: apples, figs
+stock value: 13.50
+['pears', 'apples', 'figs']
+0 6 30
+[7, 2]
+[6, 4] ['APPLES', 'FIGS']
+[(1, 'one'), (2, 'two'), (3, None)]
+QUIET
+second first
+2 ['apples']

@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.5`, the profile of 0.5.0.
+`pyxidize-0.6`, the profile of 0.6.0.
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -479,8 +479,8 @@ program's own modules, which the compiler links before choosing a mode.
   function, a method or a class is `TypeError: call of non-function`.
 - **[profile]** Special methods other than `__init__` and `__repr__`
   (`__cmp__`, `__len__`, `__getitem__`, the number methods) and `__del__`
-  are not called yet. Calling the result of an expression (`ops[0](1)`) is
-  `E517`; assign it to a name first.
+  are not called yet. Since 0.6.0 the result of an expression can be
+  called (`ops[0](1)`).
 
 ### The program's own modules
 
@@ -519,9 +519,83 @@ program's own modules, which the compiler links before choosing a mode.
 - **[profile]** Other modules of 1.0.1's library come with later releases
   (the roadmap lists them).
 
-## Not in 0.5.0
+## Functions (0.6.0)
 
-Unpacking assignment, `del`, `eval`/`exec`, `lambda`, keyword arguments,
-bitwise operators and shifts, `is`, special methods other than `__init__`
-and `__repr__`, and the rest of the standard library. The [roadmap](../project/roadmap.md) says when each
+These compile in dynamic mode; in typed mode each is `E410`.
+
+### `lambda` and functions as values
+
+- **[1.0.1]** `lambda params: expr` makes a function whose body returns
+  `expr`. It takes the same parameters as `def`: names, tuple parameters
+  and a last `*rest`. Without a name it prints as
+  `<anonymous function at ...>`.
+- **[1.0.1]** There are no nested scopes: a `lambda` sees its own
+  parameters, the module's names and the built-ins, never the variables of
+  the function it is written in. Such a name is `E308`, with a note; pass
+  the value in as an argument, as 1.0.1 programs do.
+- **[1.0.1]** Built-in functions and the functions of `string`, `math` and
+  `sys` are values too (`f = len`, `map(string.upper, words)`); they print
+  as `<built-in function len>`. As in 1.0.1's `call_builtin`, a built-in
+  that takes one argument and is given several gets the tuple of them, so
+  `map(len, a, b)` measures the pairs. `map`, `filter`, `reduce`, `apply`
+  and Rust bindings can only be called (`E524`).
+- **[1.0.1]** Any expression can be called: `ops[0](1)`, `f(1)(2)`,
+  `(lambda x: x)(3)`.
+
+### `map`, `filter`, `reduce`, `apply` and `sort`
+
+- **[1.0.1]** `map(f, s1, ..., sn)` calls `f` with one item of each
+  sequence and returns a list as long as the longest; shorter sequences
+  give None. With `f` None it returns the items themselves, or tuples of
+  them for two sequences or more. It needs at least two arguments.
+- **[1.0.1]** `filter(f, s)` keeps the items for which `f(item)` is true
+  (the true items with `f` None); a string gives a string, a tuple a tuple,
+  anything else a list.
+- **[1.0.1]** `reduce(f, s)` and `reduce(f, s, initial)` fold the sequence
+  from the left; an empty sequence with no initial value is
+  `TypeError: reduce of empty sequence with no initial value`.
+- **[1.0.1]** `apply(f, args)` calls `f` with the items of the tuple
+  `args`; anything but a tuple is `TypeError: bad argument list`.
+- **[1.0.1]** `list.sort(f)` sorts with a comparison function that returns
+  a negative, zero or positive int; anything else is
+  `TypeError: comparison function should return int`.
+- **[profile]** Sequences are lists, tuples and strings (strings give
+  one-character strings), as for `for` loops.
+
+### Parameters and calls
+
+- **[1.0.1]** A call passes exactly as many arguments as the function has
+  parameters. A call of a `def` function by name is checked at compile time
+  (`E406`); any other call at run time, with 1.0.1's
+  `TypeError: arg count mismatch`.
+- **[1.0.1]** `def f(a, *rest):` takes at least the parameters before the
+  star; `rest` is a tuple of the other arguments. Too few are
+  `TypeError: not enough arguments`.
+- **[1.0.1]** A tuple parameter `def f((x, y), z):` unpacks its argument as
+  an assignment would.
+- **[1.0.1]** Default argument values do not exist in 1.0.1 (D21):
+  `def f(x=1):` is a syntax error (`E205`).
+
+### Unpacking and `del`
+
+- **[1.0.1]** `a, b = v` and `(a, (b, c)) = v` unpack a tuple, `[a, b] = v`
+  a list, left to right; so do `for k, v in pairs:` and the targets of
+  `except E, (a, b):`. A tuple target needs a tuple
+  (`TypeError: unpack non-tuple`, `ValueError: unpack tuple of wrong
+  size`), a list target a list (`unpack non-list`, `unpack list of wrong
+  size`), as in 1.0.1.
+- **[1.0.1]** `del name`, `del seq[i]`, `del seq[i:j]`, `del obj.attr` and
+  `del a, b`. A deleted name is unassigned: reading it is `NameError`, and
+  deleting a name that is not assigned is `NameError` too. `del` of a
+  missing list item is `IndexError: list assignment index out of range`, of
+  a missing key `KeyError` with the key, of a missing attribute
+  `AttributeError: delete non-existing instance attribute`.
+- **[profile]** D34: a name deleted inside a loop counts as unassigned
+  everywhere in that loop and after it, so it is checked at run time there.
+
+## Not in 0.6.0
+
+`eval`/`exec`, keyword arguments, bitwise operators and shifts, `is`,
+special methods other than `__init__` and `__repr__`, the built-ins `max`,
+`min`, `cmp`, `repr` and `xrange`, and the rest of the standard library. The [roadmap](../project/roadmap.md) says when each
 arrives.

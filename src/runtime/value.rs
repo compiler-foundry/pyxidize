@@ -38,6 +38,9 @@ pub enum Value {
     Func(FuncObj),
     /// A method bound to an instance (`obj.method`).
     Method(Rc<(Value, FuncObj)>),
+    /// A built-in function used as a value (0.6.0): `len`, or a built-in
+    /// module's function by its qualified name, `string.upper`.
+    Builtin(Rc<str>),
 }
 
 impl std::fmt::Debug for Value {
@@ -129,6 +132,10 @@ impl Value {
         Value::List(List::from_vec(items))
     }
 
+    pub fn builtin(name: &str) -> Value {
+        Value::Builtin(Rc::from(name))
+    }
+
     /// The type's name as 1.0.1 spells it (`tp_name`); different types
     /// compare by these names.
     pub fn type_name(&self) -> &'static str {
@@ -145,6 +152,7 @@ impl Value {
             Value::Instance(_) => "instance",
             Value::Func(_) => "function",
             Value::Method(_) => "instance method",
+            Value::Builtin(_) => "builtin_function_or_method",
         }
     }
 
@@ -159,7 +167,11 @@ impl Value {
             Value::List(l) => !l.is_empty(),
             Value::Tuple(t) => !t.is_empty(),
             Value::Dict(d) => !d.is_empty(),
-            Value::Class(_) | Value::Instance(_) | Value::Func(_) | Value::Method(_) => true,
+            Value::Class(_)
+            | Value::Instance(_)
+            | Value::Func(_)
+            | Value::Method(_)
+            | Value::Builtin(_) => true,
         }
     }
 
@@ -726,6 +738,7 @@ enum Key {
     /// An instance or a class, by address.
     Ptr(usize),
     Func(usize),
+    Builtin(Rc<str>),
     Str(Rc<str>),
     Tuple(Vec<Key>),
 }
@@ -761,6 +774,7 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::Instance(i) => Key::Ptr(Rc::as_ptr(i) as *const u8 as usize),
         Value::Class(c) => Key::Ptr(Rc::as_ptr(c) as *const u8 as usize),
         Value::Func(f) => Key::Func(f.id),
+        Value::Builtin(b) => Key::Builtin(b.clone()),
         Value::Method(_) => return Err(type_error("unhashable type", line)),
     })
 }
@@ -817,6 +831,22 @@ impl Dict {
                 let i = inner.entries.len();
                 inner.entries.push((key, value));
                 inner.index.insert(k, i);
+            }
+        }
+        Ok(())
+    }
+
+    /// `del d[key]`: `KeyError` with the key when missing.
+    pub fn remove(&self, key: &Value, line: u32) -> PyResult<()> {
+        let k = key_of(key, line)?;
+        let mut inner = self.0.borrow_mut();
+        let Some(i) = inner.index.remove(&k) else {
+            return Err(PyErr::with_value(ErrorKind::KeyError, key.clone(), line));
+        };
+        inner.entries.remove(i);
+        for pos in inner.index.values_mut() {
+            if *pos > i {
+                *pos -= 1;
             }
         }
         Ok(())
@@ -1050,6 +1080,8 @@ pub enum Callee {
     Func(usize, Vec<Value>),
     /// A class: make an instance, then call `__init__` if there is one.
     Class(Rc<ClassObj>, Vec<Value>),
+    /// A built-in function value.
+    Builtin(Rc<str>, Vec<Value>),
 }
 
 /// Sorts out a call of `f` (`call_object`).
@@ -1063,6 +1095,7 @@ pub fn callee(f: &Value, args: Vec<Value>, line: u32) -> PyResult<Callee> {
             Ok(Callee::Func(m.1.id, all))
         }
         Value::Class(c) => Ok(Callee::Class(c.clone(), args)),
+        Value::Builtin(b) => Ok(Callee::Builtin(b.clone(), args)),
         _ => Err(type_error("call of non-function", line)),
     }
 }
@@ -1075,9 +1108,135 @@ pub fn bind(f: &Value, inst: &Value) -> Value {
     }
 }
 
-/// The error for a call with the wrong number of arguments.
+/// The error for an argument list that is not a tuple (`apply(f, 5)`).
 pub fn bad_argument_list(line: u32) -> PyErr {
     type_error("bad argument list", line)
+}
+
+/// A call with the wrong number of arguments (`UNPACK_ARG`).
+pub fn arg_count_mismatch(line: u32) -> PyErr {
+    type_error("arg count mismatch", line)
+}
+
+/// Too few arguments for `def f(a, *rest)` (`UNPACK_VARARG`).
+pub fn not_enough_arguments(line: u32) -> PyErr {
+    type_error("not enough arguments", line)
+}
+
+/// `a, b = v` and tuple parameters (`UNPACK_TUPLE`): the items of a tuple
+/// of exactly `n` items.
+pub fn unpack_tuple(v: Value, n: usize, line: u32) -> PyResult<Vec<Value>> {
+    match v {
+        Value::Tuple(t) if t.len() == n => Ok(t.to_vec()),
+        Value::Tuple(_) => Err(PyErr::new(
+            ErrorKind::ValueError,
+            "unpack tuple of wrong size",
+            line,
+        )),
+        _ => Err(type_error("unpack non-tuple", line)),
+    }
+}
+
+/// `[a, b] = v` (`UNPACK_LIST`): the items of a list of exactly `n` items.
+pub fn unpack_list(v: Value, n: usize, line: u32) -> PyResult<Vec<Value>> {
+    match v {
+        Value::List(l) if l.len_py() == n as i64 => Ok(l.to_vec()),
+        Value::List(_) => Err(PyErr::new(
+            ErrorKind::ValueError,
+            "unpack list of wrong size",
+            line,
+        )),
+        _ => Err(type_error("unpack non-list", line)),
+    }
+}
+
+/// `del v[key]` (assign_subscript with no value).
+pub fn delitem(v: &Value, key: &Value, line: u32) -> PyResult<()> {
+    match v {
+        Value::Dict(d) => d.remove(key, line),
+        Value::List(l) => match key.as_int() {
+            Some(i) => l.delete(i, line),
+            None => Err(type_error(
+                "sequence subscript must be integer (assign or del)",
+                line,
+            )),
+        },
+        _ => Err(type_error("can't assign to this subscripted object", line)),
+    }
+}
+
+/// `del v[lower:upper]` (assign_slice with no value).
+pub fn delslice(
+    v: &Value,
+    lower: Option<&Value>,
+    upper: Option<&Value>,
+    line: u32,
+) -> PyResult<()> {
+    match v {
+        Value::List(l) => {
+            let lo = slice_bound(lower, line)?;
+            let hi = slice_bound(upper, line)?;
+            l.delete_slice(lo, hi);
+            Ok(())
+        }
+        Value::Str(_) | Value::Tuple(_) => Err(type_error("unassignable slice", line)),
+        _ => Err(type_error("assign to slice of non-sequence", line)),
+    }
+}
+
+/// `del object.name` on an instance or a class.
+pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
+    let remove = |attrs: &Attrs| {
+        let mut a = attrs.borrow_mut();
+        match a.iter().position(|(k, _)| &**k == name) {
+            Some(i) => {
+                a.remove(i);
+                true
+            }
+            None => false,
+        }
+    };
+    match v {
+        Value::Instance(inst) => {
+            if name == "__class__" || name == "__dict__" {
+                return Err(type_error("read-only special attribute", line));
+            }
+            if remove(&inst.attrs) {
+                Ok(())
+            } else {
+                Err(PyErr::new(
+                    ErrorKind::AttributeError,
+                    "delete non-existing instance attribute",
+                    line,
+                ))
+            }
+        }
+        Value::Class(c) => {
+            if matches!(name, "__name__" | "__bases__" | "__dict__") {
+                return Err(type_error("read-only special attribute", line));
+            }
+            if remove(&c.attrs) {
+                Ok(())
+            } else {
+                Err(PyErr::new(
+                    ErrorKind::AttributeError,
+                    "delete non-existing class attribute",
+                    line,
+                ))
+            }
+        }
+        Value::List(_) | Value::Dict(_) => Err(PyErr::new(ErrorKind::AttributeError, name, line)),
+        _ => Err(type_error("attribute-less object", line)),
+    }
+}
+
+/// `del name` for a variable that may be unassigned: `NameError` if it
+/// is, and unassigned afterwards.
+pub fn del_checked(slot: &mut Option<Value>, name: &str, line: u32) -> PyResult<()> {
+    match slot.take() {
+        Some(_) => Ok(()),
+        None => Err(PyErr::new(ErrorKind::NameError, name, line)),
+    }
 }
 
 /// After `__init__`: it must return None.
@@ -1527,7 +1686,12 @@ impl Repr for Value {
                 i.class.name,
                 Rc::as_ptr(i) as *const u8 as usize
             ),
+            // A lambda has no name (`func_repr`).
+            Value::Func(f) if f.name.is_empty() => format!("<anonymous function at {:x}>", f.id),
             Value::Func(f) => format!("<function {} at {:x}>", f.name, f.id),
+            Value::Builtin(b) => {
+                format!("<built-in function {}>", b.rsplit('.').next().unwrap_or(b))
+            }
             Value::Method(m) => format!("<method {}>", m.1.name),
             Value::Float(f) => crate::fmt::float_repr(*f),
             Value::Str(s) => crate::repr_str(s),

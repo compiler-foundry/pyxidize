@@ -35,12 +35,13 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
     ("value.rs", RUNTIME_VALUE_SOURCE),
     ("long.rs", include_str!("../runtime/long.rs")),
     ("fmt.rs", include_str!("../runtime/fmt.rs")),
+    ("func.rs", include_str!("../runtime/func.rs")),
     ("modules.rs", include_str!("../runtime/modules.rs")),
 ];
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
 /// (kept equal to `runtime/Cargo.toml` by a test).
-pub const RUNTIME_VERSION: &str = "0.5.0";
+pub const RUNTIME_VERSION: &str = "0.6.0";
 
 /// Where generated projects keep their copy of the runtime crate.
 pub const RUNTIME_DIR: &str = "pyxidize-runtime";
@@ -431,6 +432,11 @@ fn uses_cx(e: &tir::Expr) -> bool {
         ExprKind::CallFunction { .. }
         | ExprKind::CallValue { .. }
         | ExprKind::CallMethod { .. }
+        // map, filter, reduce and apply call function values.
+        | ExprKind::CallBuiltin {
+            builtin: Builtin::Map | Builtin::Filter | Builtin::Reduce | Builtin::Apply,
+            ..
+        }
         // May call `__repr__` in a program with classes.
         | ExprKind::Repr { .. }
         | ExprKind::CallBuiltin {
@@ -602,10 +608,17 @@ impl<'a> Gen<'a> {
         self.checked = f
             .locals
             .iter()
+            .chain(f.params.iter())
             .filter(|l| l.checked)
             .map(|l| l.name.clone())
             .collect();
         self.in_function = true;
+        for p in f.params.iter().filter(|p| p.checked) {
+            // A parameter that `del` may unassign (dynamic mode).
+            let id = rust_ident(&p.name);
+            self.w
+                .line(&format!("let mut {id}: Option<Value> = Some({id});"));
+        }
         for l in &f.locals {
             let decl = local_decl(&l.name, &l.ty, l.mutable, l.checked, self.dynamic);
             self.w.line(&decl);
@@ -669,7 +682,10 @@ impl<'a> Gen<'a> {
         }
         match &s.kind {
             StmtKind::Pass => {}
-            StmtKind::Raise { .. } | StmtKind::Try { .. } | StmtKind::ClassDef { .. } => {
+            StmtKind::Raise { .. }
+            | StmtKind::Try { .. }
+            | StmtKind::ClassDef { .. }
+            | StmtKind::Del { .. } => {
                 unreachable!("`raise` and `try` compile in dynamic mode only (D27)")
             }
             StmtKind::Expr { value } => match value.ty {
@@ -850,7 +866,10 @@ impl<'a> Gen<'a> {
                         }
                     }
                 }
-                let assign = self.assign_to(target, x);
+                let Target::Var { var } = target else {
+                    unreachable!("tuple targets compile in dynamic mode only (D27)")
+                };
+                let assign = self.assign_to(var, x);
                 self.w.line(&assign);
                 self.loops.push(label);
                 self.emit_block(body);
@@ -874,7 +893,9 @@ impl<'a> Gen<'a> {
                 let assign = self.assign_to(var, value);
                 self.w.line(&assign);
             }
-            Target::Attr { .. } => unreachable!("attributes compile in dynamic mode only (D27)"),
+            Target::Attr { .. } | Target::Tuple { .. } | Target::List { .. } => {
+                unreachable!("attributes and unpacking compile in dynamic mode only (D27)")
+            }
             Target::Item { seq, index } => {
                 let l = self.list_operand(seq);
                 let i = self.value(index);
@@ -966,7 +987,8 @@ impl<'a> Gen<'a> {
             | ExprKind::ModuleAttr { .. }
             | ExprKind::CallValue { .. }
             | ExprKind::CallMethod { .. }
-            | ExprKind::FuncRef { .. } => {
+            | ExprKind::FuncRef { .. }
+            | ExprKind::BuiltinRef { .. } => {
                 unreachable!("objects and function values compile in dynamic mode only (D27)")
             }
             ExprKind::Float { .. } | ExprKind::Long { .. } => {
