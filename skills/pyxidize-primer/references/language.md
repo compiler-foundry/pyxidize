@@ -1,4 +1,4 @@
-# Language (0.5.0 profile, `pyxidize-0.5`)
+# Language (0.5.0 profile, `pyxidize-0.5`; 0.6.0 `pyxidize-0.6` on `wip`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -83,15 +83,29 @@ ASCII strings.
 - `class C(Base):` at module top level: `def` methods, `x = value` class
   attributes. `__init__` on `C(args)`, `__repr__` for print/backquotes.
   `obj.x`, `obj.x = v`, `C.method(obj, ...)`. Other special methods: not yet.
-- Functions are values in dynamic mode (`f = obj.m; f()`), but call a name,
-  not an expression (`ops[0](1)` is E517).
+- Functions are values in dynamic mode (`f = obj.m; f()`); since 0.6.0
+  any expression can be called (`ops[0](1)`).
 - `import m` / `from m import f` loads `m.py` next to the program (top level
   only); its code runs at first import.
 - `string` (1.0.1 + strop: split, joinfields, atoi, find, ...), `math`,
   `sys.argv`, `sys.exit`.
 
-## Rejected in 0.5.0
+## Functions (0.6.0, `wip` only; dynamic mode)
 
-unpacking, `del`,
-`lambda`, `is`, bitwise operators, nested or conditional `def`, `**` (1.0.1
-has none; use `pow`).
+- `lambda params: expr` sees only its params, module names and built-ins (no
+  nested scopes): pass outer values in as arguments, or E308.
+- `map(f, s1, ...)` pads with None, `map(None, a, b)` zips; `filter` keeps
+  the sequence's type for strings and tuples; `reduce(f, s[, init])`;
+  `apply(f, tuple)`; `list.sort(cmpfunc)`.
+- Built-ins and `string`/`math` functions are values (`map(len, l)`);
+  `map`/`filter`/`reduce`/`apply` themselves are not (E524).
+- `def f(a, *rest)`, `def f((x, y))`, `a, b = b, a`, `[a, b] = list`,
+  `for k, v in d.items():`, `del x, l[i], l[i:j], obj.a`.
+- Tuple targets need tuples, list targets lists (1.0.1: `a, b = [1, 2]` is
+  `TypeError: unpack non-tuple`). No default argument values in 1.0.1.
+
+## Rejected in 0.6.0
+
+`exec`, `access`, `is`, bitwise operators, nested or conditional `def`,
+`**` (1.0.1 has none; use `pow`). Not yet: `max`, `min`, `cmp`, `repr`,
+`xrange`.

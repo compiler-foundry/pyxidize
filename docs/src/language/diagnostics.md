@@ -63,7 +63,7 @@ Ranges:
 | E304 | `global x` comes after a use of `x` in the same function. |
 | E305 | Assignment to a built-in, a binding, a function or `None`. |
 | E306 | A parameter is also declared `global`. |
-| E308 | A name or function is not defined. `True`/`False` get a note: 1.0.1 has neither. |
+| E308 | A name or function is not defined. `True`/`False` get a note: 1.0.1 has neither. Inside a `lambda`, a note says that it cannot see the function around it (no nested scopes). |
 | E309 | A module-level call runs before the function's `def` (a `NameError` in 1.0.1). |
 | E310 | A variable may be read before it is assigned on some path. |
 
@@ -78,11 +78,13 @@ Ranges:
 | E405 | Indexing, slicing, `len()`, `in` or a `for` loop on a value that is neither a string nor a list. |
 | E406 | Wrong number of arguments. |
 | E407 | A method that neither lists nor dictionaries have (strings have no methods in 1.0.1). |
-| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins; since 0.5.0 classes, attributes, function values and the built-in modules), when typed mode was requested. |
+| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins; since 0.5.0 classes, attributes, function values and the built-in modules; since 0.6.0 `lambda`, `map`, `filter`, `reduce`, `apply`, `*args`, tuple parameters, unpacking, `del` and built-ins as values), when typed mode was requested. |
 
 In auto mode (the default), `E310`, `E401` to `E405` and `E410` do not stop
 the program: it is compiled in dynamic mode instead, where these problems
 become run-time checks (decision D27). They are errors with `--mode typed`.
+Since 0.6.0, when a program has errors and needs dynamic mode anyway (an
+`E410`), auto mode reports the errors dynamic mode finds (D34).
 
 Since 0.2.0, `E401` also covers a list with items of two types, a list that
 would contain itself, and changing a string in place (`s[0] = 'x'`), and
@@ -101,21 +103,21 @@ never reused.
 | E503 | Decimal literals with a leading zero and an 8 or 9 (1.0.1's tokenizer splits them) |
 | E504 | *Retired in 0.2.0* (non-ASCII characters in strings; strings are byte strings now) |
 | E510 | *Retired in 0.5.0* (`class`, `try` and `for` are accepted) |
-| E511 | Unpacking: assigning to a tuple or list of names, or a tuple as a `for` target (tuples themselves were accepted in 0.3.0) |
-| E512 | `del`, `exec`, `access` (`raise` was accepted in 0.4.0, `import` in 0.5.0) |
-| E513 | `*args` and tuple parameters |
-| E514 | `lambda` |
+| E511 | *Retired in 0.6.0* (unpacking is accepted in dynamic mode) |
+| E512 | `exec`, `access` (`raise` was accepted in 0.4.0, `import` in 0.5.0, `del` in 0.6.0) |
+| E513 | *Retired in 0.6.0* (`*args` and tuple parameters are accepted in dynamic mode) |
+| E514 | *Retired in 0.6.0* (`lambda` is accepted in dynamic mode) |
 | E515 | `is` and `is not` (`in` and `not in` were accepted in 0.2.0) |
 | E516 | Bitwise operators: `\|`, `^`, `&`, `<<`, `>>`, `~` |
-| E517 | Calling the result of an expression |
+| E517 | *Retired in 0.6.0* (any expression can be called in dynamic mode) |
 | E518 | *Retired in 0.5.0* (attribute access is accepted in dynamic mode) |
 | E519 | *Retired in 0.2.0* (indexing and slicing) |
 | E520 | *Retired in 0.3.0* (dictionaries) |
 | E521 | *Retired in 0.2.0* (backquote string conversion) |
 | E522 | Conditional function definitions |
 | E523 | Nested function definitions |
-| E524 | Built-in functions or module functions used as values, or `sort()` with a comparison function (program functions are values in dynamic mode since 0.5.0) |
-| E525 | An item or slice as the target of a `for` loop (`for a[0] in x:`) |
+| E524 | `map`, `filter`, `reduce`, `apply` or a Rust binding used as a value (other built-ins and module functions are values in dynamic mode since 0.6.0), or calling a module constant |
+| E525 | An item, slice or attribute as the target of a `for` loop (`for a[0] in x:`) |
 | E526 | A statement other than `def`, a simple assignment, `pass` or a docstring in a class body |
 | E527 | A class defined inside a function or a block |
 | E528 | An import inside a function or a block, or a module that is not found |

@@ -60,7 +60,15 @@ impl Profile {
     };
 
     /// The profile this release compiles with.
-    pub const CURRENT: Profile = Profile::V0_5;
+    /// The profile of 0.6.0: 0.5 plus lambda, map, filter, reduce, apply,
+    /// `*args`, tuple parameters, `del` and unpacking.
+    pub const V0_6: Profile = Profile {
+        name: "pyxidize-0.6",
+        python: "1.0.1",
+        summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples, dictionaries, exceptions, floats, long integers, % formatting, classes, modules, lambda and functions as values",
+    };
+
+    pub const CURRENT: Profile = Profile::V0_6;
 }
 
 impl Default for Profile {

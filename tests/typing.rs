@@ -277,7 +277,7 @@ fn sequence_operations_need_a_sequence() {
 fn unknown_methods_are_named() {
     assert_code("x = [1]\nx.push(2)\n", "E407");
     assert_code("s = 'a'\nprint s.upper()\n", "E407");
-    assert_code("x = [2, 1]\nx.sort(1)\n", "E524");
+    assert_code("x = [2, 1]\nx.sort(1)\n", "E410");
     assert_code("x = [1]\nx.append(1, 2)\n", "E406");
 }
 

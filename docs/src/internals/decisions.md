@@ -268,6 +268,35 @@ most: `__init__` on instantiation and `__repr__` for printing (also inside
 containers). Instances compare and hash by address, as 1.0.1 does for
 classes without `__cmp__`. The others are listed as not yet supported.
 
+## D33. A `lambda` is a function of its own; built-ins are values
+
+Decided 2026-12-24, for 0.6.0. The parser keeps a `lambda` as a function
+definition inside the expression (its body returns the expression; tuple
+parameters become hidden parameters unpacked at the top). The analyzer
+registers every `lambda` in the module as a function named `lambda.N` and
+the expression becomes that function as a value, which prints as
+`<anonymous function at ...>`. Scoping is 1.0.1's: a `lambda` sees its
+parameters, the module and the built-ins, so the generated code needs no
+closures. Built-in functions and built-in module functions become values
+(`Value::Builtin`) called through the runtime, with 1.0.1's `call_builtin`
+rule: a one-argument built-in given several arguments gets their tuple.
+`map`, `filter`, `reduce`, `apply` and `sort(f)` live in the runtime and get
+a closure from the generated code to call function values. Calls of values
+with the wrong number of arguments now raise 1.0.1's
+`TypeError: arg count mismatch` (0.5.0 said `bad argument list`, which 1.0.1
+keeps for an argument list that is not a tuple).
+
+## D34. `del` in the definite assignment check
+
+Decided 2026-12-24, for 0.6.0. `del name` makes the name unassigned, and
+deleting a name that may be unassigned is a read of it. The check is not a
+fixed point over loops, so a name deleted anywhere in a loop body (or a
+`try` body) counts as unassigned throughout the loop, after it and in the
+handlers. Such names become run-time checked (`NameError`), never compile
+errors, since `del` is dynamic mode only. In auto mode, a program that
+needs dynamic mode now reports the errors dynamic mode finds rather than
+typed mode's.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

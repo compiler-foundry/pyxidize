@@ -60,9 +60,15 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## In development: 0.6.0
+
+The `wip` branch is building 0.6.0: `lambda`, `map`, `filter`, `reduce`
+and `apply`, built-in functions as values, `*args`, tuple parameters,
+unpacking (`a, b = b, a`) and `del`, all in dynamic mode.
+
 ## New in 0.5.0
 
-0.5.0 adds classes, importing your own modules,
+0.5.0 added classes, importing your own modules,
 and the `string`, `math` and `sys` modules.
 
 ## New in 0.4.0

@@ -1,7 +1,7 @@
 //! Recursive-descent parser for the supported subset of Python 1.0.1.
 //!
 //! The grammar follows 1.0.1's `Grammar/Grammar`. Valid 1.0.1 constructs
-//! outside the 0.5.0 profile are recognised and rejected with an `E5xx`
+//! outside the 0.6.0 profile are recognised and rejected with an `E5xx`
 //! diagnostic that names the construct; syntax that 1.0.1 itself would
 //! reject gets an `E2xx` diagnostic. After an error the parser skips to the
 //! end of the logical line (and over a block that follows), so one run can
@@ -158,7 +158,7 @@ impl Parser {
         span: Span,
         hint: &str,
     ) -> Reported {
-        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.5.0 profile");
+        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.6.0 profile");
         let mut d = Diagnostic::error(code, reason.clone(), span);
         if !hint.is_empty() {
             d = d.with_note(hint);
@@ -362,9 +362,24 @@ impl Parser {
                 };
                 StmtKind::FromImport { module, names }
             }
-            TokenKind::Keyword(kw @ ("del" | "exec" | "access")) => {
+            TokenKind::Keyword("del") => {
+                self.advance();
+                let list = self.exprlist()?;
+                let items = match list.kind {
+                    ExprKind::Tuple { items } if !items.is_empty() => items,
+                    kind => vec![Expr {
+                        kind,
+                        span: list.span,
+                    }],
+                };
+                let mut targets = Vec::new();
+                for e in items {
+                    targets.push(self.target_of(e)?);
+                }
+                StmtKind::Del { targets }
+            }
+            TokenKind::Keyword(kw @ ("exec" | "access")) => {
                 let construct = match kw {
-                    "del" => "the `del` statement",
                     "exec" => "`exec`",
                     _ => "the `access` statement",
                 };
@@ -399,6 +414,28 @@ impl Parser {
                 break;
             }
             items.push(self.test()?);
+        }
+        let span = start.to(self.prev_span());
+        Ok(Expr {
+            kind: ExprKind::Tuple { items },
+            span,
+        })
+    }
+
+    /// `exprlist`: `expr (',' expr)* [',']`, as after `for` and `del`; a
+    /// tuple when commas follow.
+    fn exprlist(&mut self) -> PResult<Expr> {
+        let first = self.expr()?;
+        if !self.is_op(",") {
+            return Ok(first);
+        }
+        let start = first.span;
+        let mut items = vec![first];
+        while self.eat_op(",") {
+            if self.at_line_end() || self.is_kw("in") {
+                break;
+            }
+            items.push(self.expr()?);
         }
         let span = start.to(self.prev_span());
         Ok(Expr {
@@ -447,15 +484,35 @@ impl Parser {
                 name,
                 span,
             }),
-            ExprKind::Call { .. } | ExprKind::MethodCall { .. } => {
+            ExprKind::Call { .. } | ExprKind::MethodCall { .. } | ExprKind::CallExpr { .. } => {
                 Err(self.error("E208", "can't assign to a function call", span))
             }
-            ExprKind::Tuple { .. } | ExprKind::List { .. } => Err(self.unsupported(
-                "tuple and list assignment (unpacking)",
-                "E511",
-                span,
-                "unpacking comes in 0.6.0; assign one name at a time",
-            )),
+            ExprKind::Tuple { items } => {
+                if items.is_empty() {
+                    return Err(self.error("E208", "can't assign to ()", span));
+                }
+                let mut targets = Vec::new();
+                for e in items {
+                    targets.push(self.target_of(e)?);
+                }
+                Ok(Target::Tuple {
+                    items: targets,
+                    span,
+                })
+            }
+            ExprKind::List { items } => {
+                if items.is_empty() {
+                    return Err(self.error("E208", "can't assign to []", span));
+                }
+                let mut targets = Vec::new();
+                for e in items {
+                    targets.push(self.target_of(e)?);
+                }
+                Ok(Target::List {
+                    items: targets,
+                    span,
+                })
+            }
             _ => Err(self.error(
                 "E208",
                 "can't assign to an expression; only names, items and slices can be assigned",
@@ -607,33 +664,16 @@ impl Parser {
 
     fn for_stmt(&mut self) -> PResult<Stmt> {
         let start = self.advance().span;
-        let target = self.expr()?;
-        if self.is_op(",") {
-            let span = self.span();
+        let target = self.exprlist()?;
+        let target = self.target_of(target)?;
+        if let Some(span) = loop_target_problem(&target) {
             return Err(self.unsupported(
-                "tuple targets in `for` loops",
-                "E511",
+                "item, slice or attribute targets in `for` loops",
+                "E525",
                 span,
-                "loop over one name",
+                "loop over a name (or a tuple of names) and assign the item in the body",
             ));
         }
-        let target = match target.kind {
-            ExprKind::Name { id } => Name {
-                id,
-                span: target.span,
-            },
-            ExprKind::Index { .. } | ExprKind::Slice { .. } => {
-                return Err(self.unsupported(
-                    "item or slice targets in `for` loops",
-                    "E525",
-                    target.span,
-                    "loop over a name and assign the item in the body",
-                ));
-            }
-            _ => {
-                return Err(self.error("E208", "can't assign to this expression", target.span));
-            }
-        };
         if !self.eat_kw("in") {
             return Err(self.syntax_error("expected `in`".into()));
         }
@@ -648,7 +688,7 @@ impl Parser {
         };
         Ok(Stmt {
             kind: StmtKind::For {
-                target,
+                target: Box::new(target),
                 iter,
                 body,
                 orelse,
@@ -689,34 +729,17 @@ impl Parser {
         let start = self.advance().span;
         let name = self.name()?;
         self.expect_op("(")?;
-        let mut params = Vec::new();
-        while !self.is_op(")") {
-            if self.is_op("*") {
-                let span = self.span();
-                return Err(self.unsupported(
-                    "variable argument lists (`*args`)",
-                    "E513",
-                    span,
-                    "",
-                ));
-            }
-            if self.is_op("(") {
-                let span = self.span();
-                return Err(self.unsupported("tuple parameters", "E513", span, ""));
-            }
-            params.push(self.name()?);
-            if !self.eat_op(",") {
-                break;
-            }
-        }
+        let (params, varargs, unpack) = self.varargslist(")")?;
         self.expect_op(")")?;
         let colon = self.expect_op(":")?;
         let header = start.to(colon);
-        let body = self.suite()?;
+        let mut body = self.suite()?;
+        prepend_unpacking(&mut body, unpack, header);
         Ok(Stmt {
             kind: StmtKind::FuncDef(FuncDef {
                 name,
                 params,
+                varargs,
                 body,
                 header,
             }),
@@ -724,12 +747,119 @@ impl Parser {
         })
     }
 
+    /// 1.0.1's `varargslist`, up to (not including) `end`: plain names,
+    /// tuple parameters `(a, (b, c))`, and a last `*rest`. A tuple
+    /// parameter becomes a hidden name and a target to unpack it into.
+    #[allow(clippy::type_complexity)]
+    fn varargslist(&mut self, end: &str) -> PResult<(Vec<Name>, bool, Vec<(Name, Target)>)> {
+        let mut params = Vec::new();
+        let mut unpack = Vec::new();
+        let mut varargs = false;
+        while !self.is_op(end) {
+            if self.eat_op("*") {
+                params.push(self.name()?);
+                varargs = true;
+                break;
+            }
+            if self.is_op("(") {
+                let open = self.span();
+                let target = self.fpdef()?;
+                match target {
+                    Target::Name { name } => params.push(name),
+                    target => {
+                        let hidden = Name {
+                            id: format!(".{}", unpack.len()),
+                            span: open.to(self.prev_span()),
+                        };
+                        params.push(hidden.clone());
+                        unpack.push((hidden, target));
+                    }
+                }
+            } else {
+                params.push(self.name()?);
+            }
+            if self.is_op("=") {
+                let span = self.span();
+                return Err(self.error(
+                    "E205",
+                    "invalid syntax: Python 1.0.1 has no default argument values",
+                    span,
+                ));
+            }
+            if !self.eat_op(",") {
+                break;
+            }
+        }
+        Ok((params, varargs, unpack))
+    }
+
+    /// `fpdef: NAME | '(' fplist ')'`; `(a)` is just `a`, `(a,)` unpacks a
+    /// one-item tuple.
+    fn fpdef(&mut self) -> PResult<Target> {
+        if !self.is_op("(") {
+            let name = self.name()?;
+            return Ok(Target::Name { name });
+        }
+        let open = self.advance().span;
+        let mut items = Vec::new();
+        let mut comma = false;
+        while !self.is_op(")") {
+            items.push(self.fpdef()?);
+            if self.eat_op(",") {
+                comma = true;
+            } else {
+                break;
+            }
+        }
+        let close = self.expect_op(")")?;
+        if items.is_empty() {
+            return Err(self.syntax_error("expected a parameter name".into()));
+        }
+        if items.len() == 1 && !comma {
+            return Ok(items.pop().expect("one item"));
+        }
+        Ok(Target::Tuple {
+            items,
+            span: open.to(close),
+        })
+    }
+
+    /// `lambda params: expr`, held as a function that returns the
+    /// expression.
+    fn lambdef(&mut self) -> PResult<Expr> {
+        let kw = self.advance().span;
+        let (params, varargs, unpack) = self.varargslist(":")?;
+        let colon = self.expect_op(":")?;
+        let header = kw.to(colon);
+        let value = self.test()?;
+        let span = kw.to(value.span);
+        let mut body = vec![Stmt {
+            span: value.span,
+            kind: StmtKind::Return { value: Some(value) },
+        }];
+        prepend_unpacking(&mut body, unpack, header);
+        Ok(Expr {
+            kind: ExprKind::Lambda {
+                def: Box::new(FuncDef {
+                    name: Name {
+                        id: "lambda".to_string(),
+                        span: kw,
+                    },
+                    params,
+                    varargs,
+                    body,
+                    header,
+                }),
+            },
+            span,
+        })
+    }
+
     // ----- expressions ---------------------------------------------------
 
     fn test(&mut self) -> PResult<Expr> {
         if self.is_kw("lambda") {
-            let span = self.span();
-            return Err(self.unsupported("lambda expressions", "E514", span, ""));
+            return self.lambdef();
         }
         self.or_test()
     }
@@ -1018,13 +1148,16 @@ impl Parser {
             }
             if self.is_op("(") {
                 let ExprKind::Name { id } = &e.kind else {
-                    let span = self.span();
-                    return Err(self.unsupported(
-                        "calling the result of an expression",
-                        "E517",
+                    let (args, close) = self.call_args()?;
+                    let span = e.span.to(close);
+                    e = Expr {
+                        kind: ExprKind::CallExpr {
+                            callee: Box::new(e),
+                            args,
+                        },
                         span,
-                        "only plain function names can be called",
-                    ));
+                    };
+                    continue;
                 };
                 let func = Name {
                     id: id.clone(),
@@ -1156,10 +1289,40 @@ impl Parser {
                     span: token.span.to(close),
                 })
             }
-            TokenKind::Keyword("lambda") => {
-                Err(self.unsupported("lambda expressions", "E514", token.span, ""))
-            }
+            TokenKind::Keyword("lambda") => Err(self.syntax_error(
+                "expected an expression (a `lambda` here must be in parentheses)".into(),
+            )),
             _ => Err(self.syntax_error("expected an expression".into())),
         }
     }
+}
+
+/// The first part of a `for` target that is not a name (1.0.1 allows
+/// `for a[i] in ...`, the profile does not).
+fn loop_target_problem(t: &Target) -> Option<Span> {
+    match t {
+        Target::Name { .. } => None,
+        Target::Tuple { items, .. } | Target::List { items, .. } => {
+            items.iter().find_map(loop_target_problem)
+        }
+        other => Some(other.span()),
+    }
+}
+
+/// Puts the unpacking of tuple parameters at the top of a body.
+fn prepend_unpacking(body: &mut Vec<Stmt>, unpack: Vec<(Name, Target)>, header: Span) {
+    let stmts: Vec<Stmt> = unpack
+        .into_iter()
+        .map(|(hidden, target)| Stmt {
+            span: header,
+            kind: StmtKind::Assign {
+                targets: vec![target],
+                value: Expr {
+                    span: hidden.span,
+                    kind: ExprKind::Name { id: hidden.id },
+                },
+            },
+        })
+        .collect();
+    body.splice(0..0, stmts);
 }

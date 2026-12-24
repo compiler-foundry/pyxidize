@@ -89,6 +89,9 @@ pub struct Function {
     /// Whether control can reach the end of the body (an implicit
     /// `return None`).
     pub falls_off_end: bool,
+    /// `def f(a, *rest)`: the last parameter takes the remaining arguments
+    /// as a tuple (dynamic mode).
+    pub varargs: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -153,10 +156,14 @@ pub enum StmtKind {
     /// `for target in iter:`. Like 1.0.1's `FOR_LOOP`, a sequence is read
     /// item by item by index, so items appended during the loop are seen.
     For {
-        target: VarRef,
+        target: Target,
         iter: ForIter,
         body: Vec<Stmt>,
         orelse: Option<Vec<Stmt>>,
+    },
+    /// `del a, b[i], c.x` (dynamic mode), left to right.
+    Del {
+        targets: Vec<Target>,
     },
     /// `raise exc [, value]` (dynamic mode).
     Raise {
@@ -229,6 +236,14 @@ pub enum Target {
         lower: Option<Expr>,
         upper: Option<Expr>,
     },
+    /// `a, b = value`: unpacks a tuple (dynamic mode).
+    Tuple {
+        items: Vec<Target>,
+    },
+    /// `[a, b] = value`: unpacks a list (dynamic mode).
+    List {
+        items: Vec<Target>,
+    },
 }
 
 impl Target {
@@ -244,6 +259,20 @@ impl Target {
                 v.extend(upper.iter());
                 v
             }
+            Target::Tuple { items } | Target::List { items } => {
+                items.iter().flat_map(|t| t.exprs()).collect()
+            }
+        }
+    }
+
+    /// The variables the target assigns, through any nesting.
+    pub fn vars(&self) -> Vec<&VarRef> {
+        match self {
+            Target::Var { var } => vec![var],
+            Target::Tuple { items } | Target::List { items } => {
+                items.iter().flat_map(|t| t.vars()).collect()
+            }
+            _ => Vec::new(),
         }
     }
 
@@ -257,6 +286,9 @@ impl Target {
                 v.extend(lower.iter_mut());
                 v.extend(upper.iter_mut());
                 v
+            }
+            Target::Tuple { items } | Target::List { items } => {
+                items.iter_mut().flat_map(|t| t.exprs_mut()).collect()
             }
         }
     }
@@ -283,6 +315,13 @@ pub enum Builtin {
     Round,
     Hex,
     Oct,
+    // Functions of functions (0.6.0, dynamic mode only).
+    /// `map(f, s1, ..., sn)`.
+    Map,
+    Filter,
+    /// `reduce(f, s)` or `reduce(f, s, initial)`.
+    Reduce,
+    Apply,
 }
 
 impl Builtin {
@@ -302,6 +341,10 @@ impl Builtin {
             "round" => Some(Builtin::Round),
             "hex" => Some(Builtin::Hex),
             "oct" => Some(Builtin::Oct),
+            "map" => Some(Builtin::Map),
+            "filter" => Some(Builtin::Filter),
+            "reduce" => Some(Builtin::Reduce),
+            "apply" => Some(Builtin::Apply),
             _ => None,
         }
     }
@@ -322,7 +365,20 @@ impl Builtin {
             Builtin::Round => "round",
             Builtin::Hex => "hex",
             Builtin::Oct => "oct",
+            Builtin::Map => "map",
+            Builtin::Filter => "filter",
+            Builtin::Reduce => "reduce",
+            Builtin::Apply => "apply",
         }
+    }
+
+    /// Built-ins that call a function they are given; they cannot be
+    /// values themselves.
+    pub fn calls_functions(self) -> bool {
+        matches!(
+            self,
+            Builtin::Map | Builtin::Filter | Builtin::Reduce | Builtin::Apply
+        )
     }
 
     /// Built-ins that only dynamic mode compiles (D27).
@@ -343,7 +399,9 @@ impl Builtin {
         match self {
             Builtin::Range => 1..=3,
             Builtin::Round => 1..=2,
-            Builtin::Divmod | Builtin::Pow => 2..=2,
+            Builtin::Divmod | Builtin::Pow | Builtin::Filter | Builtin::Apply => 2..=2,
+            Builtin::Reduce => 2..=3,
+            Builtin::Map => 2..=usize::MAX,
             _ => 1..=1,
         }
     }
@@ -528,9 +586,15 @@ pub enum ExprKind {
         name: String,
         args: Vec<Expr>,
     },
-    /// A function used as a value (dynamic mode).
+    /// A function used as a value (dynamic mode); a lambda's name is
+    /// empty.
     FuncRef {
         index: usize,
+        name: String,
+    },
+    /// A built-in function used as a value (dynamic mode): `len`, or a
+    /// built-in module's function, `string.upper`.
+    BuiltinRef {
         name: String,
     },
     /// A built-in module's function, by qualified name (`string.atoi`).
@@ -569,6 +633,7 @@ impl Expr {
             | ExprKind::Float { .. }
             | ExprKind::Long { .. }
             | ExprKind::FuncRef { .. }
+            | ExprKind::BuiltinRef { .. }
             | ExprKind::ModuleAttr { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
@@ -628,6 +693,7 @@ impl Expr {
             | ExprKind::Float { .. }
             | ExprKind::Long { .. }
             | ExprKind::FuncRef { .. }
+            | ExprKind::BuiltinRef { .. }
             | ExprKind::ModuleAttr { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue

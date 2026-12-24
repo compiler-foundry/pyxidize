@@ -3,6 +3,26 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased: 0.6.0 (in development on `wip`)
+
+Full functions. Profile `pyxidize-0.6`.
+
+- `lambda`, held as a function of its own with 1.0.1's scoping (no nested
+  scopes); built-in functions and `string`/`math`/`sys` functions as values
+  (D33). Any expression can be called (`ops[0](1)`); `E517` retired.
+- `map`, `filter`, `reduce` and `apply` with 1.0.1's rules, and
+  `list.sort(f)` with a comparison function (runtime `func.rs`).
+- `*args` and tuple parameters; `E513` and `E514` retired.
+- Unpacking assignments and `for` targets (`a, b = v`, `[a, b] = v`,
+  `for k, v in pairs:`); `E511` retired.
+- `del` of names, items, slices and attributes, with `del` in the definite
+  assignment check (D34).
+- A wrong number of arguments in a call of a value now raises 1.0.1's
+  `TypeError: arg count mismatch`; `def f(x=1):` says that 1.0.1 has no
+  default argument values.
+- In auto mode, a program that needs dynamic mode reports dynamic mode's
+  errors instead of typed mode's.
+
 ## 0.5.0 (2026-12-23)
 
 Programs: classes, the program's own modules and the first library

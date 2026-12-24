@@ -263,9 +263,9 @@ fn top_level_names(body: &[Stmt], out: &mut Vec<String>) {
     };
     for s in body {
         match &s.kind {
-            StmtKind::Assign { targets, .. } => {
+            StmtKind::Assign { targets, .. } | StmtKind::Del { targets } => {
                 for t in targets {
-                    if let Target::Name { name } = t {
+                    for name in t.names() {
                         add(&name.id, out);
                     }
                 }
@@ -278,7 +278,9 @@ fn top_level_names(body: &[Stmt], out: &mut Vec<String>) {
                 orelse,
                 ..
             } => {
-                add(&target.id, out);
+                for name in target.names() {
+                    add(&name.id, out);
+                }
                 top_level_names(body, out);
                 if let Some(b) = orelse {
                     top_level_names(b, out);
@@ -305,7 +307,7 @@ fn top_level_names(body: &[Stmt], out: &mut Vec<String>) {
             } => {
                 top_level_names(body, out);
                 for h in handlers {
-                    if let Some(Target::Name { name }) = &h.target {
+                    for name in h.target.iter().flat_map(|t| t.names()) {
                         add(&name.id, out);
                     }
                     top_level_names(&h.body, out);
@@ -323,9 +325,9 @@ fn top_level_names(body: &[Stmt], out: &mut Vec<String>) {
 fn assigned_in(body: &[Stmt], out: &mut HashSet<String>, globals: &mut HashSet<String>) {
     for s in body {
         match &s.kind {
-            StmtKind::Assign { targets, .. } => {
+            StmtKind::Assign { targets, .. } | StmtKind::Del { targets } => {
                 for t in targets {
-                    if let Target::Name { name } = t {
+                    for name in t.names() {
                         out.insert(name.id.clone());
                     }
                 }
@@ -341,7 +343,9 @@ fn assigned_in(body: &[Stmt], out: &mut HashSet<String>, globals: &mut HashSet<S
                 orelse,
                 ..
             } => {
-                out.insert(target.id.clone());
+                for name in target.names() {
+                    out.insert(name.id.clone());
+                }
                 assigned_in(body, out, globals);
                 if let Some(b) = orelse {
                     assigned_in(b, out, globals);
@@ -368,7 +372,7 @@ fn assigned_in(body: &[Stmt], out: &mut HashSet<String>, globals: &mut HashSet<S
             } => {
                 assigned_in(body, out, globals);
                 for h in handlers {
-                    if let Some(Target::Name { name }) = &h.target {
+                    for name in h.target.iter().flat_map(|t| t.names()) {
                         out.insert(name.id.clone());
                     }
                     assigned_in(&h.body, out, globals);
@@ -419,42 +423,12 @@ impl Renamer<'_> {
             StmtKind::Assign { targets, value } => {
                 self.expr(value, locals);
                 for t in targets {
-                    match t {
-                        // Class attributes keep their names.
-                        Target::Name { .. } if in_class => {}
-                        Target::Name { name } => self.name(&mut name.id, locals),
-                        Target::Attr { object, name, .. } => {
-                            // `m.x = v` on a module alias assigns `m.x`.
-                            if let ExprKind::Name { id } = &object.kind
-                                && self.modules.contains(id)
-                                && !locals.contains(id)
-                            {
-                                *t = Target::Name {
-                                    name: ast::Name {
-                                        id: format!("{id}.{}", name.id),
-                                        span: name.span,
-                                    },
-                                };
-                            } else {
-                                self.expr(object, locals);
-                            }
-                        }
-                        Target::Item { seq, index, .. } => {
-                            self.expr(seq, locals);
-                            self.expr(index, locals);
-                        }
-                        Target::Slice {
-                            seq, lower, upper, ..
-                        } => {
-                            self.expr(seq, locals);
-                            if let Some(e) = lower {
-                                self.expr(e, locals);
-                            }
-                            if let Some(e) = upper {
-                                self.expr(e, locals);
-                            }
-                        }
-                    }
+                    self.target(t, locals, in_class);
+                }
+            }
+            StmtKind::Del { targets } => {
+                for t in targets {
+                    self.target(t, locals, in_class);
                 }
             }
             StmtKind::Print { items, .. } => {
@@ -491,7 +465,7 @@ impl Renamer<'_> {
                 orelse,
             } => {
                 self.expr(iter, locals);
-                self.name(&mut target.id, locals);
+                self.target(target, locals, in_class);
                 self.block(body, locals, in_class);
                 if let Some(b) = orelse {
                     self.block(b, locals, in_class);
@@ -526,8 +500,8 @@ impl Renamer<'_> {
                     if let Some(spec) = &mut h.spec {
                         self.expr(spec, locals);
                     }
-                    if let Some(Target::Name { name }) = &mut h.target {
-                        self.name(&mut name.id, locals);
+                    if let Some(t) = &mut h.target {
+                        self.target(t, locals, in_class);
                     }
                     self.block(&mut h.body, locals, in_class);
                 }
@@ -536,6 +510,50 @@ impl Renamer<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn target(&self, t: &mut Target, locals: &HashSet<String>, in_class: bool) {
+        match t {
+            // Class attributes keep their names.
+            Target::Name { .. } if in_class => {}
+            Target::Name { name } => self.name(&mut name.id, locals),
+            Target::Attr { object, name, .. } => {
+                // `m.x = v` on a module alias assigns `m.x`.
+                if let ExprKind::Name { id } = &object.kind
+                    && self.modules.contains(id)
+                    && !locals.contains(id)
+                {
+                    *t = Target::Name {
+                        name: ast::Name {
+                            id: format!("{id}.{}", name.id),
+                            span: name.span,
+                        },
+                    };
+                } else {
+                    self.expr(object, locals);
+                }
+            }
+            Target::Item { seq, index, .. } => {
+                self.expr(seq, locals);
+                self.expr(index, locals);
+            }
+            Target::Slice {
+                seq, lower, upper, ..
+            } => {
+                self.expr(seq, locals);
+                if let Some(e) = lower {
+                    self.expr(e, locals);
+                }
+                if let Some(e) = upper {
+                    self.expr(e, locals);
+                }
+            }
+            Target::Tuple { items, .. } | Target::List { items, .. } => {
+                for t in items {
+                    self.target(t, locals, in_class);
+                }
+            }
         }
     }
 
@@ -581,6 +599,12 @@ impl Renamer<'_> {
                 return;
             }
             ExprKind::Call { func, .. } => self.name(&mut func.id, locals),
+            // A lambda is a scope of its own: its parameters are local, any
+            // other name is the module's (no nested scopes in 1.0.1).
+            ExprKind::Lambda { def } => {
+                self.function(def);
+                return;
+            }
             _ => {}
         }
         for c in children_mut(e) {
@@ -595,7 +619,13 @@ fn children_mut(e: &mut Expr) -> Vec<&mut Expr> {
         | ExprKind::Float { .. }
         | ExprKind::Long { .. }
         | ExprKind::Str { .. }
+        | ExprKind::Lambda { .. }
         | ExprKind::Name { .. } => Vec::new(),
+        ExprKind::CallExpr { callee, args } => {
+            let mut v = vec![&mut **callee];
+            v.extend(args.iter_mut());
+            v
+        }
         ExprKind::Attr { object, .. } => vec![object],
         ExprKind::MethodCall { receiver, args, .. } => {
             let mut v = vec![&mut **receiver];
