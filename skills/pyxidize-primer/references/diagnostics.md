@@ -6,7 +6,6 @@ and `= note:` lines with reasons.
 | Code | Usual cause | Fix |
 |---|---|---|
 | E104 | A line's indentation matches no open block | Align it with an enclosing block (tabs count to the next multiple of 8) |
-| E201 | `"text"` | Use `'text'` |
 | E203 | `x += 1` | `x = x + 1` |
 | E204 | `a ** b` | Write a loop or function; 1.0.1 has no power operator |
 | E210 | `'a' 'b'` | `'a' + 'b'` |

@@ -244,6 +244,8 @@ pub struct Expr {
 pub enum UnaryOp {
     Neg,
     Pos,
+    /// `~x` (0.10.0, dynamic mode).
+    Invert,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -254,6 +256,12 @@ pub enum BinOp {
     Mul,
     Div,
     Mod,
+    // Bitwise operators and shifts (0.10.0, dynamic mode).
+    BitOr,
+    BitXor,
+    BitAnd,
+    Shl,
+    Shr,
 }
 
 impl BinOp {
@@ -264,6 +272,11 @@ impl BinOp {
             BinOp::Mul => "*",
             BinOp::Div => "/",
             BinOp::Mod => "%",
+            BinOp::BitOr => "|",
+            BinOp::BitXor => "^",
+            BinOp::BitAnd => "&",
+            BinOp::Shl => "<<",
+            BinOp::Shr => ">>",
         }
     }
 }
@@ -281,6 +294,9 @@ pub enum CmpOp {
     /// Membership: `x in seq`.
     In,
     NotIn,
+    /// Identity: `x is y` and `x is not y` (0.10.0, dynamic mode).
+    Is,
+    IsNot,
 }
 
 impl CmpOp {
@@ -294,7 +310,7 @@ impl CmpOp {
             CmpOp::Ne => "!=",
             CmpOp::Le => "<=",
             CmpOp::Ge => ">=",
-            CmpOp::In | CmpOp::NotIn => "",
+            CmpOp::In | CmpOp::NotIn | CmpOp::Is | CmpOp::IsNot => "",
         }
     }
 

@@ -17,8 +17,7 @@ generated project.
 
 ## Your first program
 
-Save this as `hello.py`. Python 1.0.1 strings use single quotes, and `print`
-is a statement:
+Save this as `hello.py`. In Python 1.0.1 `print` is a statement:
 
 ```python
 def greet(name):

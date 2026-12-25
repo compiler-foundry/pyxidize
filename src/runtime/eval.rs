@@ -65,6 +65,15 @@ const BUILTINS: &[&str] = &[
     "dir",
     "eval",
     "input",
+    "type",
+    "cmp",
+    "min",
+    "max",
+    "repr",
+    "xrange",
+    "hash",
+    "id",
+    "coerce",
 ];
 
 /// The standard exceptions, which are strings in 1.0.1.
@@ -99,10 +108,10 @@ fn syntax(msg: &str, line: u32) -> PyErr {
     PyErr::new(ErrorKind::SyntaxError, msg, line)
 }
 
-/// A construct that 1.0.1 accepts in an expression but that the 0.9.0
-/// profile leaves out, as it does in compiled code.
+/// A construct that 1.0.1 accepts in an expression but that the profile
+/// leaves out, as it does in compiled code.
 fn outside(what: &str, line: u32) -> PyErr {
-    syntax(&format!("{what} is outside the 0.9.0 profile"), line)
+    syntax(&format!("{what} is outside the 0.10.0 profile"), line)
 }
 
 // ---------------------------------------------------------------------------
@@ -186,7 +195,7 @@ fn tokenize(src: &str, line: u32) -> PyResult<Vec<Tok>> {
             i += n;
             continue;
         }
-        if c == b'\'' {
+        if c == b'\'' || c == b'"' {
             let (s, n) = string(&b[i..], line)?;
             out.push(Tok::Str(s));
             i += n;
@@ -281,6 +290,7 @@ fn number(s: &str, line: u32) -> PyResult<(Tok, usize)> {
 /// A string literal with 1.0.1's escapes (`parsestr`); byte strings as in
 /// compiled code (D22).
 fn string(b: &[u8], line: u32) -> PyResult<(String, usize)> {
+    let quote = b[0];
     let mut i = 1;
     let mut v: Vec<u8> = Vec::new();
     loop {
@@ -289,7 +299,7 @@ fn string(b: &[u8], line: u32) -> PyResult<(String, usize)> {
         };
         i += 1;
         match c {
-            b'\'' => break,
+            _ if c == quote => break,
             b'\n' => return Err(syntax("invalid token", line)),
             b'\\' => {
                 let Some(&e) = b.get(i) else {
@@ -356,6 +366,8 @@ enum Cmp {
     Ge,
     In,
     NotIn,
+    Is,
+    IsNot,
 }
 
 #[derive(Debug)]
@@ -368,6 +380,7 @@ enum E {
     Repr(Box<E>),
     Neg(Box<E>),
     Pos(Box<E>),
+    Invert(Box<E>),
     Bin(&'static str, Box<E>, Box<E>),
     Compare(Box<E>, Vec<(Cmp, E)>),
     Not(Box<E>),
@@ -510,7 +523,15 @@ impl Parser {
                 Tok::Op(">") => Cmp::Gt,
                 Tok::Op(">=") => Cmp::Ge,
                 Tok::Name(n) if n == "in" => Cmp::In,
-                Tok::Name(n) if n == "is" => return Err(outside("the `is` operator", self.line)),
+                Tok::Name(n) if n == "is" => {
+                    self.next();
+                    if self.is_word("not") {
+                        Cmp::IsNot
+                    } else {
+                        rest.push((Cmp::Is, self.expr()?));
+                        continue;
+                    }
+                }
                 Tok::Name(n) if n == "not" => {
                     self.next();
                     if !self.is_word("in") {
@@ -530,14 +551,26 @@ impl Parser {
         })
     }
 
-    /// `expr` down to `shift_expr`: the bitwise operators, which the profile
-    /// leaves out.
+    /// `expr: xor_expr ('|' xor_expr)*` down to `shift_expr`.
     fn expr(&mut self) -> PyResult<E> {
-        let e = self.arith()?;
-        if let Tok::Op(o @ ("|" | "^" | "&" | "<<" | ">>")) = self.peek() {
-            return Err(outside(&format!("the `{o}` operator"), self.line));
+        self.bits(0)
+    }
+
+    fn bits(&mut self, level: usize) -> PyResult<E> {
+        const LEVELS: [&[&str]; 4] = [&["|"], &["^"], &["&"], &["<<", ">>"]];
+        if level == LEVELS.len() {
+            return self.arith();
         }
-        Ok(e)
+        let mut left = self.bits(level + 1)?;
+        while let Tok::Op(o) = self.peek() {
+            let Some(op) = LEVELS[level].iter().find(|s| **s == *o).copied() else {
+                break;
+            };
+            self.next();
+            let right = self.bits(level + 1)?;
+            left = E::Bin(op, Box::new(left), Box::new(right));
+        }
+        Ok(left)
     }
 
     fn arith(&mut self) -> PyResult<E> {
@@ -582,7 +615,10 @@ impl Parser {
                 self.next();
                 Ok(E::Pos(Box::new(self.factor()?)))
             }
-            Tok::Op("~") => Err(outside("the `~` operator", self.line)),
+            Tok::Op("~") => {
+                self.next();
+                Ok(E::Invert(Box::new(self.factor()?)))
+            }
             _ => {
                 let mut e = self.atom()?;
                 loop {
@@ -722,11 +758,7 @@ impl Eval<'_, '_> {
     fn value(&mut self, e: &E) -> PyResult<Value> {
         match self.val(e)? {
             Val::V(v) => Ok(v),
-            Val::Module(m) => Err(PyErr::new(
-                ErrorKind::TypeError,
-                &format!("module `{m}` used as a value is outside the 0.9.0 profile"),
-                self.line,
-            )),
+            Val::Module(m) => Ok(Value::Module(Rc::from(m))),
         }
     }
 
@@ -785,6 +817,7 @@ impl Eval<'_, '_> {
             }
             E::Neg(x) => pv::neg(&self.value(x)?, line)?,
             E::Pos(x) => pv::pos(&self.value(x)?, line)?,
+            E::Invert(x) => pv::invert(&self.value(x)?, line)?,
             E::Bin(op, a, b) => {
                 let a = self.value(a)?;
                 let b = self.value(b)?;
@@ -793,7 +826,8 @@ impl Eval<'_, '_> {
                     "sub" => pv::sub(&a, &b, line)?,
                     "mul" => pv::mul(&a, &b, line)?,
                     "div" => pv::div(&a, &b, line)?,
-                    _ => pv::rem(&a, &b, line)?,
+                    "rem" => pv::rem(&a, &b, line)?,
+                    bit => pv::bitop(bit, &a, &b, line)?,
                 }
             }
             E::Compare(first, rest) => {
@@ -809,6 +843,8 @@ impl Eval<'_, '_> {
                         Cmp::Ge => pv::ge(&left, &right),
                         Cmp::In => pv::contains(&left, &right, line)?,
                         Cmp::NotIn => !pv::contains(&left, &right, line)?,
+                        Cmp::Is => pv::is(&left, &right),
+                        Cmp::IsNot => !pv::is(&left, &right),
                     };
                     if !ok {
                         return Ok(Val::V(Value::Int(0)));
@@ -892,6 +928,7 @@ impl Eval<'_, '_> {
                 "eval" => return self.nested(&args, false),
                 "input" => return self.nested(&args, true),
                 "dir" if args.is_empty() => return Ok(self.dir()),
+                "repr" if args.len() == 1 => return (self.host)(HostCall::Repr(&args[0])),
                 _ => {}
             }
             let host = &mut *self.host;

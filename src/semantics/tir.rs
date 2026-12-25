@@ -342,6 +342,17 @@ pub enum Builtin {
     Eval,
     /// `input()` or `input(prompt)`; lowers to `ExprKind::Eval`.
     Input,
+    // More built-ins (0.10.0, dynamic mode only; `repr` lowers to
+    // `ExprKind::Repr`).
+    Type,
+    Cmp,
+    Min,
+    Max,
+    Repr,
+    Xrange,
+    Hash,
+    Id,
+    Coerce,
 }
 
 impl Builtin {
@@ -373,6 +384,15 @@ impl Builtin {
             "dir" => Some(Builtin::Dir),
             "eval" => Some(Builtin::Eval),
             "input" => Some(Builtin::Input),
+            "type" => Some(Builtin::Type),
+            "cmp" => Some(Builtin::Cmp),
+            "min" => Some(Builtin::Min),
+            "max" => Some(Builtin::Max),
+            "repr" => Some(Builtin::Repr),
+            "xrange" => Some(Builtin::Xrange),
+            "hash" => Some(Builtin::Hash),
+            "id" => Some(Builtin::Id),
+            "coerce" => Some(Builtin::Coerce),
             _ => None,
         }
     }
@@ -405,6 +425,15 @@ impl Builtin {
             Builtin::Dir => "dir",
             Builtin::Eval => "eval",
             Builtin::Input => "input",
+            Builtin::Type => "type",
+            Builtin::Cmp => "cmp",
+            Builtin::Min => "min",
+            Builtin::Max => "max",
+            Builtin::Repr => "repr",
+            Builtin::Xrange => "xrange",
+            Builtin::Hash => "hash",
+            Builtin::Id => "id",
+            Builtin::Coerce => "coerce",
         }
     }
 
@@ -445,6 +474,9 @@ impl Builtin {
             }
             Builtin::RawInput | Builtin::Dir | Builtin::Input => 0..=1,
             Builtin::Eval => 1..=3,
+            Builtin::Cmp | Builtin::Coerce => 2..=2,
+            Builtin::Min | Builtin::Max => 1..=usize::MAX,
+            Builtin::Xrange => 1..=3,
             Builtin::Getattr | Builtin::Hasattr => 2..=2,
             Builtin::Setattr => 3..=3,
             Builtin::Reduce => 2..=3,
@@ -610,6 +642,10 @@ pub enum ExprKind {
         names: Vec<(String, Expr)>,
         modules: Vec<String>,
     },
+    /// A built-in module as a value (dynamic mode, 0.10.0).
+    ModuleValue {
+        name: String,
+    },
     /// `dir()` with no argument (dynamic mode): the sorted names bound in
     /// the current scope. `fixed` holds names that are always bound there
     /// but are not variables: `__name__`, functions and imported names.
@@ -701,6 +737,7 @@ impl Expr {
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
             | ExprKind::DirScope { .. }
+            | ExprKind::ModuleValue { .. }
             | ExprKind::Var { .. } => Vec::new(),
             ExprKind::Unary { operand, .. }
             | ExprKind::Not { operand }
@@ -765,6 +802,7 @@ impl Expr {
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
             | ExprKind::DirScope { .. }
+            | ExprKind::ModuleValue { .. }
             | ExprKind::Var { .. } => Vec::new(),
             ExprKind::Unary { operand, .. }
             | ExprKind::Not { operand }

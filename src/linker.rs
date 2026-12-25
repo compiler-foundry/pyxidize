@@ -66,11 +66,86 @@ fn is_user_module(name: &str) -> bool {
     !modules::is_builtin_module(name)
 }
 
+/// Moves imports of the program's own modules found inside functions and
+/// blocks to the top of the body (D43): the module's code then runs when
+/// the importing module starts, where 1.0.1 runs it when the import
+/// statement is first reached.
+fn hoist_nested_imports(mut body: Vec<Stmt>) -> Vec<Stmt> {
+    fn walk(stmts: &mut [Stmt], out: &mut Vec<Stmt>) {
+        for s in stmts.iter_mut() {
+            match &mut s.kind {
+                StmtKind::Import { names } if names.iter().any(|n| is_user_module(&n.id)) => {
+                    let (user, builtin): (Vec<_>, Vec<_>) =
+                        names.drain(..).partition(|n| is_user_module(&n.id));
+                    out.push(Stmt {
+                        kind: StmtKind::Import { names: user },
+                        span: s.span,
+                    });
+                    if builtin.is_empty() {
+                        s.kind = StmtKind::Pass;
+                    } else {
+                        *names = builtin;
+                    }
+                }
+                StmtKind::FromImport { module, .. } if is_user_module(&module.id) => {
+                    let kind = std::mem::replace(&mut s.kind, StmtKind::Pass);
+                    out.push(Stmt { kind, span: s.span });
+                }
+                _ => nested(s, out),
+            }
+        }
+    }
+    fn nested(s: &mut Stmt, out: &mut Vec<Stmt>) {
+        match &mut s.kind {
+            StmtKind::FuncDef(def) => walk(&mut def.body, out),
+            StmtKind::ClassDef(class) => walk(&mut class.body, out),
+            StmtKind::If { branches, orelse } => {
+                for (_, b) in branches {
+                    walk(b, out);
+                }
+                if let Some(b) = orelse {
+                    walk(b, out);
+                }
+            }
+            StmtKind::While { body, orelse, .. } | StmtKind::For { body, orelse, .. } => {
+                walk(body, out);
+                if let Some(b) = orelse {
+                    walk(b, out);
+                }
+            }
+            StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                walk(body, out);
+                for h in handlers {
+                    walk(&mut h.body, out);
+                }
+                if let Some(b) = finally {
+                    walk(b, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut hoisted = Vec::new();
+    for s in body.iter_mut() {
+        nested(s, &mut hoisted);
+    }
+    if hoisted.is_empty() {
+        return body;
+    }
+    hoisted.extend(body);
+    hoisted
+}
+
 impl Linker<'_> {
     /// Loads the modules a body imports and renames its names: its own
     /// top-level names when it is the module `own`, and the importer's view
     /// of each imported module.
     fn link_body(&mut self, body: Vec<Stmt>, own: Option<&str>) -> Vec<Stmt> {
+        let body = hoist_nested_imports(body);
         // 1. Load every imported module of our own.
         let mut aliases: HashSet<String> = HashSet::new();
         let mut names: HashMap<String, String> = HashMap::new();

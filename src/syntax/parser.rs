@@ -1,7 +1,7 @@
 //! Recursive-descent parser for the supported subset of Python 1.0.1.
 //!
 //! The grammar follows 1.0.1's `Grammar/Grammar`. Valid 1.0.1 constructs
-//! outside the 0.9.0 profile are recognised and rejected with an `E5xx`
+//! outside the 0.10.0 profile are recognised and rejected with an `E5xx`
 //! diagnostic that names the construct; syntax that 1.0.1 itself would
 //! reject gets an `E2xx` diagnostic. After an error the parser skips to the
 //! end of the logical line (and over a block that follows), so one run can
@@ -158,7 +158,7 @@ impl Parser {
         span: Span,
         hint: &str,
     ) -> Reported {
-        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.9.0 profile");
+        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.10.0 profile");
         let mut d = Diagnostic::error(code, reason.clone(), span);
         if !hint.is_empty() {
             d = d.with_note(hint);
@@ -932,8 +932,12 @@ impl Parser {
                 CmpOp::NotIn
             }
             TokenKind::Keyword("is") => {
-                let span = self.span();
-                return Err(self.unsupported("the `is` operator", "E515", span, ""));
+                if matches!(self.peek_kind(1), TokenKind::Keyword("not")) {
+                    self.advance();
+                    CmpOp::IsNot
+                } else {
+                    CmpOp::Is
+                }
             }
             _ => return Ok(None),
         };
@@ -962,14 +966,41 @@ impl Parser {
         })
     }
 
+    /// `expr: xor_expr ('|' xor_expr)*`, then `xor_expr`, `and_expr` and
+    /// `shift_expr` down to `arith_expr`, as in 1.0.1's grammar.
     fn expr(&mut self) -> PResult<Expr> {
-        let e = self.arith_expr()?;
-        if let TokenKind::Op(op @ ("|" | "^" | "&" | "<<" | ">>")) = self.kind() {
-            let construct = format!("the bitwise operator `{op}`");
-            let span = self.span();
-            return Err(self.unsupported(&construct, "E516", span, ""));
+        self.binary_level(0)
+    }
+
+    fn binary_level(&mut self, level: usize) -> PResult<Expr> {
+        const LEVELS: [&[(&str, BinOp)]; 4] = [
+            &[("|", BinOp::BitOr)],
+            &[("^", BinOp::BitXor)],
+            &[("&", BinOp::BitAnd)],
+            &[("<<", BinOp::Shl), (">>", BinOp::Shr)],
+        ];
+        if level == LEVELS.len() {
+            return self.arith_expr();
         }
-        Ok(e)
+        let mut left = self.binary_level(level + 1)?;
+        while let TokenKind::Op(sym) = self.kind() {
+            let Some(&(_, op)) = LEVELS[level].iter().find(|(s, _)| *s == *sym) else {
+                break;
+            };
+            self.advance();
+            self.check_augmented(op.symbol())?;
+            let right = self.binary_level(level + 1)?;
+            let span = left.span.to(right.span);
+            left = Expr {
+                kind: ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+                span,
+            };
+        }
+        Ok(left)
     }
 
     /// Reports `x += 1` style input, which 1.0.1 does not have.
@@ -1048,10 +1079,7 @@ impl Parser {
         let op = match self.kind() {
             TokenKind::Op("-") => Some(UnaryOp::Neg),
             TokenKind::Op("+") => Some(UnaryOp::Pos),
-            TokenKind::Op("~") => {
-                let span = self.span();
-                return Err(self.unsupported("the bitwise operator `~`", "E516", span, ""));
-            }
+            TokenKind::Op("~") => Some(UnaryOp::Invert),
             _ => None,
         };
         if let Some(op) = op {

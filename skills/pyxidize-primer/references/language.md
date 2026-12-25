@@ -6,7 +6,7 @@ ASCII strings.
 ## Accepted
 
 - Literals: decimal, octal (`017`), hex (`0x1F`) ints within 64 bits;
-  single-quoted strings with C-style escapes; any byte (0.2.0).
+  single- or double-quoted strings with C-style escapes; any byte (0.2.0).
 - Statements: assignment (`a = b = 1`; items and slices of lists in 0.2.0),
   `print a, b` (trailing comma keeps the line open), `if`/`elif`/`else`,
   `while`/`else`, `for x in seq:`/`else` (0.2.0), `break`, `continue`,

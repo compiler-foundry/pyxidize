@@ -151,7 +151,7 @@ pub fn call_builtin(name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> 
         return crate::modules::call(name, &args, line);
     }
     match name {
-        "range" => return value::range(&args, line),
+        "range" | "xrange" => return value::range(&args, line),
         "round" => return value::round(&args, line),
         "divmod" | "pow" => {
             if args.len() != 2 {
@@ -204,6 +204,22 @@ pub fn call_builtin(name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> 
         "hex" => value::hex_oct(&arg, 16, line),
         "oct" => value::hex_oct(&arg, 8, line),
         "dir" => value::dir(&arg, line),
+        "type" => Ok(value::type_of(&arg)),
+        "min" => value::min_max(&arg, -1, line),
+        "max" => value::min_max(&arg, 1, line),
+        "repr" => Ok(Value::from(crate::Repr::repr(&arg))),
+        "hash" => value::hash(&arg, line),
+        "id" => value::id(&arg, line),
+        "cmp" | "coerce" => match &arg {
+            Value::Tuple(t) if t.len() == 2 => {
+                if name == "cmp" {
+                    Ok(value::cmp(&t[0], &t[1]))
+                } else {
+                    value::coerce_pair(&t[0], &t[1], line)
+                }
+            }
+            _ => Err(value::bad_argument(line)),
+        },
         _ => Err(type_error("call of non-function", line)),
     }
 }

@@ -197,6 +197,28 @@ pub fn abs(a: i64, line: u32) -> PyResult<i64> {
     if a < 0 { neg(a, line) } else { Ok(a) }
 }
 
+/// `&`, `|`, `^`, `<<` and `>>` on ints, as `int_and` to `int_rshift`:
+/// shifts do not check for overflow, a count of 64 or more gives 0 (or -1
+/// for `>>` of a negative number), and a negative count is a `ValueError`.
+pub fn bitop(op: &str, a: i64, b: i64, line: u32) -> PyResult<i64> {
+    match op {
+        "&" => Ok(a & b),
+        "|" => Ok(a | b),
+        "^" => Ok(a ^ b),
+        _ if b < 0 => Err(PyErr::new(
+            ErrorKind::ValueError,
+            "negative shift count",
+            line,
+        )),
+        "<<" => Ok(if b >= 64 { 0 } else { ((a as u64) << b) as i64 }),
+        _ => Ok(if b >= 64 {
+            if a < 0 { -1 } else { 0 }
+        } else {
+            a >> b
+        }),
+    }
+}
+
 /// Floor division, as 1.0.1's `i_divmod`.
 pub fn div(a: i64, b: i64, line: u32) -> PyResult<i64> {
     if b == 0 {

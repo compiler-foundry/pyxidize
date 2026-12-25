@@ -40,7 +40,7 @@ Ranges:
 
 | Code | Meaning |
 |---|---|
-| E201 | Double-quoted strings; 1.0.1 has single quotes only. |
+| E201 | *Retired in 0.10.0* (double-quoted strings, which 1.0.1 does accept; D41) |
 | E203 | Augmented assignment such as `+=`. |
 | E204 | The `**` operator. |
 | E205 | Invalid syntax (the message says what was expected). |

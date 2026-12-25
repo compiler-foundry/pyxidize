@@ -1056,8 +1056,8 @@ impl<'a> Gen<'a> {
                 unreachable!("floats and longs compile in dynamic mode only (D27)")
             }
             ExprKind::NoneValue => "()".to_string(),
-            ExprKind::DirScope { .. } | ExprKind::Eval { .. } => {
-                unreachable!("dir() and eval() compile in dynamic mode only (D27)")
+            ExprKind::DirScope { .. } | ExprKind::Eval { .. } | ExprKind::ModuleValue { .. } => {
+                unreachable!("dir(), eval() and modules compile in dynamic mode only (D27)")
             }
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
@@ -1077,6 +1077,7 @@ impl<'a> Gen<'a> {
                 match op {
                     UnaryOp::Neg => format!("pyxidize_rt::neg({v}, {line})?"),
                     UnaryOp::Pos => v,
+                    UnaryOp::Invert => format!("(!{})", paren(&v)),
                 }
             }
             ExprKind::Binary { op, left, right } => self.binary(*op, left, right, line),
@@ -1316,13 +1317,18 @@ impl<'a> Gen<'a> {
                 let r = self.str_ref(right);
                 format!("pyxidize_rt::repeat_count_first({l}, {r}, {line})?")
             }
+            (BinOp::BitOr | BinOp::BitXor | BinOp::BitAnd | BinOp::Shl | BinOp::Shr, _, _) => {
+                let l = self.value(left);
+                let r = self.value(right);
+                format!("pyxidize_rt::bitop({:?}, {l}, {r}, {line})?", op.symbol())
+            }
             _ => {
                 let f = match op {
                     BinOp::Add => "add",
                     BinOp::Sub => "sub",
                     BinOp::Mul => "mul",
                     BinOp::Div => "div",
-                    BinOp::Mod => "rem",
+                    _ => "rem",
                 };
                 let l = self.value(left);
                 let r = self.value(right);

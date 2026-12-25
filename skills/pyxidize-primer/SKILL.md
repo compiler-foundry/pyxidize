@@ -32,7 +32,7 @@ compiled with run-time checked values instead
 
 ## The five rules that matter most
 
-1. **It is Python 1.0.1, not modern Python.** Single-quoted strings only, no
+1. **It is Python 1.0.1, not modern Python.** No triple-quoted strings, no
    `True`/`False` (use `1`/`0`), no `**`, no `+=`, `print` is a statement,
    `/` on ints is floor division, and a bare expression statement prints its
    value.

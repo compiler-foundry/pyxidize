@@ -374,6 +374,17 @@ attribute. They are now a dictionary too; lookups of a few attributes
 still scan it without hashing. Every `__name__`-shaped attribute is
 read-only, as in `classobject.c`.
 
+## D41. Double-quoted strings are accepted (correction)
+
+Decided 2026-12-25, for 0.10.0. Since 0.1.0 the lexer rejected `"..."`
+with `E201`, on the belief that 1.0.1 had single quotes only. Running
+1.0.1's own `Lib/test/test_grammar.py` showed otherwise: `Parser/tokenizer.c`
+reads double-quoted strings exactly like single-quoted ones, and
+`parsestr` in `Python/compile.c` accepts either quote. Both are now
+accepted, in compiled code and in `eval`, and `E201` is retired.
+Representations pick their quotes as 1.0.1's `string_repr` does: single,
+unless the string holds a single quote and no double quote.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

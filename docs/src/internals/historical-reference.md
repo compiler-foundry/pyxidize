@@ -42,7 +42,7 @@ programs (such as `integer division or modulo`) come from those sources.
 | File | What it settled |
 |---|---|
 | `Grammar/Grammar` | Statements and expressions; no `**`, no augmented assignment, `<>` |
-| `Parser/tokenizer.c` | Tab size 8, 100 indentation levels, "inconsistent dedent", single-quoted strings, line joining |
+| `Parser/tokenizer.c` | Tab size 8, 100 indentation levels, "inconsistent dedent", single- and double-quoted strings, line joining |
 | `Python/compile.c` | String escapes (`parsestr`), number parsing, local-variable rules (`optimize`), chained comparisons |
 | `Python/ceval.c` | `print` and soft spaces, expression statements, truth tests, comparisons, `not` |
 | `Objects/intobject.c` | Overflow checks and messages, floor division and remainder |

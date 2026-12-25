@@ -41,10 +41,10 @@ Pyxidize follows 1.0.1.
 - **[1.0.1]** Blank lines and comment-only lines are ignored. Inside `()`,
   line breaks and indentation are ignored. A backslash at the end of a line
   joins it with the next.
-- **[1.0.1]** String literals use single quotes only. Escapes: `\\ \' \" \b
+- **[1.0.1]** String literals use single or double quotes, with the same
+  meaning (D41). Escapes: `\\ \' \" \b
   \f \t \n \r \v \a`, octal `\ooo`, hex `\xhh…` (all following hex digits are
   read; the value is truncated to a byte). Unknown escapes keep the backslash.
-  Double-quoted strings are rejected (`E201`).
 - **[1.0.1]** Integer literals: decimal, octal with a leading `0`, hex with
   `0x`.
 - **[profile]** Integers must fit in a signed 64-bit integer (`E106`). Python

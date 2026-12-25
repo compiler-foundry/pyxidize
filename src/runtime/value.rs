@@ -44,6 +44,11 @@ pub enum Value {
     /// A built-in type's method bound to its object (0.9.0): `l.append`
     /// or `getattr(f, 'write')` without a call.
     BoundBuiltin(Rc<(Value, Rc<str>)>),
+    /// A type object (0.10.0): what `type(x)` gives, named as 1.0.1's
+    /// `tp_name`.
+    Type(&'static str),
+    /// A built-in module used as a value (0.10.0), by its name.
+    Module(Rc<str>),
     /// A file object (0.7.0): `open()`, `sys.stdout`, `posix.popen()`.
     File(Rc<crate::files::FileObj>),
     /// A compiled regular expression (0.8.0): `regex.compile()`.
@@ -162,6 +167,8 @@ impl Value {
             Value::Func(_) => "function",
             Value::Method(_) => "instance method",
             Value::Builtin(_) | Value::BoundBuiltin(_) => "builtin_function_or_method",
+            Value::Type(_) => "type",
+            Value::Module(_) => "module",
             Value::File(_) => "file",
             Value::Regex(_) => "regex",
             Value::Array(_) => "array",
@@ -203,6 +210,8 @@ impl Value {
             | Value::Method(_)
             | Value::Builtin(_)
             | Value::BoundBuiltin(_)
+            | Value::Type(_)
+            | Value::Module(_)
             | Value::File(_)
             | Value::Regex(_) => true,
         }
@@ -509,6 +518,232 @@ pub fn neg(a: &Value, line: u32) -> PyResult<Value> {
     }
 }
 
+/// `~a` (`int_invert`, `long_invert`).
+pub fn invert(a: &Value, line: u32) -> PyResult<Value> {
+    match a {
+        Value::Int(i) => Ok(Value::Int(!i)),
+        Value::Long(l) => Ok(Value::long(l.invert())),
+        _ => Err(type_error("bad operand type(s) for unary ~", line)),
+    }
+}
+
+/// `a & b`, `a | b`, `a ^ b`, `a << b` and `a >> b` (`and`, `or`, `xor`,
+/// `lshift`, `rshift` in ceval.c): ints and long ints only, after
+/// coercion. Ints shift without an overflow check, as in 1.0.1.
+pub fn bitop(op: &str, a: &Value, b: &Value, line: u32) -> PyResult<Value> {
+    let bad = || type_error(&format!("bad operand type(s) for {op}"), line);
+    let negative = || PyErr::new(ErrorKind::ValueError, "negative shift count", line);
+    if !a.is_number() {
+        return Err(bad());
+    }
+    match coerce(a, b).ok_or_else(|| coercion_failed(line))? {
+        Num::F(..) => Err(bad()),
+        Num::I(x, y) => Ok(Value::Int(match op {
+            "&" => x & y,
+            "|" => x | y,
+            "^" => x ^ y,
+            "<<" => {
+                if y < 0 {
+                    return Err(negative());
+                }
+                if y >= 64 { 0 } else { ((x as u64) << y) as i64 }
+            }
+            _ => {
+                if y < 0 {
+                    return Err(negative());
+                }
+                if y >= 64 {
+                    if x < 0 { -1 } else { 0 }
+                } else {
+                    x >> y
+                }
+            }
+        })),
+        Num::L(x, y) => Ok(Value::long(match op {
+            "&" => x.bitwise(&y, b'&'),
+            "|" => x.bitwise(&y, b'|'),
+            "^" => x.bitwise(&y, b'^'),
+            _ => {
+                if y.is_negative() {
+                    return Err(negative());
+                }
+                let n = y.to_i64().unwrap_or(i64::MAX);
+                if op == "<<" {
+                    if n > i64::from(i32::MAX) {
+                        return Err(PyErr::new(
+                            ErrorKind::ValueError,
+                            "outrageous left shift count",
+                            line,
+                        ));
+                    }
+                    x.shl(n as u64)
+                } else {
+                    x.shr(n as u64)
+                }
+            }
+        })),
+    }
+}
+
+/// `type(x)`.
+pub fn type_of(v: &Value) -> Value {
+    Value::Type(v.type_name())
+}
+
+/// `cmp(a, b)`: -1, 0 or 1 (`cmpobject`).
+pub fn cmp(a: &Value, b: &Value) -> Value {
+    Value::Int(match compare(a, b) {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    })
+}
+
+/// `min(seq)` or `min(a, b, ...)`, and `max` (`min_max`): the arguments
+/// come as one value, a tuple when there are several.
+pub fn min_max(arg: &Value, sign: i32, line: u32) -> PyResult<Value> {
+    if !arg.is_sequence() {
+        return Err(type_error("min() or max() of non-sequence", line));
+    }
+    let n = len(arg, line)?;
+    let Value::Int(n) = n else {
+        return Err(bad_argument(line));
+    };
+    if n == 0 {
+        return Err(PyErr::new(
+            ErrorKind::ValueError,
+            "min() or max() of empty sequence",
+            line,
+        ));
+    }
+    let mut w = getitem(arg, &Value::Int(0), line)?;
+    for i in 1..n {
+        let x = getitem(arg, &Value::Int(i), line)?;
+        let c = match compare(&x, &w) {
+            Ordering::Less => -1,
+            Ordering::Equal => 0,
+            Ordering::Greater => 1,
+        };
+        if c * sign > 0 {
+            w = x;
+        }
+    }
+    Ok(w)
+}
+
+/// `hash(x)`, with 1.0.1's functions for numbers, strings and tuples
+/// (`int_hash`, `long_hash`, `float_hash`, `string_hash`, `tuplehash`)
+/// and the address for other hashable objects.
+pub fn hash(v: &Value, line: u32) -> PyResult<Value> {
+    fn fix(x: i64) -> i64 {
+        if x == -1 { -2 } else { x }
+    }
+    fn h(v: &Value, line: u32) -> PyResult<i64> {
+        Ok(match v {
+            Value::Int(i) => fix(*i),
+            Value::Long(l) => fix(l.hash_1_0_1()),
+            Value::Float(f) => {
+                let (ip, fp) = (f.trunc(), f.fract());
+                if fp == 0.0 {
+                    if ip.abs() > 2147483647.0 {
+                        match Long::from_f64(*f) {
+                            Some(l) => fix(l.hash_1_0_1()),
+                            None => 0,
+                        }
+                    } else {
+                        fix(ip as i64)
+                    }
+                } else {
+                    // frexp: fp = m * 2**e with 0.5 <= |m| < 1.
+                    let e = if fp == 0.0 {
+                        0
+                    } else {
+                        fp.abs().log2().floor() as i32 + 1
+                    };
+                    let m = fp / 2f64.powi(e);
+                    fix(((ip + m * 4294967296.0) as i64) ^ i64::from(e))
+                }
+            }
+            Value::Str(s) => {
+                let b: Vec<u8> = s.chars().map(|c| c as u32 as u8).collect();
+                let mut x: i64 = b.first().map_or(0, |&c| i64::from(c) << 7);
+                for &c in &b {
+                    x = x.wrapping_mul(3) ^ i64::from(c);
+                }
+                fix(x ^ b.len() as i64)
+            }
+            Value::Tuple(t) => {
+                let mut x: i64 = 0x345678;
+                for item in t.iter() {
+                    let y = h(item, line)?;
+                    x = x.wrapping_add(x).wrapping_add(x) ^ y;
+                }
+                fix(x ^ t.len() as i64)
+            }
+            Value::None | Value::Builtin(_) | Value::Type(_) => fix(v
+                .repr()
+                .bytes()
+                .fold(0i64, |a, c| a.wrapping_mul(31) ^ i64::from(c))),
+            Value::List(_)
+            | Value::Dict(_)
+            | Value::Array(_)
+            | Value::Method(_)
+            | Value::BoundBuiltin(_) => {
+                return Err(type_error("unhashable type", line));
+            }
+            _ => v.address() as i64,
+        })
+    }
+    Ok(Value::Int(h(v, line)?))
+}
+
+/// `id(x)`: the object's address; numbers and strings, which have none
+/// here, give their hash.
+pub fn id(v: &Value, line: u32) -> PyResult<Value> {
+    match v.address() {
+        0 => hash(v, line),
+        a => Ok(Value::Int(a as i64)),
+    }
+}
+
+/// `coerce(a, b)`: both numbers as one kind, in a tuple.
+pub fn coerce_pair(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
+    if !a.is_number() || !b.is_number() {
+        return Err(coercion_failed(line));
+    }
+    Ok(match coerce(a, b).ok_or_else(|| coercion_failed(line))? {
+        Num::I(x, y) => Value::tuple(vec![Value::Int(x), Value::Int(y)]),
+        Num::L(x, y) => Value::tuple(vec![Value::long(x), Value::long(y)]),
+        Num::F(x, y) => Value::tuple(vec![Value::Float(x), Value::Float(y)]),
+    })
+}
+
+/// `a is b`: the same object. Mutable objects (lists, dictionaries,
+/// instances, classes, files and the like) compare by address; immutable
+/// values (None, numbers, strings, tuples) by type and value (D42).
+pub fn is(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::None, Value::None) => true,
+        (Value::Int(x), Value::Int(y)) => x == y,
+        (Value::Long(x), Value::Long(y)) => x == y,
+        (Value::Float(x), Value::Float(y)) => x.to_bits() == y.to_bits(),
+        (Value::Str(x), Value::Str(y)) => x == y,
+        (Value::Tuple(x), Value::Tuple(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| is(p, q))
+        }
+        (Value::Builtin(x), Value::Builtin(y)) => x == y,
+        (Value::Type(x), Value::Type(y)) => x == y,
+        (Value::Module(x), Value::Module(y)) => x == y,
+        (Value::Func(x), Value::Func(y)) => x.id == y.id,
+        (Value::Method(_), _) | (Value::BoundBuiltin(_), _) => false,
+        _ => {
+            std::mem::discriminant(a) == std::mem::discriminant(b)
+                && a.address() != 0
+                && a.address() == b.address()
+        }
+    }
+}
+
 pub fn pos(a: &Value, line: u32) -> PyResult<Value> {
     match a {
         Value::Int(_) | Value::Long(_) | Value::Float(_) => Ok(a.clone()),
@@ -535,6 +770,8 @@ pub fn compare(a: &Value, b: &Value) -> Ordering {
         (Value::Instance(x), Value::Instance(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
         (Value::Class(x), Value::Class(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
         (Value::Func(x), Value::Func(y)) => x.id.cmp(&y.id),
+        (Value::Type(x), Value::Type(y)) => x.cmp(y),
+        (Value::Module(x), Value::Module(y)) => x.cmp(y),
         (Value::File(x), Value::File(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
         (Value::Regex(x), Value::Regex(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
         (Value::Array(x), Value::Array(y)) => crate::binary::array_compare(x, y),
@@ -837,6 +1074,8 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::Class(c) => Key::Ptr(Rc::as_ptr(c) as *const u8 as usize),
         Value::Func(f) => Key::Func(f.id),
         Value::Builtin(b) => Key::Builtin(b.clone()),
+        Value::Type(t) => Key::Builtin(Rc::from(format!("<type {t}>"))),
+        Value::Module(m) => Key::Builtin(Rc::from(format!("<module {m}>"))),
         Value::File(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
         Value::Regex(r) => Key::Ptr(Rc::as_ptr(r) as *const u8 as usize),
         Value::Array(_) => return Err(type_error("unhashable type", line)),
@@ -1081,6 +1320,7 @@ pub fn call_method(recv: &Value, name: &str, args: &[Value], line: u32) -> PyRes
             }
             _ => Err(attr_error()),
         },
+        Value::Module(m) => crate::func::call_builtin(&format!("{m}.{name}"), args.to_vec(), line),
         Value::File(f) => crate::files::call_method(f, name, args, line),
         Value::Regex(r) => crate::regex::call_method(r, name, args, line),
         Value::Array(a) => crate::binary::array_method(a, name, args, line),
@@ -1156,6 +1396,18 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
             "__dict__" => Ok(Value::Dict(c.attrs.clone())),
             _ => c.lookup(name).ok_or_else(missing),
         },
+        // A module's constant, or its function as a value.
+        Value::Module(m) => {
+            let q = if &**m == "os" && name == "path" {
+                return Ok(Value::Module(Rc::from("os.path")));
+            } else {
+                format!("{m}.{name}")
+            };
+            Ok(match crate::modules::attr(&q, "") {
+                Value::None => Value::builtin(&q),
+                v => v,
+            })
+        }
         Value::List(_) => builtin_method(v, LIST_METHODS, name, line),
         Value::Dict(_) => builtin_method(v, DICT_METHODS, name, line),
         Value::File(_) => builtin_method(v, crate::files::METHODS, name, line),
@@ -1924,6 +2176,8 @@ impl Repr for Value {
                 format!("<built-in function {}>", b.rsplit('.').next().unwrap_or(b))
             }
             Value::Method(m) => format!("<method {}>", m.1.name),
+            Value::Type(t) => format!("<type '{t}'>"),
+            Value::Module(m) => format!("<module '{m}'>"),
             Value::BoundBuiltin(m) => format!(
                 "<built-in method {} of {} object at {:x}>",
                 m.1,

@@ -416,7 +416,7 @@ impl<'a> Gen<'a> {
         if self.has_classes {
             // `str` of an instance calls its `__repr__`.
             self.w.line(
-                "pv::Callee::Builtin(name, args) if &*name == \"str\" && args.len() == 1 && matches!(args[0], Value::Instance(_)) => Ok(Value::from(pyx_repr(cx, &args[0], line)?)),",
+                "pv::Callee::Builtin(name, args) if (&*name == \"str\" || &*name == \"repr\") && args.len() == 1 && matches!(args[0], Value::Instance(_)) => Ok(Value::from(pyx_repr(cx, &args[0], line)?)),",
             );
         }
         self.w.line(
@@ -631,6 +631,7 @@ impl<'a> Gen<'a> {
             ExprKind::Long { text } => format!("pv::long_lit({text:?})"),
             ExprKind::Str { value } => format!("Value::str({value:?})"),
             ExprKind::NoneValue => "Value::None".to_string(),
+            ExprKind::ModuleValue { name } => format!("Value::Module(std::rc::Rc::from({name:?}))"),
             ExprKind::DirScope { fixed } => {
                 let mut items: Vec<String> =
                     fixed.iter().map(|n| format!("({n:?}, true)")).collect();
@@ -715,6 +716,7 @@ impl<'a> Gen<'a> {
                 let f = match op {
                     UnaryOp::Neg => "neg",
                     UnaryOp::Pos => "pos",
+                    UnaryOp::Invert => "invert",
                 };
                 format!("pv::{f}(&{v}, {line})?")
             }
@@ -725,6 +727,11 @@ impl<'a> Gen<'a> {
                     BinOp::Mul => "mul",
                     BinOp::Div => "div",
                     BinOp::Mod => "rem",
+                    _ => {
+                        let l = self.d_value(left);
+                        let r = self.d_value(right);
+                        return format!("pv::bitop({:?}, &{l}, &{r}, {line})?", op.symbol());
+                    }
                 };
                 let l = self.d_value(left);
                 let r = self.d_value(right);
@@ -851,8 +858,25 @@ impl<'a> Gen<'a> {
                         format!("pv::builtin_setattr(&[{}], {line})?", vals.join(", "))
                     }
                     Builtin::Dir => format!("pv::dir(&{}, {line})?", vals[0]),
-                    Builtin::Eval | Builtin::Input => {
-                        unreachable!("eval() and input() lower to ExprKind::Eval")
+                    Builtin::Eval | Builtin::Input | Builtin::Repr => {
+                        unreachable!("eval(), input() and repr() have their own expressions")
+                    }
+                    Builtin::Type => format!("pv::type_of(&{})", vals[0]),
+                    Builtin::Cmp => format!("pv::cmp(&{}, &{})", vals[0], vals[1]),
+                    Builtin::Min | Builtin::Max => {
+                        let arg = if vals.len() == 1 {
+                            vals[0].clone()
+                        } else {
+                            format!("Value::tuple(vec![{}])", vals.join(", "))
+                        };
+                        let sign = if *builtin == Builtin::Min { -1 } else { 1 };
+                        format!("pv::min_max(&{arg}, {sign}, {line})?")
+                    }
+                    Builtin::Xrange => format!("pv::range(&[{}], {line})?", vals.join(", ")),
+                    Builtin::Hash => format!("pv::hash(&{}, {line})?", vals[0]),
+                    Builtin::Id => format!("pv::id(&{}, {line})?", vals[0]),
+                    Builtin::Coerce => {
+                        format!("pv::coerce_pair(&{}, &{}, {line})?", vals[0], vals[1])
                     }
                     Builtin::RawInput => match vals.first() {
                         Some(p) => format!("pyxidize_rt::os::raw_input(Some(&{p}), {line})?"),
@@ -1094,6 +1118,8 @@ fn pair(op: CmpOp, l: &str, r: &str, line: u32) -> String {
         CmpOp::Ge => format!("pv::ge({l}, {r})"),
         CmpOp::In => format!("pv::contains({l}, {r}, {line})?"),
         CmpOp::NotIn => format!("!pv::contains({l}, {r}, {line})?"),
+        CmpOp::Is => format!("pv::is({l}, {r})"),
+        CmpOp::IsNot => format!("!pv::is({l}, {r})"),
     }
 }
 
