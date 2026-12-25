@@ -39,6 +39,9 @@ pub struct TypedModule {
     pub bindings: Vec<Binding>,
     /// Crates providing the bindings that are used.
     pub crates: Vec<ExternalCrate>,
+    /// The program imports `__main__` (0.12.0): its module variables are
+    /// attributes of a module object.
+    pub main_imported: bool,
     /// Warnings about a program that compiled (W308, W309).
     pub warnings: Vec<crate::diagnostics::Diagnostic>,
 }

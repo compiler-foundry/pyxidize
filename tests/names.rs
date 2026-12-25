@@ -166,3 +166,27 @@ fn modules_are_objects() {
         "<module 'helper'>\n10 10 0\n99 99\n['Box', '__name__', 'outer', 'size']\n5 100\n0\nAttributeError nothere\n3\n"
     );
 }
+
+#[test]
+fn reload_main_and_builtin() {
+    // [1.0.1] import.c reload_module runs a module's code again (and gives
+    // None); `__main__` is the program as a module, `__builtin__` the
+    // built-in functions' module.
+    let modules = [("counter", "count = 0\ncount = count + 1\nprint 'counter loaded', count\n")];
+    let main = "import counter\nimport __main__\nimport __builtin__\nx = 5\ndef f(): return __main__.x * 2\n\
+                print __main__.x, f(), __builtin__.len('abc'), __builtin__.abs(-3)\n\
+                __main__.x = 7\nprint x\nm = __main__\nprint getattr(m, 'x'), hasattr(m, 'f')\n\
+                print reload(counter)\nprint counter.count\nimport string\nprint reload(string)\n\
+                try:\n    reload(3)\nexcept TypeError, v:\n    print v\n";
+    let r = build_and_run_with_modules(
+        "names_reload",
+        main,
+        &modules,
+        &pyxidize::bindings::BindingSet::new(),
+    );
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(
+        r.stdout,
+        "counter loaded 1\n5 10 3 3\n7\n7 1\ncounter loaded 1\nNone\n1\nNone\nreload() argument must be module\n"
+    );
+}

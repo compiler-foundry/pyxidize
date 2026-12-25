@@ -15,6 +15,9 @@ pub enum Member {
 
 /// The built-in modules.
 pub const MODULES: &[&str] = &[
+    // 0.12.0: the built-in functions' module and the program's own.
+    "__builtin__",
+    "__main__",
     "string",
     "math",
     "sys",

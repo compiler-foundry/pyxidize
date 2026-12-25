@@ -362,6 +362,8 @@ struct Analyzer<'m> {
     /// The program's own modules (0.12.0), found from the linker's
     /// `m.__import__` functions: their names are module values.
     own_modules: HashSet<String>,
+    /// The program imports `__main__` (0.12.0).
+    main_imported: bool,
 }
 
 fn is_const_true(e: &tir::Expr) -> bool {
@@ -402,6 +404,7 @@ impl<'m> Analyzer<'m> {
             class_ns: HashMap::new(),
             class_frames: Vec::new(),
             active_globals: HashSet::new(),
+            main_imported: false,
             own_modules: module
                 .body
                 .iter()
@@ -948,6 +951,12 @@ impl<'m> Analyzer<'m> {
         match &stmt.kind {
             ast::StmtKind::Import { names } => {
                 for n in names {
+                    if n.id == "__main__" {
+                        // The program's own names become attributes of a
+                        // module object: every module variable is shared.
+                        self.eval_in_function = true;
+                        self.main_imported = true;
+                    }
                     if modules::is_builtin_module(&n.id) {
                         self.module_aliases.insert(n.id.clone());
                     } else {
@@ -1758,6 +1767,12 @@ impl<'m> Analyzer<'m> {
                     if modules::is_assignable(&q) {
                         return Some(tir::Target::ModuleAttr { name: q });
                     }
+                    if q.starts_with("__main__.")
+                        && let Some((var, slot)) = self.resolve_scope_var(&name.id, Ctx::Module)
+                    {
+                        self.unify(slot, value.slot, name.span, "a module variable");
+                        return Some(tir::Target::Var { var });
+                    }
                     // Any other attribute (0.12.0): the module keeps it,
                     // as 1.0.1's module dictionary does.
                 }
@@ -1917,6 +1932,23 @@ impl<'m> Analyzer<'m> {
             }
             ast::ExprKind::Attr { object, name } => {
                 if let Some(q) = self.module_member(object, &name.id, ctx) {
+                    // `__main__.x` is the program's variable `x`, and
+                    // `__builtin__.len` the built-in (0.12.0).
+                    if q.starts_with("__main__.")
+                        && let Some((var, vslot)) = self.resolve_scope_var(&name.id, Ctx::Module)
+                    {
+                        return self.mk(tir::ExprKind::Var { var }, vslot, span);
+                    }
+                    if q.starts_with("__builtin__.") && Builtin::from_name(&name.id).is_some() {
+                        let slot = self.new_slot();
+                        return self.mk(
+                            tir::ExprKind::BuiltinRef {
+                                name: name.id.clone(),
+                            },
+                            slot,
+                            span,
+                        );
+                    }
                     return match modules::member(&q) {
                         Some(modules::Member::Const) => {
                             let slot = self.new_slot();
@@ -2319,6 +2351,51 @@ impl<'m> Analyzer<'m> {
 
     /// A call of a built-in module's function.
     fn module_call(&mut self, q: String, args: Vec<tir::Expr>, span: Span) -> tir::Expr {
+        // `__builtin__.len(x)` and `__main__.f(x)` (0.12.0): called as
+        // values, through the run-time call.
+        if let Some(f) = q.strip_prefix("__builtin__.").or(q.strip_prefix("__main__."))
+            && self.dynamic
+        {
+            let slot = self.new_slot();
+            let callee = if q.starts_with("__main__.") {
+                let index = self.func_index.get(f).copied();
+                match (index, self.resolve_scope_var(f, Ctx::Module)) {
+                    (_, Some((var, vslot))) => self.mk(tir::ExprKind::Var { var }, vslot, span),
+                    (Some(index), None) => self.mk(
+                        tir::ExprKind::FuncRef {
+                            index,
+                            name: f.to_string(),
+                        },
+                        slot,
+                        span,
+                    ),
+                    (None, None) => self.mk(
+                        tir::ExprKind::NameError {
+                            name: f.to_string(),
+                        },
+                        slot,
+                        span,
+                    ),
+                }
+            } else {
+                self.mk(
+                    tir::ExprKind::BuiltinRef {
+                        name: f.to_string(),
+                    },
+                    slot,
+                    span,
+                )
+            };
+            let slot = self.new_slot();
+            return self.mk(
+                tir::ExprKind::CallValue {
+                    callee: Box::new(callee),
+                    args,
+                },
+                slot,
+                span,
+            );
+        }
         if !self.dynamic {
             self.needs_dynamic("the built-in modules", span);
         }
@@ -2557,6 +2634,17 @@ impl<'m> Analyzer<'m> {
             if !self.dynamic {
                 self.needs_dynamic("a built-in function used as a value", span);
             }
+            return self.mk(
+                tir::ExprKind::BuiltinRef {
+                    name: id.to_string(),
+                },
+                slot,
+                span,
+            );
+        }
+        if id == "reload" && self.dynamic {
+            // [1.0.1] bltinmodule.c reload (0.12.0): runs a module's code
+            // again; the generated call dispatcher does it.
             return self.mk(
                 tir::ExprKind::BuiltinRef {
                     name: id.to_string(),
@@ -2969,6 +3057,25 @@ impl<'m> Analyzer<'m> {
             );
             let slot = self.new_slot();
             return self.mk(tir::ExprKind::NoneValue, slot, span);
+        }
+        if name == "reload" && self.dynamic {
+            let slot = self.new_slot();
+            let callee = self.mk(
+                tir::ExprKind::BuiltinRef {
+                    name: name.to_string(),
+                },
+                slot,
+                func.span,
+            );
+            let slot = self.new_slot();
+            return self.mk(
+                tir::ExprKind::CallValue {
+                    callee: Box::new(callee),
+                    args: lowered,
+                },
+                slot,
+                span,
+            );
         }
         if self.dynamic && self.bindings.get(name).is_none() {
             self.diags.push(
@@ -3554,6 +3661,7 @@ impl<'m> Analyzer<'m> {
             body,
             bindings,
             crates,
+            main_imported: self.main_imported,
             warnings: self
                 .diags
                 .clone()

@@ -547,13 +547,18 @@ fn module_hooks() -> bool {
     MODULE_HOOKS.with(|h| h.get())
 }
 
-/// The program's own modules: the linker's `m.__import__` functions.
+/// The program's own modules: the linker's `m.__import__` functions, and
+/// `__main__` when the program imports it.
 fn own_modules(module: &TypedModule) -> Vec<String> {
-    module
+    let mut mods: Vec<String> = module
         .functions
         .iter()
         .filter_map(|f| f.name.strip_suffix(".__import__").map(str::to_string))
-        .collect()
+        .collect();
+    if module.main_imported {
+        mods.push("__main__".to_string());
+    }
+    mods
 }
 
 fn uses_cx(e: &tir::Expr) -> bool {

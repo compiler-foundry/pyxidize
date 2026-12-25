@@ -156,6 +156,8 @@ pub fn apply(f: &Value, args: &Value, call: &mut Call<'_>, line: u32) -> PyResul
 /// list itself when there is more than one, so `map(len, a, b)` measures
 /// the pairs.
 pub fn call_builtin(name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> {
+    // `__builtin__.len` is `len` (0.12.0).
+    let name = name.strip_prefix("__builtin__.").unwrap_or(name);
     if name.contains('.') {
         return crate::modules::call(name, &args, line);
     }

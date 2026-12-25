@@ -484,6 +484,10 @@ impl<'a> Gen<'a> {
         self.w.line(
             "pv::Callee::Builtin(name, args) if &*name == \"filter\" || &*name == \"apply\" => match args.as_slice() { [a, b] => if &*name == \"filter\" { pyxidize_rt::func::filter(a, b, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line) } else { pyxidize_rt::func::apply(a, b, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line) }, _ => Err(pv::bad_format(\"(OO)\", line)) },",
         );
+        // reload (0.12.0): runs one of the program's modules again.
+        self.w.line(
+            "pv::Callee::Builtin(name, args) if &*name == \"reload\" => pyx_reload(cx, args, line),",
+        );
         self.w.line(
             "pv::Callee::Builtin(name, args) => pyxidize_rt::func::call_builtin(&name, args, line),",
         );
@@ -511,6 +515,7 @@ impl<'a> Gen<'a> {
         if super::module_hooks() {
             self.emit_module_hooks();
         }
+        self.emit_reload();
         self.w
             .line("/// `receiver.name(args)`: an instance's method, or a built-in one.");
         self.w.open(
@@ -893,6 +898,34 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// `reload(m)` (0.12.0): [1.0.1] import.c reload_module runs a module's
+    /// code again in its namespace; a built-in module stays as it is. It
+    /// gives None.
+    fn emit_reload(&mut self) {
+        let bodies: Vec<(String, usize)> = self
+            .module
+            .functions
+            .iter()
+            .enumerate()
+            .filter_map(|(i, f)| f.name.strip_suffix(".__body__").map(|m| (m.to_string(), i)))
+            .collect();
+        self.w.open("fn pyx_reload(cx: &mut Ctx, args: Vec<Value>, line: u32) -> PyResult<Value> {");
+        self.w.line("let _ = &cx;");
+        self.w.open("match args.as_slice() {");
+        for (m, i) in &bodies {
+            self.w.line(&format!(
+                "[Value::Module(m)] if &**m == {m:?} => {{ pyx_call_func(cx, {i}, Vec::new(), line)?; Ok(Value::None) }}"
+            ));
+        }
+        // [1.0.1] reload() gives None, as the oracle shows.
+        self.w.line("[Value::Module(_)] => Ok(Value::None),");
+        self.w.line("[_] => Err(pyxidize_rt::PyErr::new(pyxidize_rt::ErrorKind::TypeError, \"reload() argument must be module\", line)),");
+        self.w.line("_ => Err(pv::bad_format(\"O\", line)),");
+        self.w.close("}");
+        self.w.close("}");
+        self.w.blank();
+    }
+
     /// The program's own modules as objects (0.12.0): reading, setting and
     /// deleting their attributes by name, and listing them, as 1.0.1's
     /// moduleobject.c does with the module's dictionary.
@@ -910,6 +943,8 @@ impl<'a> Gen<'a> {
                 && !a.contains('.')
             {
                 vars.push((m.to_string(), a.to_string(), rust_ident(&g.name)));
+            } else if !g.name.contains('.') && self.module.main_imported {
+                vars.push(("__main__".to_string(), g.name.clone(), rust_ident(&g.name)));
             }
         }
         let mut funcs: Vec<(String, String, usize)> = Vec::new();
@@ -924,6 +959,8 @@ impl<'a> Gen<'a> {
                 && !a.contains('.')
             {
                 funcs.push((m.to_string(), a.to_string(), i));
+            } else if !f.name.contains('.') && self.module.main_imported {
+                funcs.push(("__main__".to_string(), f.name.clone(), i));
             }
         }
         let list: Vec<String> = mods.iter().map(|m| format!("{m:?}")).collect();
