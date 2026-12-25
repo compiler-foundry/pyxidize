@@ -3,6 +3,26 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 0.12.0 (2026-12-25)
+
+Modules and exceptions. Profile `pyxidize-0.12`.
+
+- A module's code runs when its first import is reached, inside a function
+  too (D52); import cycles and a module importing itself work (`E530`
+  retired).
+- Modules are objects (D53): `m = helper`, `getattr`, `hasattr`,
+  `setattr`, `dir`, `del m.x` and `__dict__`; any module attribute can be
+  set, on built-in modules too (`E532` retired).
+- Imported names can be assigned (`except ImportError: struct = None`).
+- `reload`, `__main__` and `__builtin__`.
+- Full tracebacks, with each frame's source line when the file can be
+  read; `sys.exc_type`, `sys.exc_value`, `sys.exc_traceback`, `sys.last_*`
+  and traceback objects.
+- The sweep adds the `string` module, list and dictionary methods and
+  `print`'s soft space: all 55 programs match 1.0.1. Built-in methods take
+  1.0.1's arguments and messages; built-in functions print with 1.0.1's
+  names (`__builtin__.len`).
+
 ## 0.11.0 (2026-12-25)
 
 The operator sweep and 1.0.1's rules for names and definitions. Profile

@@ -111,3 +111,116 @@ fn global_applies_from_where_it_appears() {
     );
     assert!(r.stderr.ends_with("NameError: undefined local variable\n"), "{}", r.stderr);
 }
+
+#[test]
+fn imports_run_when_reached() {
+    // [1.0.1] import.c: a module's code runs at its first import, when
+    // the statement is reached (inside a function too); a module that
+    // imports itself, or a cycle, sees the part already run.
+    let modules = [
+        ("helper2", "print 'loading helper2'\nv = 7\ndef get(): return v\n"),
+        ("a", "print 'a starts'\nimport b\nx = 1\ndef fa(): return 'fa', b.y\nprint 'a ends'\n"),
+        ("b", "print 'b starts'\nimport a\ny = 2\nimport selfie\nprint 'b ends'\n"),
+        ("selfie", "import selfie\nz = 3\nprint 'selfie', z, __name__\n"),
+    ];
+    let main = "def f():\n    import helper2\n    return helper2.get()\nprint 'start'\nprint f()\nprint f()\n\
+                import a\nprint a.x, a.fa()\nif a.x:\n    import b\nprint b.y\n";
+    let r = build_and_run_with_modules(
+        "names_imports",
+        main,
+        &modules,
+        &pyxidize::bindings::BindingSet::new(),
+    );
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let out = r.stdout;
+    assert_eq!(
+        out,
+        "start\nloading helper2\n7\n7\na starts\nb starts\nselfie 3 selfie\nb ends\na ends\n1 ('fa', 2)\n2\n"
+    );
+}
+
+#[test]
+fn modules_are_objects() {
+    // [1.0.1] moduleobject.c: a module is an object whose attributes are
+    // its dictionary: read, set (new ones too), deleted and listed by
+    // name, through a variable or getattr; a built-in module keeps
+    // attributes a program sets.
+    let modules = [(
+        "helper",
+        "size = 10\nclass Box:\n    size = 2\ndef outer(n): return n + size\n",
+    )];
+    let main = "import helper\nm = helper\nprint m\nprint m.size, getattr(helper, 'size'), hasattr(m, 'nope')\n\
+                helper.size = 99\nprint helper.size, m.size\nprint dir(helper)\n\
+                m.newattr = 5\nprint getattr(helper, 'newattr'), m.outer(1)\ndel m.newattr\n\
+                print hasattr(m, 'newattr')\ntry:\n    print m.nothere\nexcept AttributeError, v:\n    print 'AttributeError', v\n\
+                import sys\nsys.foobar = 3\nprint sys.foobar\n";
+    let r = build_and_run_with_modules(
+        "names_modules",
+        main,
+        &modules,
+        &pyxidize::bindings::BindingSet::new(),
+    );
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(
+        r.stdout,
+        "<module 'helper'>\n10 10 0\n99 99\n['Box', '__name__', 'outer', 'size']\n5 100\n0\nAttributeError nothere\n3\n"
+    );
+}
+
+#[test]
+fn reload_main_and_builtin() {
+    // [1.0.1] import.c reload_module runs a module's code again (and gives
+    // None); `__main__` is the program as a module, `__builtin__` the
+    // built-in functions' module.
+    let modules = [("counter", "count = 0\ncount = count + 1\nprint 'counter loaded', count\n")];
+    let main = "import counter\nimport __main__\nimport __builtin__\nx = 5\ndef f(): return __main__.x * 2\n\
+                print __main__.x, f(), __builtin__.len('abc'), __builtin__.abs(-3)\n\
+                __main__.x = 7\nprint x\nm = __main__\nprint getattr(m, 'x'), hasattr(m, 'f')\n\
+                print reload(counter)\nprint counter.count\nimport string\nprint reload(string)\n\
+                try:\n    reload(3)\nexcept TypeError, v:\n    print v\n";
+    let r = build_and_run_with_modules(
+        "names_reload",
+        main,
+        &modules,
+        &pyxidize::bindings::BindingSet::new(),
+    );
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(
+        r.stdout,
+        "counter loaded 1\n5 10 3 3\n7\n7 1\ncounter loaded 1\nNone\n1\nNone\nreload() argument must be module\n"
+    );
+}
+
+#[test]
+fn tracebacks_and_exc_info() {
+    // [1.0.1] traceback.c: an uncaught exception prints every frame from
+    // the outermost in, with the source line when the file can be read;
+    // ceval.c sets sys.exc_type, sys.exc_value and sys.exc_traceback (whose
+    // tb_lineno and tb_next run from the handler's frame in) in a handler.
+    let src = "import sys\ndef inner(x):\n    return 10 / x\ndef outer(x):\n    return inner(x) + 1\n\
+               try:\n    outer(0)\nexcept ZeroDivisionError:\n    print sys.exc_type, sys.exc_value\n\
+               \x20   tb = sys.exc_traceback\n    while tb:\n        print tb.tb_lineno,\n        tb = tb.tb_next\n    print\n\
+               class C:\n    def m(self): return outer(0)\nprint 'before'\nC().m()\n";
+    let r = build_and_run("names_tb", src, &pyxidize::bindings::BindingSet::new());
+    assert_eq!(r.stdout, "ZeroDivisionError integer division or modulo\n7 5 3\nbefore\n");
+    assert_eq!(
+        r.stderr,
+        "Traceback (innermost last):\n  File \"names_tb.py\", line 18\n  File \"names_tb.py\", line 16\n\
+         \x20 File \"names_tb.py\", line 5\n  File \"names_tb.py\", line 3\n\
+         ZeroDivisionError: integer division or modulo\n"
+    );
+}
+
+#[test]
+fn imported_names_can_be_assigned() {
+    // [1.0.1] `import m` and `from m import f` bind names like any
+    // assignment, so a program can rebind them (`except ImportError:
+    // struct = None`) or use them as local names.
+    let out = run_ok(
+        "names_rebind",
+        "try:\n    import struct\nexcept ImportError:\n    struct = None\nprint struct\n\
+         print struct.pack('h', 1) == '\\001\\000'\nfrom string import upper\nif not upper:\n    upper = None\n\
+         print upper('x')\ndef f():\n    string = 3\n    return string\nprint f()\nimport string\nprint string.upper('q')\n",
+    );
+    assert_eq!(out, "<module 'struct'>\n1\nX\n3\nQ\n");
+}

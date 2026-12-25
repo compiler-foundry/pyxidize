@@ -48,7 +48,7 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
 /// (kept equal to `runtime/Cargo.toml` by a test).
-pub const RUNTIME_VERSION: &str = "0.11.0";
+pub const RUNTIME_VERSION: &str = "0.12.0";
 
 /// Where generated projects keep their copy of the runtime crate.
 pub const RUNTIME_DIR: &str = "pyxidize-runtime";
@@ -166,8 +166,10 @@ pub fn generate<O: Observer>(
             || module.functions.iter().any(|f| has_class(&f.body)),
     };
     OPERATOR_HOOKS.with(|h| h.set(g.has_classes));
+    MODULE_HOOKS.with(|h| h.set(g.dynamic && !own_modules(module).is_empty()));
     g.emit_main();
     OPERATOR_HOOKS.with(|h| h.set(false));
+    MODULE_HOOKS.with(|h| h.set(false));
     let main_rs = if g.dynamic {
         borrow_locals(&g.w.finish())
     } else {
@@ -533,11 +535,45 @@ thread_local! {
     /// truth tests, indexing and some built-ins call instance methods
     /// through the context (D47).
     static OPERATOR_HOOKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The program has modules of its own (0.12.0): attribute access goes
+    /// through the generated module hooks, which need `cx`.
+    static MODULE_HOOKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether evaluating the expression touches the execution context
 /// (calls a Python function or reads a shared global).
+/// Whether attribute access goes through the generated module hooks.
+fn module_hooks() -> bool {
+    MODULE_HOOKS.with(|h| h.get())
+}
+
+/// The program's own modules: the linker's `m.__import__` functions, and
+/// `__main__` when the program imports it.
+fn own_modules(module: &TypedModule) -> Vec<String> {
+    let mut mods: Vec<String> = module
+        .functions
+        .iter()
+        .filter_map(|f| f.name.strip_suffix(".__import__").map(str::to_string))
+        .collect();
+    if module.main_imported {
+        mods.push("__main__".to_string());
+    }
+    mods
+}
+
 fn uses_cx(e: &tir::Expr) -> bool {
+    if module_hooks()
+        && matches!(
+            e.kind,
+            ExprKind::Attr { .. }
+                | ExprKind::CallBuiltin {
+                    builtin: Builtin::Getattr | Builtin::Hasattr | Builtin::Setattr | Builtin::Dir,
+                    ..
+                }
+        )
+    {
+        return true;
+    }
     if OPERATOR_HOOKS.with(|h| h.get())
         && matches!(
             e.kind,
@@ -1252,14 +1288,20 @@ impl<'a> Gen<'a> {
                         names.push(t);
                     }
                     format!(
-                        "{{ {lets}{}(cx, {})? }}",
+                        "{{ {lets}{}(cx, {}).map_err(|pyx_e| pyx_e.called_from({}))? }}",
                         rust_ident(name),
-                        names.join(", ")
+                        names.join(", "),
+                        e.span.line
                     )
                 } else {
                     let mut all = vec!["cx".to_string()];
                     all.extend(call_args);
-                    format!("{}({})?", rust_ident(name), all.join(", "))
+                    format!(
+                        "{}({}).map_err(|pyx_e| pyx_e.called_from({}))?",
+                        rust_ident(name),
+                        all.join(", "),
+                        e.span.line
+                    )
                 }
             }
             ExprKind::CallBinding {

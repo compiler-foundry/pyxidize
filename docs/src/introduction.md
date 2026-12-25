@@ -60,6 +60,14 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## New in 0.12.0
+
+0.12.0 runs a module's code when its first import is reached (import
+cycles included), makes modules objects with `reload`, `__main__` and
+`__builtin__`, lets any module attribute be set, and prints full
+tracebacks with source lines, with `sys.exc_type`, `sys.exc_value` and
+`sys.exc_traceback` set in handlers.
+
 ## New in 0.11.0
 
 0.11.0 compares every operator and many built-ins with a real Python

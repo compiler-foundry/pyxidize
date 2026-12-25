@@ -63,7 +63,7 @@ Ranges:
 | E302 | A function is named like a binding or an imported name (built-in names can be hidden since 0.10.0). |
 | E303 | A parameter appears twice. |
 | E304 | *Retired in 0.11.0* (`global` applies from where it appears, as in 1.0.1) |
-| E305 | Assignment to a binding, an imported name or `None` (built-in names can be assigned since 0.10.0, function names in dynamic mode since 0.11.0). |
+| E305 | Assignment to a binding or `None` (built-in names can be assigned since 0.10.0, function names in dynamic mode since 0.11.0, imported names in dynamic mode since 0.12.0). |
 | E306 | A parameter is also declared `global`. |
 | E308 | A name or function is not defined, in typed mode (dynamic mode raises `NameError` when the line runs, with warning `W308`). `True`/`False` are always errors, with a note: 1.0.1 has neither. |
 | E309 | A module-level call runs before the function's `def`, in typed mode (dynamic mode: `W309` and `NameError` at run time). |
@@ -125,10 +125,10 @@ never reused.
 | E526 | *Retired in 0.11.0* (any statement in a class body, D51) |
 | E527 | *Retired in 0.11.0* (classes in blocks and functions, D51) |
 | E528 | A module that is not found (imports inside functions and blocks are accepted since 0.10.0) |
-| E529 | A name a module does not define (`from m import x`, `string.nothere`) |
-| E530 | An import cycle between the program's modules |
+| E529 | A name a module does not define (`from m import x`, `string.nothere(...)`; since 0.12.0 dynamic mode reads `string.nothere` at run time, where a program may have set it) |
+| E530 | *Retired in 0.12.0* (import cycles run as in 1.0.1) |
 | E531 | Errors inside an imported module (its own messages follow as notes) |
-| E532 | Assigning a built-in module's attribute other than `sys.stdin`, `sys.stdout` and `sys.stderr` (`sys.argv = []`), or deleting one |
+| E532 | *Retired in 0.12.0* (any module attribute can be assigned or deleted) |
 | E533 | `execfile()` and `compile()`: running statements from a string needs a full interpreter (D39) |
 
 Each `E5xx` also produces an `unsupported_construct` event.

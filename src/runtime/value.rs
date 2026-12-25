@@ -57,6 +57,8 @@ pub enum Value {
     Array(Rc<crate::binary::ArrayObj>),
     /// An `xrange()` object (0.11.0): numbers computed when asked.
     XRange(Rc<XRange>),
+    /// A traceback object (0.12.0): `tb_lineno` and `tb_next`.
+    Traceback(Rc<TbObj>),
 }
 
 /// 1.0.1's range object (`Objects/rangeobject.c`): `len` numbers from
@@ -239,6 +241,7 @@ impl Value {
             Value::Regex(_) => "regex",
             Value::Array(_) => "array",
             Value::XRange(_) => "xrange",
+            Value::Traceback(_) => "traceback",
         }
     }
 
@@ -265,6 +268,7 @@ impl Value {
             Value::Regex(r) => Rc::as_ptr(r) as *const u8 as usize,
             Value::Array(a) => Rc::as_ptr(a) as *const u8 as usize,
             Value::XRange(r) => Rc::as_ptr(r) as *const u8 as usize,
+            Value::Traceback(t) => Rc::as_ptr(t) as *const u8 as usize,
             Value::Func(f) => f.id,
             _ => 0,
         }
@@ -283,6 +287,7 @@ impl Value {
             Value::Dict(d) => !d.is_empty(),
             Value::Array(a) => !a.is_empty(),
             Value::XRange(r) => r.total() != 0,
+            Value::Traceback(_) => true,
             Value::Class(_)
             | Value::Instance(_)
             | Value::Func(_)
@@ -1346,6 +1351,7 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::Module(m) => Key::Builtin(Rc::from(format!("<module {m}>"))),
         Value::File(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
         Value::Regex(r) => Key::Ptr(Rc::as_ptr(r) as *const u8 as usize),
+        Value::Traceback(t) => Key::Ptr(Rc::as_ptr(t) as *const u8 as usize),
         Value::Array(_) | Value::XRange(_) => return Err(type_error("unhashable type", line)),
         Value::Method(_) | Value::BoundBuiltin(_) => {
             return Err(type_error("unhashable type", line));
@@ -1553,47 +1559,51 @@ impl Dict {
 /// as in 1.0.1.
 pub fn call_method(recv: &Value, name: &str, args: &[Value], line: u32) -> PyResult<Value> {
     let attr_error = || PyErr::new(ErrorKind::AttributeError, name, line);
-    let arity = match (recv, name) {
-        (Value::List(_), "insert") => Some(2),
-        (Value::List(_), "append" | "remove" | "index" | "count") => Some(1),
-        (Value::List(_), "reverse" | "sort") => Some(0),
-        (Value::Dict(_), "has_key") => Some(1),
-        (Value::Dict(_), "keys" | "values" | "items") => Some(0),
-        _ => None,
+    // [1.0.1] listobject.c and mappingobject.c: a built-in method gets no
+    // argument object, the one argument, or the tuple of several.
+    let one = match args {
+        [] => None,
+        [a] => Some(a.clone()),
+        _ => Some(Value::tuple(args.to_vec())),
     };
-    if let Some(n) = arity
-        && args.len() != n
-    {
-        return Err(bad_argument(line));
-    }
     match recv {
         Value::List(l) => {
-            let arg = |i: usize| args.get(i).cloned().unwrap_or(Value::None);
-            match name {
-                "append" => l.append(arg(0)),
-                "insert" => match arg(0).as_int() {
-                    Some(i) => l.insert(i, arg(1)),
-                    None => return Err(bad_argument(line)),
+            match (name, one) {
+                ("append", Some(v)) => l.append(v),
+                ("append", None) => return Err(bad_format("O", line)),
+                ("insert", _) => match args {
+                    [i, v] if i.as_int().is_some() => {
+                        l.insert(i.as_int().expect("checked"), v.clone())
+                    }
+                    _ => return Err(bad_format("(iO)", line)),
                 },
-                "remove" => l.remove(&arg(0), line)?,
-                "index" => return Ok(Value::Int(l.index(&arg(0), line)?)),
-                "count" => return Ok(Value::Int(l.count(&arg(0)))),
-                "reverse" => l.reverse(),
-                "sort" => l.sort(),
+                ("remove", Some(v)) => l.remove(&v, line)?,
+                ("index", Some(v)) => return Ok(Value::Int(l.index(&v, line)?)),
+                ("count", Some(v)) => return Ok(Value::Int(l.count(&v))),
+                ("remove" | "index" | "count", None) => return Err(bad_argument(line)),
+                ("reverse", None) => l.reverse(),
+                ("reverse", Some(_)) => return Err(bad_argument(line)),
+                ("sort", None) => l.sort(),
+                ("sort", Some(_)) => return Err(bad_argument(line)),
                 _ => return Err(attr_error()),
             }
             Ok(Value::None)
         }
-        Value::Dict(d) => match name {
-            "keys" => Ok(d.keys()),
-            "values" => Ok(d.values()),
-            "items" => Ok(d.items()),
-            "has_key" => {
-                let k = args.first().cloned().unwrap_or(Value::None);
-                Ok(Value::from(d.has_key(&k, line)?))
+        Value::Dict(d) => {
+            if matches!(name, "keys" | "values" | "items") && !args.is_empty() {
+                return Err(type_error("no arguments needed", line));
             }
-            _ => Err(attr_error()),
-        },
+            match name {
+                "keys" => Ok(d.keys()),
+                "values" => Ok(d.values()),
+                "items" => Ok(d.items()),
+                "has_key" => match one {
+                    Some(k) => Ok(Value::from(d.has_key(&k, line)?)),
+                    None => Err(bad_format("O", line)),
+                },
+                _ => Err(attr_error()),
+            }
+        }
         Value::Module(m) => crate::func::call_builtin(&format!("{m}.{name}"), args.to_vec(), line),
         Value::File(f) => crate::files::call_method(f, name, args, line),
         Value::Regex(r) => crate::regex::call_method(r, name, args, line),
@@ -1680,6 +1690,9 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
         },
         // A module's constant, or its function as a value.
         Value::Module(m) => {
+            if let Some(v) = crate::modules::extra_get(m, name) {
+                return Ok(v);
+            }
             let q = if &**m == "os" && name == "path" {
                 return Ok(Value::Module(Rc::from("os.path")));
             } else {
@@ -1690,6 +1703,19 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
                 v => v,
             })
         }
+        // [1.0.1] traceback.c tb_getattr (0.12.0): no frame objects.
+        Value::Traceback(t) => match name {
+            "tb_lineno" => Ok(Value::Int(t.lineno as i64)),
+            "tb_next" => Ok(t.next.clone().map(Value::Traceback).unwrap_or(Value::None)),
+            "tb_lasti" => Ok(Value::Int(0)),
+            "__members__" => Ok(Value::list(
+                ["tb_frame", "tb_lasti", "tb_lineno", "tb_next"]
+                    .into_iter()
+                    .map(Value::str)
+                    .collect(),
+            )),
+            _ => Err(PyErr::new(ErrorKind::AttributeError, name, line)),
+        },
         Value::List(_) => builtin_method(v, LIST_METHODS, name, line),
         Value::Dict(_) => builtin_method(v, DICT_METHODS, name, line),
         Value::File(_) => builtin_method(v, crate::files::METHODS, name, line),
@@ -1827,6 +1853,13 @@ pub fn setattr(v: &Value, name: &str, value: Value, line: u32) -> PyResult<()> {
             attr_set(&c.attrs, name, value);
             Ok(())
         }
+        // [1.0.1] moduleobject.c module_setattr (0.12.0).
+        Value::Module(m) => {
+            if name == "__dict__" {
+                return Err(type_error("read-only special attribute", line));
+            }
+            crate::modules::set_attr(&format!("{m}.{name}"), value, line)
+        }
         _ => Err(read_only(v, line)),
     }
 }
@@ -1963,6 +1996,18 @@ pub fn delslice(
 pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
     let remove = |attrs: &Attrs| attrs.remove_str(name);
     match v {
+        // [1.0.1] moduleobject.c module_setattr with no value (0.12.0).
+        Value::Module(m) => {
+            if crate::modules::extra_del(m, name) {
+                Ok(())
+            } else {
+                Err(PyErr::new(
+                    ErrorKind::AttributeError,
+                    "delete non-existing module attribute",
+                    line,
+                ))
+            }
+        }
         Value::Instance(inst) => {
             if is_special(name) {
                 return Err(type_error("read-only special attribute", line));
@@ -1992,6 +2037,41 @@ pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
             }
         }
         _ => Err(read_only(v, line)),
+    }
+}
+
+/// [1.0.1] traceback.c: one frame of a traceback, from the frame where
+/// the exception was caught inwards.
+pub struct TbObj {
+    pub lineno: u32,
+    pub next: Option<Rc<TbObj>>,
+}
+
+/// The name 1.0.1 gives a built-in function (modsupport.c `initmodule`:
+/// `module.name`): `__builtin__.len`, `strop.upper` for the `string`
+/// functions that 1.0.1's `string.py` takes from `strop`, `posix.listdir`
+/// for `os`'s.
+fn builtin_c_name(b: &str) -> String {
+    match b.split_once('.') {
+        None => format!("__builtin__.{b}"),
+        Some(("string", f))
+            if matches!(
+                f,
+                "index"
+                    | "joinfields"
+                    | "lower"
+                    | "rindex"
+                    | "split"
+                    | "splitfields"
+                    | "strip"
+                    | "swapcase"
+                    | "upper"
+            ) =>
+        {
+            format!("strop.{f}")
+        }
+        Some(("os", f)) if !f.contains('.') => format!("posix.{f}"),
+        Some(_) => b.to_string(),
     }
 }
 
@@ -2472,9 +2552,7 @@ impl Repr for Value {
             // A lambda has no name (`func_repr`).
             Value::Func(f) if f.name.is_empty() => format!("<anonymous function at {:x}>", f.id),
             Value::Func(f) => format!("<function {} at {:x}>", f.name, f.id),
-            Value::Builtin(b) => {
-                format!("<built-in function {}>", b.rsplit('.').next().unwrap_or(b))
-            }
+            Value::Builtin(b) => format!("<built-in function {}>", builtin_c_name(b)),
             Value::Method(m) => format!("<method {}>", m.1.name),
             Value::Type(t) => format!("<type '{t}'>"),
             Value::Module(m) => format!("<module '{m}'>"),
@@ -2490,6 +2568,9 @@ impl Repr for Value {
                 Rc::as_ptr(r) as *const u8 as usize
             ),
             Value::Array(a) => crate::binary::array_repr(a),
+            Value::Traceback(t) => {
+                format!("<traceback object at {:x}>", Rc::as_ptr(t) as *const u8 as usize)
+            }
             Value::XRange(r) => format!(
                 "(range({}, {}, {}) * {})",
                 r.start,
@@ -2649,6 +2730,7 @@ pub fn raise(exc: &Value, value: Option<Value>, line: u32) -> PyErr {
                 Some(v) => crate::ErrValue::Value(v),
             },
             line,
+            trace: Vec::new(),
         },
         _ => type_error("exceptions must be strings", line),
     }

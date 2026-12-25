@@ -251,7 +251,8 @@ fn checked_at_compile_time() {
     // [1.0.1] open needs a mode; [profile] only the standard files of sys
     // can be assigned; files need dynamic mode.
     assert_code("f = open('x')\n", "E406");
-    assert_code("import sys\nsys.argv = []\n", "E532");
+    // Any module attribute can be assigned since 0.12.0 (dynamic mode).
+    assert_code("import sys\nsys.argv = []\n", "E410");
     assert_code("f = open('x', 'r')\n", "E410");
     assert!(check_auto("import os\nprint os.path.join('a', 'b')\n").is_ok());
     assert_code("import os\nprint os.path.nothere('a')\n", "E529");

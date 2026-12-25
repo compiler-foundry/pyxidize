@@ -1,4 +1,4 @@
-# Language (0.11.0 profile, `pyxidize-0.11`)
+# Language (0.12.0 profile, `pyxidize-0.12`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -189,3 +189,15 @@ or conditional `def`, `**` (1.0.1 has none; use `pow`), `reload`.
 - `__name__` is `'__main__'` in the program, the module name in imports.
 - `cmp` gives 1.0.1's raw results; ints are 64-bit (1.0.1 on 32-bit
   machines overflows at 2**31).
+
+## Added in 0.12.0
+
+- A module's code runs at its first import, when reached (inside a function
+  too); import cycles work.
+- Modules are values (`m = helper`; `getattr`/`setattr`/`dir`/`del m.x`);
+  any module attribute can be set, on built-in modules too.
+- Imported names can be reassigned (`except ImportError: m = None`).
+- `reload(m)` (gives None), `import __main__`, `__builtin__.len`.
+- Full tracebacks with source lines; `sys.exc_type`, `sys.exc_value`,
+  `sys.exc_traceback` (`tb_lineno`, `tb_next`), `sys.last_*`.
+- `l.append(1, 2)` appends the tuple, as in 1.0.1.

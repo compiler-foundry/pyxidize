@@ -15,6 +15,9 @@ pub enum Member {
 
 /// The built-in modules.
 pub const MODULES: &[&str] = &[
+    // 0.12.0: the built-in functions' module and the program's own.
+    "__builtin__",
+    "__main__",
     "string",
     "math",
     "sys",
@@ -92,6 +95,13 @@ pub const MEMBERS: &[(&str, Member)] = &[
     ("math.e", Member::Const),
     ("sys.exit", Member::Func(0, 1)),
     ("sys.argv", Member::Const),
+    // 0.12.0: the exception being handled, and the last uncaught one.
+    ("sys.exc_type", Member::Const),
+    ("sys.exc_value", Member::Const),
+    ("sys.exc_traceback", Member::Const),
+    ("sys.last_type", Member::Const),
+    ("sys.last_value", Member::Const),
+    ("sys.last_traceback", Member::Const),
     ("sys.path", Member::Const),
     ("sys.modules", Member::Const),
     ("sys.stdin", Member::Const),

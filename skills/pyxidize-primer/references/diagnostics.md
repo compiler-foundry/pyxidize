@@ -27,9 +27,8 @@ and `= note:` lines with reasons.
 | E512 | `exec 'x = 1'` | Use `eval` for expressions, or a dictionary: `d[name] = eval(expr)` |
 | E533 | `execfile('f.py')`, `compile(...)` | Import the file as a module, or `eval` an expression |
 | E205 | `def f(x=1):` | 1.0.1 has no default values: pass every argument, or take `*rest` |
-| E532 | `sys.argv = []` (assigning a module attribute) | Only sys.stdin, sys.stdout and sys.stderr can be assigned; copy `sys.argv[:]` into your own name |
 | E407 | `p.search(s)` in typed mode | Use auto mode (regex objects need dynamic mode) |
 | E5xx | Valid 1.0.1, outside the profile | Rewrite with supported constructs (see language.md) |
 
 The full table is in the book: `docs/src/language/diagnostics.md`.
-| E528-E531 | Missing modules, missing module names, import cycles, errors in a module | See the book's diagnostics chapter |
+| E528, E529, E531 | Missing modules, missing module names, errors in a module | See the book's diagnostics chapter |

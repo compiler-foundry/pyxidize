@@ -502,6 +502,29 @@ difference remains: 1.0.1 falls back to the module's value when a class
 body reads one of its own names before binding it (`x = x`); Pyxidize
 raises `NameError`.
 
+## D52. Each module's code is a function that its first import calls
+
+Decided 2026-12-25, for 0.12.0. The linker no longer pastes a module's
+code where it is first imported. For each module `m` of the program it
+makes a flag `m.__loaded__`, keeps `m`'s plain functions (defined once at
+its top level, never assigned) as functions of the program, puts the rest
+of `m`'s top-level code in a function `m.__body__` whose names are
+declared global, and adds `m.__import__`, which sets the flag and calls
+`m.__body__` the first time. Every import of `m`, wherever it is, becomes
+a call of `m.__import__()`. This is 1.0.1's order of execution, cycles
+included, and it still compiles in typed mode.
+
+## D53. A module object's attributes go through generated hooks
+
+Decided 2026-12-25, for 0.12.0. A program's own module is a
+`Value::Module` holding its name. Reading, setting, deleting and listing
+its attributes by name goes through functions the compiler generates for
+the program (`pyx_mod_get` and the rest), which map each attribute to the
+module's shared variable or plain function; an attribute the module does
+not define is kept in the runtime, as are those a program sets on a
+built-in module. `m.x` written in the source still compiles to the
+variable directly.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add
