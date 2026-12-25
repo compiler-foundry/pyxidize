@@ -189,8 +189,9 @@ the release numbers below are proposals until each wave is approved.
 
 ## The standard library, module by module
 
-Pyxidize has 16 of 1.0.1's modules built in, written in Rust from 1.0.1's
-sources (D36): `string`, `math`, `sys`, `os`, `posix`, `posixpath`,
+All of it goes into the one runtime crate that every built program
+carries (D49). Pyxidize has 16 of 1.0.1's modules built in, written in
+Rust from 1.0.1's sources (D36): `string`, `math`, `sys`, `os`, `posix`, `posixpath`,
 `stat`, `time`, `getopt`, `glob`, `fnmatch`, `regex`, `regsub`,
 `regex_syntax`, `struct` and `array`. A program that imports one of them
 gets the built-in one.

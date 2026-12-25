@@ -466,6 +466,15 @@ are no longer copied. On a benchmark of integer loops, recursion and a
 list sieve, dynamic code went from 1.09 s to 0.26 s; a float loop went
 from 0.85 s to 0.04 s.
 
+## D49. The whole standard library stays in the one runtime crate
+
+Decided 2026-12-25 by the maintainer ("Keep one crate"). Pyxidize aims to
+support all of 1.0.1's standard library: its C modules ported to Rust and
+its Python-written modules. They all go into `pyxidize-runtime`, the crate
+the compiler copies into every program it builds (D26), not into a
+separate `pyxidize-stdlib` crate. Built programs keep building offline
+from the copied runtime, with nothing to publish in order.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add
