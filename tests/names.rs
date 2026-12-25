@@ -42,3 +42,28 @@ fn def_binds_a_variable() {
     );
     assert_eq!(out, "('small', 1)\n1\n2\n17\n3\n5\nyes\n0\n10\n");
 }
+
+#[test]
+fn class_bodies_are_code() {
+    // [1.0.1] compile.c com_classdef: the body runs as code with its own
+    // namespace (any statement, reading names it bound before), whose
+    // names become the class's attributes; a class can be defined in a
+    // block, inside a function or inside another class.
+    let out = run_ok(
+        "names_classes",
+        "class A:\n    x = 1\n    y = x + 1\n    if y > 1:\n        z = 'big'\n    else:\n        z = 'small'\n\
+         \x20   for i in range(3):\n        pass\n\
+         \x20   def get(self): return self.x, self.y, self.z, self.i\n\
+         \x20   print 'in body', x, y\nprint A().get()\n\
+         def make(n):\n    class B:\n        def __init__(self, v): self.v = v\n\
+         \x20       def show(self): return 'B', self.v\n    return B(n)\nprint make(5).show()\n\
+         import sys\nif len(sys.argv) > 9:\n    class C:\n        k = 'one'\nelse:\n    class C:\n        k = 'two'\nprint C.k\n\
+         class D:\n    class Inner:\n        w = 3\n    def m(self): return 'm1'\n    def m(self): return 'm2'\n\
+         print D.Inner.w, D().m()\n\
+         g = 'global'\nclass E:\n    q = g\n    del q\n    r = len('abc')\nprint E.r, hasattr(E, 'q')\n",
+    );
+    assert_eq!(
+        out,
+        "in body 1 2\n(1, 2, 'big', 2)\n('B', 5)\ntwo\n3 m2\n3 0\n"
+    );
+}

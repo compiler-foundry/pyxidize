@@ -207,7 +207,8 @@ fn collect<'a>(stmts: &'a [Stmt], out: &mut HashMap<String, Vec<Binding<'a>>>) {
                     other(t, out);
                 }
             }
-            StmtKind::ClassDef { target, .. } => {
+            StmtKind::ClassDef { target, body, .. } => {
+                collect(body, out);
                 if let Some(n) = local_name(target) {
                     out.entry(n.to_string()).or_default().push(Binding::Other);
                 }

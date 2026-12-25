@@ -350,6 +350,12 @@ struct Analyzer<'m> {
     /// function defined twice, inside a block or inside a function, or
     /// whose name is also assigned. Registered as `name.defN`.
     lifted: HashMap<*const ast::FuncDef, usize>,
+    /// Each class's namespace (0.11.0): the names its body binds, each kept
+    /// in a hidden variable `N:name` of the enclosing scope until the class
+    /// is made.
+    class_ns: HashMap<*const ast::ClassDef, Vec<(String, String)>>,
+    /// The namespaces of the class bodies being lowered, innermost last.
+    class_frames: Vec<HashMap<String, String>>,
 }
 
 fn is_const_true(e: &tir::Expr) -> bool {
@@ -387,6 +393,8 @@ impl<'m> Analyzer<'m> {
             from_names: HashMap::new(),
             lambda_index: HashMap::new(),
             lifted: HashMap::new(),
+            class_ns: HashMap::new(),
+            class_frames: Vec::new(),
         }
     }
 
@@ -657,7 +665,7 @@ impl<'m> Analyzer<'m> {
                     }
                 }
                 ast::StmtKind::FuncDef(def) => self.register_function(def),
-                ast::StmtKind::ClassDef(class) => self.register_class(class),
+                ast::StmtKind::ClassDef(class) if !self.dynamic => self.register_class(class),
                 ast::StmtKind::Import { .. } | ast::StmtKind::FromImport { .. } => {
                     self.register_import(stmt);
                 }
@@ -670,6 +678,15 @@ impl<'m> Analyzer<'m> {
                 _ => {}
             }
         }
+        // Dynamic mode: classes anywhere in the module's code, in blocks
+        // and inside other classes.
+        if self.dynamic {
+            let mut classes = Vec::new();
+            classes_in_block(&module.body, &mut classes);
+            for class in classes {
+                self.register_class(class);
+            }
+        }
         // Inside functions (and the functions defined there, as they are
         // added): in dynamic mode every `def` binds a local variable.
         let mut i = 0;
@@ -680,6 +697,11 @@ impl<'m> Analyzer<'m> {
                 defs_in_block(body, &mut inner);
                 for def in inner {
                     self.lift_def(def);
+                }
+                let mut classes = Vec::new();
+                classes_in_block(body, &mut classes);
+                for class in classes {
+                    self.register_class(class);
                 }
             }
             self.reject_nested_defs(body, false);
@@ -702,6 +724,9 @@ impl<'m> Analyzer<'m> {
         for name in names {
             self.add_module_var(&name.id, name.span);
         }
+        for (hidden, span) in self.hidden_names(&module.body) {
+            self.add_module_var(&hidden, span);
+        }
         // Function scopes.
         for i in 0..self.funcs.len() {
             self.collect_function_scope(i);
@@ -710,6 +735,43 @@ impl<'m> Analyzer<'m> {
 
     fn register_class(&mut self, class: &'m ast::ClassDef) {
         self.has_classes = true;
+        if self.dynamic {
+            // 1.0.1 runs a class body as code with its own namespace: any
+            // statement may appear, and every `def` in it, in blocks too,
+            // binds a method name in that namespace.
+            let mut defs = Vec::new();
+            defs_in_block(&class.body, &mut defs);
+            for def in defs {
+                let index = self.funcs.len();
+                let mut qual = format!("{}.{}", class.name.id, def.name.id);
+                if self.func_index.contains_key(&qual) {
+                    qual = format!("{qual}.def{}", self.lifted.len() + 1);
+                }
+                self.register_def(def, Some(&class.name.id), Some(qual));
+                if self.funcs.len() > index {
+                    self.lifted.insert(def as *const ast::FuncDef, index);
+                }
+            }
+            let id = self.class_ns.len() + 1;
+            let mut names = Vec::new();
+            collect_assigned(&class.body, &mut names);
+            let mut defs = Vec::new();
+            defs_in_block(&class.body, &mut defs);
+            for def in defs {
+                if !names.iter().any(|n| n.id == def.name.id) {
+                    names.push(def.name.clone());
+                }
+            }
+            let ns = names
+                .into_iter()
+                .map(|n| {
+                    let hidden = format!("{id}:{}", n.id);
+                    (n.id, hidden)
+                })
+                .collect();
+            self.class_ns.insert(class as *const ast::ClassDef, ns);
+            return;
+        }
         for s in &class.body {
             match &s.kind {
                 ast::StmtKind::FuncDef(def) => self.register_def(def, Some(&class.name.id), None),
@@ -720,14 +782,23 @@ impl<'m> Analyzer<'m> {
                 ast::StmtKind::Pass => {}
                 ast::StmtKind::Expr { value }
                     if matches!(value.kind, ast::ExprKind::Str { .. }) => {}
-                _ => self.unsupported(
-                    "statements other than `def` and simple assignments in a class body",
-                    "E526",
-                    s.span,
-                    "assign class attributes as `name = value` and define methods with `def`",
-                ),
+                _ => self.needs_dynamic("statements in a class body", s.span),
             }
         }
+    }
+
+    /// The hidden variables that hold the namespaces of a block's classes,
+    /// and of the classes inside them.
+    fn hidden_names(&self, stmts: &'m [ast::Stmt]) -> Vec<(String, Span)> {
+        let mut classes = Vec::new();
+        classes_in_block(stmts, &mut classes);
+        let mut out = Vec::new();
+        for class in classes {
+            if let Some(ns) = self.class_ns.get(&(class as *const ast::ClassDef)) {
+                out.extend(ns.iter().map(|(_, h)| (h.clone(), class.name.span)));
+            }
+        }
+        out
     }
 
     /// The names that a block's lifted `def`s bind, after its assigned names.
@@ -920,16 +991,15 @@ impl<'m> Analyzer<'m> {
                 ast::StmtKind::Import { .. } | ast::StmtKind::FromImport { .. } => {
                     self.register_import(stmt);
                 }
+                ast::StmtKind::ClassDef(_) if self.dynamic => {}
                 ast::StmtKind::ClassDef(class) => {
-                    self.unsupported(
+                    self.needs_dynamic(
                         if conditional {
                             "conditional class definitions"
                         } else {
                             "classes defined inside functions"
                         },
-                        "E527",
                         class.header,
-                        "define classes at the top level of the module",
                     );
                 }
                 ast::StmtKind::If { branches, orelse } => {
@@ -1008,6 +1078,9 @@ impl<'m> Analyzer<'m> {
         let mut assigned = Vec::new();
         collect_assigned(&def.body, &mut assigned);
         self.add_lifted_names(&def.body, &mut assigned);
+        for (hidden, span) in self.hidden_names(&def.body) {
+            assigned.push(ast::Name { id: hidden, span });
+        }
         for name in assigned {
             if globals.contains(&name.id) {
                 self.add_module_var(&name.id, name.span);
@@ -1223,6 +1296,23 @@ impl<'m> Analyzer<'m> {
 
     /// Resolves a variable name for reading or writing.
     fn resolve_var(&mut self, name: &str, ctx: Ctx) -> Option<(VarRef, usize)> {
+        if let Some(frame) = self.class_frames.last() {
+            // A class body sees its own namespace, then the module's names
+            // and the built-ins: not an enclosing function's locals.
+            if let Some(hidden) = frame.get(name).cloned() {
+                return self.resolve_scope_var(&hidden, ctx);
+            }
+            if let Ctx::Function(i) = ctx
+                && self.funcs[i].local_index.contains_key(name)
+                && !self.funcs[i].globals.contains(name)
+            {
+                return None;
+            }
+        }
+        self.resolve_scope_var(name, ctx)
+    }
+
+    fn resolve_scope_var(&mut self, name: &str, ctx: Ctx) -> Option<(VarRef, usize)> {
         if let Ctx::Function(i) = ctx {
             let f = &self.funcs[i];
             if !f.globals.contains(name)
@@ -1532,33 +1622,30 @@ impl<'m> Analyzer<'m> {
                     .iter()
                     .map(|b| self.lower_expr(b, ctx))
                     .collect();
-                let mut methods = Vec::new();
-                let mut attrs = Vec::new();
-                for s in &class.body {
-                    match &s.kind {
-                        ast::StmtKind::FuncDef(def) => {
-                            let qual = format!("{}.{}", class.name.id, def.name.id);
-                            if let Some(&i) = self.func_index.get(&qual) {
-                                methods.push((def.name.id.clone(), i));
-                            }
-                        }
-                        ast::StmtKind::Assign { targets, value } => {
-                            let value = self.lower_expr(value, ctx);
-                            for t in targets {
-                                if let ast::Target::Name { name } = t {
-                                    attrs.push((name.id.clone(), value.clone()));
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
+                // The body runs in the class's own namespace (its hidden
+                // variables); `break` and `continue` do not reach out of it.
+                let ns = self
+                    .class_ns
+                    .get(&(class as *const ast::ClassDef))
+                    .cloned()
+                    .unwrap_or_default();
+                self.class_frames.push(ns.iter().cloned().collect());
+                let depth = std::mem::replace(&mut self.loop_depth, 0);
+                let body = self.lower_block(&class.body, ctx);
+                self.loop_depth = depth;
+                self.class_frames.pop();
+                let namespace = ns
+                    .iter()
+                    .filter_map(|(n, h)| {
+                        self.resolve_scope_var(h, ctx).map(|(v, _)| (n.clone(), v))
+                    })
+                    .collect();
                 tir::StmtKind::ClassDef {
                     target: var,
                     name: class.name.id.clone(),
                     bases,
-                    methods,
-                    attrs,
+                    body,
+                    namespace,
                 }
             }
             ast::StmtKind::Raise { exc, value } => {
@@ -3249,13 +3336,11 @@ impl<'m> Analyzer<'m> {
                     }
                 }
                 tir::StmtKind::Pass | tir::StmtKind::Break | tir::StmtKind::Continue => {}
-                tir::StmtKind::ClassDef { bases, attrs, .. } => {
+                tir::StmtKind::ClassDef { bases, body, .. } => {
                     for b in bases {
                         self.finalize_expr(b);
                     }
-                    for (_, e) in attrs {
-                        self.finalize_expr(e);
-                    }
+                    self.finalize_block(body);
                 }
                 tir::StmtKind::Raise { exc, value } => {
                     self.finalize_expr(exc);
@@ -3349,7 +3434,8 @@ impl<'m> Analyzer<'m> {
             let checked = self
                 .maybe_unassigned
                 .contains(&(MODULE_SCOPE.to_string(), name.clone()))
-                || self.dir_scopes.contains(MODULE_SCOPE);
+                || self.dir_scopes.contains(MODULE_SCOPE)
+                || name.contains(':');
             globals.push(tir::GlobalVar {
                 mutable: self.mutable(MODULE_SCOPE, &name) || checked,
                 checked,
@@ -3380,7 +3466,8 @@ impl<'m> Analyzer<'m> {
                 .iter()
                 .map(|(n, s)| {
                     let checked = self.maybe_unassigned.contains(&(fname.clone(), n.clone()))
-                        || self.dir_scopes.contains(&fname);
+                        || self.dir_scopes.contains(&fname)
+                        || n.contains(':');
                     tir::LocalVar {
                         name: n.clone(),
                         ty: self.ty(*s).unwrap_or(ValueType::None),
@@ -4169,15 +4256,13 @@ fn da_stmt(
         tir::StmtKind::ClassDef {
             target,
             bases,
-            attrs,
+            body,
             ..
         } => {
             for b in bases {
                 da_reads(b, state, tracked, report, diags);
             }
-            for (_, e) in attrs {
-                da_reads(e, state, tracked, report, diags);
-            }
+            da_block(body, state, tracked, report, diags);
             if let Some(set) = state.as_mut()
                 && tracked(target)
             {
@@ -4458,6 +4543,47 @@ fn globals_declared(stmts: &[ast::Stmt], out: &mut HashSet<String>) {
                 }
                 if let Some(b) = finally {
                     globals_declared(b, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The classes of a block, in blocks inside it and inside those classes'
+/// bodies, but not inside functions.
+fn classes_in_block<'a>(stmts: &'a [ast::Stmt], out: &mut Vec<&'a ast::ClassDef>) {
+    for s in stmts {
+        match &s.kind {
+            ast::StmtKind::ClassDef(class) => {
+                out.push(class);
+                classes_in_block(&class.body, out);
+            }
+            ast::StmtKind::If { branches, orelse } => {
+                for (_, b) in branches {
+                    classes_in_block(b, out);
+                }
+                if let Some(b) = orelse {
+                    classes_in_block(b, out);
+                }
+            }
+            ast::StmtKind::While { body, orelse, .. } | ast::StmtKind::For { body, orelse, .. } => {
+                classes_in_block(body, out);
+                if let Some(b) = orelse {
+                    classes_in_block(b, out);
+                }
+            }
+            ast::StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                classes_in_block(body, out);
+                for h in handlers {
+                    classes_in_block(&h.body, out);
+                }
+                if let Some(b) = finally {
+                    classes_in_block(b, out);
                 }
             }
             _ => {}

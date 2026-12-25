@@ -400,6 +400,13 @@ fn top_level_names(body: &[Stmt], out: &mut Vec<String>) {
 fn assigned_in(body: &[Stmt], out: &mut HashSet<String>, globals: &mut HashSet<String>) {
     for s in body {
         match &s.kind {
+            // A `def` or `class` statement binds its name (0.11.0).
+            StmtKind::FuncDef(def) => {
+                out.insert(def.name.id.clone());
+            }
+            StmtKind::ClassDef(class) => {
+                out.insert(class.name.id.clone());
+            }
             StmtKind::Assign { targets, .. } | StmtKind::Del { targets } => {
                 for t in targets {
                     for name in t.names() {
@@ -557,7 +564,14 @@ impl Renamer<'_> {
                 for b in &mut class.bases {
                     self.expr(b, locals);
                 }
-                self.block(&mut class.body, locals, true);
+                // The names the body binds are the class's own (0.11.0):
+                // reads of them in the body stay unqualified.
+                let mut assigned = HashSet::new();
+                let mut globals = HashSet::new();
+                assigned_in(&class.body, &mut assigned, &mut globals);
+                let mut inner = locals.clone();
+                inner.extend(assigned);
+                self.block(&mut class.body, &inner, true);
             }
             StmtKind::Raise { exc, value } => {
                 self.expr(exc, locals);

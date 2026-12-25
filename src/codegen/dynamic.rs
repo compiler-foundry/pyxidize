@@ -134,25 +134,39 @@ impl<'a> Gen<'a> {
                 target,
                 name,
                 bases,
-                methods,
-                attrs,
+                body,
+                namespace,
             } => {
-                let bases: Vec<String> = bases.iter().map(|b| self.d_value(b)).collect();
-                let mut entries = Vec::new();
-                for (m, index) in methods {
-                    entries.push(format!(
-                        "({m:?}, Value::Func(pv::FuncObj::new({index}, {m:?})))"
-                    ));
+                // [1.0.1] compile.c com_classdef: the bases are evaluated,
+                // then the body runs in a fresh namespace, whose names
+                // become the class's attributes.
+                let bases: Vec<String> = bases.iter().map(|b| self.d_hoisted(b)).collect();
+                let b = self.tmp("bases");
+                self.w.line(&format!("let {b}: Vec<Value> = vec![{}];", bases.join(", ")));
+                for (_, var) in namespace {
+                    let clear = match var {
+                        VarRef::Shared { name } => format!("cx.g.{} = None;", rust_ident(name)),
+                        VarRef::Local { name } | VarRef::ModuleLocal { name } => {
+                            format!("{} = None;", rust_ident(name))
+                        }
+                    };
+                    self.w.line(&clear);
                 }
-                for (a, e) in attrs {
-                    let v = self.d_hoisted(e);
-                    entries.push(format!("({a:?}, {v})"));
+                self.d_block(body);
+                let e = self.tmp("ns");
+                self.w.line(&format!("let mut {e}: Vec<(&str, Value)> = Vec::new();"));
+                for (a, var) in namespace {
+                    let slot = match var {
+                        VarRef::Shared { name } => format!("cx.g.{}", rust_ident(name)),
+                        VarRef::Local { name } | VarRef::ModuleLocal { name } => rust_ident(name),
+                    };
+                    self.w.line(&format!(
+                        "if let Some(pyx_a) = &{slot} {{ {e}.push(({a:?}, pyx_a.clone())); }}"
+                    ));
                 }
                 let t = self.tmp("class");
                 self.w.line(&format!(
-                    "let {t} = pv::new_class({name:?}, vec![{}], vec![{}], {line})?;",
-                    bases.join(", "),
-                    entries.join(", ")
+                    "let {t} = pv::new_class({name:?}, {b}, {e}, {line})?;"
                 ));
                 let assign = self.d_assign_var(target, t);
                 self.w.line(&assign);
@@ -870,7 +884,7 @@ impl<'a> Gen<'a> {
                 let mut items: Vec<String> =
                     fixed.iter().map(|n| format!("({n:?}, true)")).collect();
                 for (n, place, option) in &self.scope_vars {
-                    if !fixed.contains(n) {
+                    if !fixed.contains(n) && !n.contains(':') {
                         let test = if *option {
                             format!("{place}.is_some()")
                         } else {
@@ -947,14 +961,16 @@ impl<'a> Gen<'a> {
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
                     if self.is_checked(var) {
-                        format!("pv::local(&{}, {name:?}, {line})?", rust_ident(name))
+                        let py = super::py_name(name);
+                        format!("pv::local(&{}, {py:?}, {line})?", rust_ident(name))
                     } else {
                         format!("{}.clone()", rust_ident(name))
                     }
                 }
                 VarRef::Shared { name } => format!(
-                    "pyxidize_rt::global(&cx.g.{}, {name:?}, {line})?",
-                    rust_ident(name)
+                    "pyxidize_rt::global(&cx.g.{}, {:?}, {line})?",
+                    rust_ident(name),
+                    super::py_name(name)
                 ),
             },
             ExprKind::Unary { op, operand } => {

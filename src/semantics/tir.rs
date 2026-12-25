@@ -178,10 +178,12 @@ pub enum StmtKind {
         target: VarRef,
         name: String,
         bases: Vec<Expr>,
-        /// Method name and the index of its function in the module.
-        methods: Vec<(String, usize)>,
-        /// Class attributes assigned in the body, in order.
-        attrs: Vec<(String, Expr)>,
+        /// The class body, run in the enclosing scope with each name it
+        /// binds kept in a hidden variable (0.11.0).
+        body: Vec<Stmt>,
+        /// The names the body may bind and their hidden variables, in
+        /// order: the bound ones become the class's attributes.
+        namespace: Vec<(String, VarRef)>,
     },
     /// `try` with handlers, or with a `finally` suite (dynamic mode).
     Try {

@@ -74,8 +74,9 @@ fn modern_syntax_is_not_python_1() {
 #[test]
 fn unsupported_constructs_are_named() {
     assert_code("class C:\n    pass\n", "E410");
-    assert_code("class C:\n    print 1\n", "E526");
-    assert_code("def f():\n    class C:\n        pass\n", "E527");
+    // Classes need dynamic mode, which runs any class body anywhere (0.11.0).
+    assert_code("class C:\n    print 1\n", "E410");
+    assert_code("def f():\n    class C:\n        pass\n", "E410");
     assert_code("try:\n    pass\nexcept:\n    pass\n", "E410");
     assert_code("import sys\n", "E410");
     assert_code("import mymodule\n", "E528");
