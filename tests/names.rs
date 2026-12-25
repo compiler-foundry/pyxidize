@@ -210,3 +210,17 @@ fn tracebacks_and_exc_info() {
          ZeroDivisionError: integer division or modulo\n"
     );
 }
+
+#[test]
+fn imported_names_can_be_assigned() {
+    // [1.0.1] `import m` and `from m import f` bind names like any
+    // assignment, so a program can rebind them (`except ImportError:
+    // struct = None`) or use them as local names.
+    let out = run_ok(
+        "names_rebind",
+        "try:\n    import struct\nexcept ImportError:\n    struct = None\nprint struct\n\
+         print struct.pack('h', 1) == '\\001\\000'\nfrom string import upper\nif not upper:\n    upper = None\n\
+         print upper('x')\ndef f():\n    string = 3\n    return string\nprint f()\nimport string\nprint string.upper('q')\n",
+    );
+    assert_eq!(out, "<module 'struct'>\n1\nX\n3\nQ\n");
+}

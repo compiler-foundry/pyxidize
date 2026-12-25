@@ -364,6 +364,9 @@ struct Analyzer<'m> {
     own_modules: HashSet<String>,
     /// The program imports `__main__` (0.12.0).
     main_imported: bool,
+    /// Imported names that the module also assigns (0.12.0): plain module
+    /// variables, which the import statement sets.
+    rebound_imports: HashMap<String, String>,
 }
 
 fn is_const_true(e: &tir::Expr) -> bool {
@@ -405,6 +408,7 @@ impl<'m> Analyzer<'m> {
             class_frames: Vec::new(),
             active_globals: HashSet::new(),
             main_imported: false,
+            rebound_imports: HashMap::new(),
             own_modules: module
                 .body
                 .iter()
@@ -740,6 +744,18 @@ impl<'m> Analyzer<'m> {
         // Module variables: names assigned at module level, in order.
         let mut names = Vec::new();
         collect_assigned(&module.body, &mut names);
+        // [1.0.1] `import m` binds the name `m` like an assignment: one the
+        // module also assigns (`except ImportError: struct = None`) is an
+        // ordinary variable in dynamic mode (0.12.0).
+        if self.dynamic {
+            for n in &names {
+                if self.module_aliases.remove(&n.id) {
+                    self.rebound_imports.insert(n.id.clone(), n.id.clone());
+                } else if let Some(q) = self.from_names.remove(&n.id) {
+                    self.rebound_imports.insert(n.id.clone(), q);
+                }
+            }
+        }
         self.add_lifted_names(&module.body, &mut names);
         for name in names {
             self.add_module_var(&name.id, name.span);
@@ -843,6 +859,48 @@ impl<'m> Analyzer<'m> {
         }
     }
 
+    /// An import of names that are also assigned (0.12.0): it sets each
+    /// one, to the module or to the module's member.
+    fn bind_imports(&mut self, names: Vec<&ast::Name>, ctx: Ctx, span: Span) -> Option<tir::Stmt> {
+        let mut stmts = Vec::new();
+        for n in names {
+            let q = self.rebound_imports[&n.id].clone();
+            let slot = self.new_slot();
+            let value = if q == n.id {
+                self.mk(tir::ExprKind::ModuleValue { name: q }, slot, n.span)
+            } else if matches!(modules::member(&q), Some(modules::Member::Const)) {
+                self.mk(tir::ExprKind::ModuleAttr { name: q }, slot, n.span)
+            } else {
+                self.mk(tir::ExprKind::BuiltinRef { name: q }, slot, n.span)
+            };
+            let target = ast::Target::Name { name: n.clone() };
+            if let Some(target) = self.lower_target(&target, &value, ctx) {
+                stmts.push(tir::Stmt {
+                    kind: tir::StmtKind::Assign {
+                        targets: vec![target],
+                        value,
+                    },
+                    span,
+                });
+            }
+        }
+        match stmts.len() {
+            0 => None,
+            1 => stmts.pop(),
+            _ => {
+                let slot = self.concrete(ValueType::Int, "an import".to_string());
+                let one = self.mk(tir::ExprKind::Int { value: 1 }, slot, span);
+                Some(tir::Stmt {
+                    kind: tir::StmtKind::If {
+                        branches: vec![(one, stmts)],
+                        orelse: None,
+                    },
+                    span,
+                })
+            }
+        }
+    }
+
     /// A `def` that binds a variable when it runs (D50).
     fn lift_def(&mut self, def: &'m ast::FuncDef) {
         if self.lifted.contains_key(&(def as *const ast::FuncDef)) {
@@ -932,7 +990,11 @@ impl<'m> Analyzer<'m> {
     /// functions can be: a program's own `range` or `len` hides them, as in
     /// 1.0.1 (D44).
     fn reserved_reason(&self, name: &str) -> Option<&'static str> {
-        if self.module_aliases.contains(name) || self.from_names.contains_key(name) {
+        // In dynamic mode an imported name is a variable like any other
+        // (0.12.0).
+        if !self.dynamic
+            && (self.module_aliases.contains(name) || self.from_names.contains_key(name))
+        {
             return Some("it is an imported name");
         }
         if name == "None" {
@@ -1079,6 +1141,10 @@ impl<'m> Analyzer<'m> {
             self.needs_dynamic("assigning to a function's name", span);
             return;
         }
+        if !self.dynamic && (self.module_aliases.contains(name) || self.from_names.contains_key(name)) {
+            self.needs_dynamic("assigning an imported name", span);
+            return;
+        }
         if let Some(reason) = self.reserved_reason(name) {
             self.error("E305", format!("cannot assign to `{name}`: {reason}"), span);
             return;
@@ -1132,6 +1198,12 @@ impl<'m> Analyzer<'m> {
             }
             if self.func_index.contains_key(&name.id) && !self.dynamic {
                 self.needs_dynamic("a local variable named like a function", name.span);
+                continue;
+            }
+            if !self.dynamic
+                && (self.module_aliases.contains(&name.id) || self.from_names.contains_key(&name.id))
+            {
+                self.needs_dynamic("assigning an imported name", name.span);
                 continue;
             }
             if let Some(reason) = self.reserved_reason(&name.id) {
@@ -1648,13 +1720,22 @@ impl<'m> Analyzer<'m> {
                         self.needs_dynamic("the built-in modules", n.span);
                     }
                 }
-                return None;
+                let bound: Vec<&ast::Name> = names
+                    .iter()
+                    .filter(|n| self.rebound_imports.contains_key(&n.id))
+                    .collect();
+                return self.bind_imports(bound, ctx, span);
             }
-            ast::StmtKind::FromImport { module, .. } => {
+            ast::StmtKind::FromImport { module, names } => {
                 if !self.dynamic {
                     self.needs_dynamic("the built-in modules", module.span);
                 }
-                return None;
+                let bound: Vec<&ast::Name> = names
+                    .iter()
+                    .flatten()
+                    .filter(|n| self.rebound_imports.contains_key(&n.id))
+                    .collect();
+                return self.bind_imports(bound, ctx, span);
             }
             ast::StmtKind::ClassDef(class) => {
                 if !self.dynamic {
