@@ -26,6 +26,11 @@ pub const MODULES: &[&str] = &[
     "getopt",
     "glob",
     "fnmatch",
+    "regex",
+    "regsub",
+    "regex_syntax",
+    "struct",
+    "array",
 ];
 
 /// Every member, by qualified name.
@@ -248,6 +253,30 @@ pub const MEMBERS: &[(&str, Member)] = &[
     ("getopt.error", Member::Const),
     ("glob.glob", Member::Func(1, 1)),
     ("fnmatch.fnmatch", Member::Func(2, 2)),
+    ("regex.compile", Member::Func(1, 2)),
+    ("regex.match", Member::Func(2, 2)),
+    ("regex.search", Member::Func(2, 2)),
+    ("regex.set_syntax", Member::Func(1, 1)),
+    ("regex.error", Member::Const),
+    ("regex.casefold", Member::Const),
+    ("regsub.sub", Member::Func(3, 3)),
+    ("regsub.gsub", Member::Func(3, 3)),
+    ("regsub.split", Member::Func(2, 2)),
+    ("struct.calcsize", Member::Func(1, 1)),
+    ("struct.pack", Member::Func(1, usize::MAX)),
+    ("struct.unpack", Member::Func(2, 2)),
+    ("struct.error", Member::Const),
+    ("array.array", Member::Func(1, 2)),
+    ("regex_syntax.RE_NO_BK_PARENS", Member::Const),
+    ("regex_syntax.RE_NO_BK_VBAR", Member::Const),
+    ("regex_syntax.RE_BK_PLUS_QM", Member::Const),
+    ("regex_syntax.RE_TIGHT_VBAR", Member::Const),
+    ("regex_syntax.RE_NEWLINE_OR", Member::Const),
+    ("regex_syntax.RE_CONTEXT_INDEP_OPS", Member::Const),
+    ("regex_syntax.RE_SYNTAX_AWK", Member::Const),
+    ("regex_syntax.RE_SYNTAX_EGREP", Member::Const),
+    ("regex_syntax.RE_SYNTAX_GREP", Member::Const),
+    ("regex_syntax.RE_SYNTAX_EMACS", Member::Const),
 ];
 
 /// The module attributes a program can assign: `sys.stdout = f`.
@@ -274,7 +303,9 @@ mod tests {
     fn runtime_implements_every_member() {
         let runtime = concat!(
             include_str!("../runtime/modules.rs"),
-            include_str!("../runtime/os.rs")
+            include_str!("../runtime/os.rs"),
+            include_str!("../runtime/regex.rs"),
+            include_str!("../runtime/binary.rs")
         );
         for (name, _) in MEMBERS {
             // `os.x` is `posix.x`, `os.path.x` is `posixpath.x`.

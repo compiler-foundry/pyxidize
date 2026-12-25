@@ -1,0 +1,8 @@
+skipped: 'garbage line'
+4 records of 4 bytes
+by status class: [0, 2, 0, 1, 1] bytes: 3949
+26/01/1994 10:02:11 GET /... 200 2326
+26/01/1994 10:02:15 GET /... 200 1503
+['a', 'b', 'c', 'd']
+['the', 'old', 'regex', 'module', 'speaks', 'emacs'] 28
+ezidixyp 8 e

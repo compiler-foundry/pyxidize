@@ -39,6 +39,8 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
     ("modules.rs", include_str!("../runtime/modules.rs")),
     ("files.rs", include_str!("../runtime/files.rs")),
     ("os.rs", include_str!("../runtime/os.rs")),
+    ("regex.rs", include_str!("../runtime/regex.rs")),
+    ("binary.rs", include_str!("../runtime/binary.rs")),
 ];
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded

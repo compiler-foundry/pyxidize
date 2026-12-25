@@ -27,6 +27,7 @@ and `= note:` lines with reasons.
 | E524 | `x = map` (map, filter, reduce, apply or a Rust binding as a value) | Call it directly, or wrap it: `lambda f, s: map(f, s)` |
 | E205 | `def f(x=1):` | 1.0.1 has no default values: pass every argument, or take `*rest` |
 | E532 | `sys.argv = []` (assigning a module attribute) | Only sys.stdin, sys.stdout and sys.stderr can be assigned; copy `sys.argv[:]` into your own name |
+| E407 | `p.search(s)` in typed mode | Use auto mode (regex objects need dynamic mode) |
 | E5xx | Valid 1.0.1, outside the profile | Rewrite with supported constructs (see language.md) |
 
 The full table is in the book: `docs/src/language/diagnostics.md`.

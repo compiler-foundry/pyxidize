@@ -59,8 +59,20 @@ pub fn analyze<O: Observer>(
 /// in auto mode they send the program to dynamic mode instead.
 /// Python 1.0.1's built-in exceptions (`Python/bltinmodule.c`,
 /// `initerrors`): string objects that hold their own names.
-/// The methods of a file object in Python 1.0.1 (`Objects/fileobject.c`).
+/// Methods of objects only dynamic mode has: files (`Objects/fileobject.c`),
+/// regex objects (`Modules/regexmodule.c`) and arrays
+/// (`Modules/arraymodule.c`).
 const FILE_METHODS: &[&str] = &[
+    "match",
+    "search",
+    "group",
+    "byteswap",
+    "fromfile",
+    "fromlist",
+    "fromstring",
+    "tofile",
+    "tolist",
+    "tostring",
     "close",
     "flush",
     "fileno",
@@ -367,7 +379,7 @@ impl<'m> Analyzer<'m> {
     fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, note: &str) {
         let mut d = Diagnostic::error(
             code,
-            format!("{construct}: valid Python 1.0.1, but outside the 0.7.0 profile"),
+            format!("{construct}: valid Python 1.0.1, but outside the 0.8.0 profile"),
             span,
         );
         if !note.is_empty() {
@@ -395,7 +407,7 @@ impl<'m> Analyzer<'m> {
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.7.0 profile"),
+                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.8.0 profile"),
                 construct,
                 code: code.to_string(),
                 location: span.into(),
@@ -605,7 +617,7 @@ impl<'m> Analyzer<'m> {
                                 &format!("importing your own module `{}`", n.id),
                                 "E528",
                                 n.span,
-                                "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob and fnmatch; your own modules are found next to the program",
+                                "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob, fnmatch, regex, regsub, regex_syntax, struct and array; your own modules are found next to the program",
                             );
                         }
                     }
@@ -616,7 +628,7 @@ impl<'m> Analyzer<'m> {
                             &format!("importing your own module `{}`", module.id),
                             "E528",
                             module.span,
-                            "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob and fnmatch; your own modules are found next to the program",
+                            "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob, fnmatch, regex, regsub, regex_syntax, struct and array; your own modules are found next to the program",
                         );
                     } else {
                         match names {
@@ -2150,7 +2162,10 @@ impl<'m> Analyzer<'m> {
         }
         if ListMethod::from_name(&method.id).is_none() && FILE_METHODS.contains(&method.id.as_str())
         {
-            self.needs_dynamic("file methods", method.span);
+            self.needs_dynamic(
+                "the methods of files, regex objects and arrays",
+                method.span,
+            );
             let slot = self.new_slot();
             return self.mk(tir::ExprKind::NoneValue, slot, span);
         }

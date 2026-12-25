@@ -325,6 +325,30 @@ stays free of dependencies (generated programs must build offline), so
 functions they need, on Unix only. Process control (`fork`, `exec`, `wait`,
 descriptors) is left out.
 
+## D37. `regex` is a port of 1.0.1's `regexpr.c`, bugs included
+
+Decided 2026-12-24, for 0.8.0. 1.0.1's `regex` module wraps Tatu Ylonen's
+`regexpr.c`, an Emacs-style backtracking matcher. Pyxidize ports it
+operation by operation: the same byte code from the same compiler, the
+same failure stack with its limit of 4100 points (beyond it, `regex.error:
+match failure`), registers that are not restored on backtracking, and the
+run-time change of a loop's jump into an update jump when the loop cannot
+backtrack (which is what lets `a*` match long strings without reaching the
+limit). A modern engine would accept more patterns and match some of them
+differently, so programs would not behave as they did in 1994. The port
+keeps the bugs a program can observe, such as `\B` matching at word edges
+like `\b`. `regsub` follows `Lib/regsub.py`.
+
+## D38. `struct` and `array` use the machine's layout
+
+Decided 2026-12-24, for 0.8.0. 1.0.1's `struct` and `array` read and write C
+types in place, so their sizes, alignment and byte order are the machine's.
+Pyxidize does the same, as 1.0.1 compiled today would: `h` is 2 bytes, `i`
+4, `l` 8 on 64-bit Unix (4 on the 32-bit machines of 1994), `f` 4 and `d` 8.
+An array keeps its items as those bytes, so `tostring`, `byteswap` and
+`tofile` give what 1.0.1 gives on the same machine. A program that must
+read files written by a 32-bit machine can use `h` and `i`.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

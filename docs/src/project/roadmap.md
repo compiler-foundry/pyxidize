@@ -102,6 +102,8 @@ report) should compile and run.
 
 ## 0.8.0: text and binary data
 
+In development on the `wip` branch; the items below work there.
+
 - The old `regex` module and `regsub`, with their Emacs-style patterns.
   Python 1.0.1 has no `re` module.
 - `struct` and `array`.

@@ -76,8 +76,16 @@ impl Profile {
         summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples, dictionaries, exceptions, floats, long integers, % formatting, classes, modules, lambda, functions as values, files and the command-line modules",
     };
 
+    /// The profile of 0.8.0: 0.7 plus the modules regex, regsub,
+    /// regex_syntax, struct and array.
+    pub const V0_8: Profile = Profile {
+        name: "pyxidize-0.8",
+        python: "1.0.1",
+        summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples, dictionaries, exceptions, floats, long integers, % formatting, classes, modules, lambda, functions as values, files, the command-line modules, regex, struct and array",
+    };
+
     /// The profile this release compiles with.
-    pub const CURRENT: Profile = Profile::V0_7;
+    pub const CURRENT: Profile = Profile::V0_8;
 }
 
 impl Default for Profile {

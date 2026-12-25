@@ -1,4 +1,4 @@
-# Language (0.7.0 profile, `pyxidize-0.7`)
+# Language (0.7.0 profile, `pyxidize-0.7`; 0.8.0 `pyxidize-0.8` on `wip`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -119,6 +119,21 @@ ASCII strings.
   parts; splitext splits at the first dot), `stat`, `time` (tuples: month
   from 1, Monday 0), `getopt.getopt(args, 'ab:')`, `glob.glob`,
   `fnmatch.fnmatch`. `listdir` includes `.` and `..`.
+
+## Text and binary data (0.8.0, `wip` only; dynamic mode)
+
+- `regex` uses Emacs syntax: `\(` `\)` groups, `\|` alternatives, `\<`
+  `\>` `\b` word edges, `\w`; there is no `re`. `p = regex.compile(pat)`;
+  `p.search(s[, pos])` returns a position or -1, `p.match` a length or -1;
+  then `p.regs[0]` is `(start, end)` and `p.group(1)` the text. Bad
+  patterns raise `regex.error`. Avoid `\(a\|b\)*` on long strings
+  (`match failure` after 4100 backtracking points, as in 1.0.1).
+- `regsub.sub(pat, repl, s)`, `regsub.gsub(...)`, `regsub.split(s, pat)`;
+  `\1` in `repl` is a group (write `'\\1'` in a normal string).
+- `struct.pack('hhl', 1, 2, 3)`, `struct.unpack(fmt, s)`,
+  `struct.calcsize(fmt)`: native layout, `l` is 8 bytes on 64-bit Unix.
+- `array.array('i', [1, 2])`: a sequence with append, insert, tolist,
+  tostring, fromstring, fromlist, tofile, fromfile, byteswap, reverse.
 
 ## Rejected in 0.7.0
 

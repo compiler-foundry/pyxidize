@@ -43,6 +43,10 @@ pub enum Value {
     Builtin(Rc<str>),
     /// A file object (0.7.0): `open()`, `sys.stdout`, `posix.popen()`.
     File(Rc<crate::files::FileObj>),
+    /// A compiled regular expression (0.8.0): `regex.compile()`.
+    Regex(Rc<crate::regex::RegexObj>),
+    /// An array of numbers or characters (0.8.0): `array.array()`.
+    Array(Rc<crate::binary::ArrayObj>),
 }
 
 impl std::fmt::Debug for Value {
@@ -156,6 +160,8 @@ impl Value {
             Value::Method(_) => "instance method",
             Value::Builtin(_) => "builtin_function_or_method",
             Value::File(_) => "file",
+            Value::Regex(_) => "regex",
+            Value::Array(_) => "array",
         }
     }
 
@@ -170,12 +176,14 @@ impl Value {
             Value::List(l) => !l.is_empty(),
             Value::Tuple(t) => !t.is_empty(),
             Value::Dict(d) => !d.is_empty(),
+            Value::Array(a) => !a.is_empty(),
             Value::Class(_)
             | Value::Instance(_)
             | Value::Func(_)
             | Value::Method(_)
             | Value::Builtin(_)
-            | Value::File(_) => true,
+            | Value::File(_)
+            | Value::Regex(_) => true,
         }
     }
 
@@ -188,7 +196,10 @@ impl Value {
     }
 
     fn is_sequence(&self) -> bool {
-        matches!(self, Value::Str(_) | Value::List(_) | Value::Tuple(_))
+        matches!(
+            self,
+            Value::Str(_) | Value::List(_) | Value::Tuple(_) | Value::Array(_)
+        )
     }
 
     /// An int, for operations that need one.
@@ -282,6 +293,7 @@ pub fn add(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
             v.extend(y.iter().cloned());
             Ok(Value::tuple(v))
         }
+        (Value::Array(x), y) => crate::binary::array_concat(x, y, line),
         (Value::Str(_) | Value::List(_) | Value::Tuple(_), _) => Err(bad_argument(line)),
         _ => Ok(match numbers(a, b, "+", line)? {
             Num::I(x, y) => Value::Int(crate::add(x, y, line)?),
@@ -444,7 +456,7 @@ pub fn mul(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
         (a, b)
     };
     match (seq, count) {
-        (Value::Str(_) | Value::List(_) | Value::Tuple(_), other) => {
+        (Value::Str(_) | Value::List(_) | Value::Tuple(_) | Value::Array(_), other) => {
             let Some(n) = other.as_int() else {
                 return Err(type_error("can't multiply sequence with non-int", line));
             };
@@ -455,6 +467,7 @@ pub fn mul(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
                     let l = List::from_vec(t.to_vec()).repeat(n, line)?;
                     Ok(Value::tuple(l.to_vec()))
                 }
+                Value::Array(a) => Ok(crate::binary::array_repeat(a, n)),
                 _ => unreachable!("matched a sequence"),
             }
         }
@@ -502,6 +515,8 @@ pub fn compare(a: &Value, b: &Value) -> Ordering {
         (Value::Class(x), Value::Class(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
         (Value::Func(x), Value::Func(y)) => x.id.cmp(&y.id),
         (Value::File(x), Value::File(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
+        (Value::Regex(x), Value::Regex(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
+        (Value::Array(x), Value::Array(y)) => crate::binary::array_compare(x, y),
         // Numbers of different kinds are coerced first.
         _ if a.is_number() && b.is_number() => match coerce(a, b) {
             Some(Num::I(x, y)) => x.cmp(&y),
@@ -583,6 +598,7 @@ pub fn contains(item: &Value, seq: &Value, line: u32) -> PyResult<bool> {
         },
         Value::List(l) => Ok(l.contains(item)),
         Value::Tuple(t) => Ok(t.iter().any(|x| x == item)),
+        Value::Array(a) => Ok(a.tolist().iter().any(|x| x == item)),
         _ => Err(type_error(
             "'in' or 'not in' needs sequence right argument",
             line,
@@ -600,6 +616,7 @@ pub fn len(v: &Value, line: u32) -> PyResult<Value> {
         Value::List(l) => l.len_py(),
         Value::Tuple(t) => t.len() as i64,
         Value::Dict(d) => d.len() as i64,
+        Value::Array(a) => a.len() as i64,
         _ => return Err(type_error("len() of unsized object", line)),
     };
     Ok(Value::Int(n))
@@ -637,6 +654,7 @@ pub fn getitem(v: &Value, key: &Value, line: u32) -> PyResult<Value> {
                 line,
             )),
         },
+        Value::Array(a) => crate::binary::array_item(a, i, line),
         _ => unreachable!("matched a sequence"),
     }
 }
@@ -647,6 +665,13 @@ pub fn setitem(v: &Value, key: &Value, value: Value, line: u32) -> PyResult<()> 
         Value::Dict(d) => d.set(key.clone(), value, line),
         Value::List(l) => match key.as_int() {
             Some(i) => l.set(i, value, line),
+            None => Err(type_error(
+                "sequence subscript must be integer (assign or del)",
+                line,
+            )),
+        },
+        Value::Array(a) => match key.as_int() {
+            Some(i) => crate::binary::array_set(a, i, &value, line),
             None => Err(type_error(
                 "sequence subscript must be integer (assign or del)",
                 line,
@@ -683,6 +708,7 @@ pub fn getslice(
             let l = List::from_vec(t.to_vec()).slice(lo, hi);
             Value::tuple(l.to_vec())
         }
+        Value::Array(a) => crate::binary::array_slice(a, lo, hi),
         _ => unreachable!("matched a sequence"),
     })
 }
@@ -707,6 +733,13 @@ pub fn setslice(
                 _ => Err(bad_argument(line)),
             }
         }
+        Value::Array(a) => crate::binary::array_set_slice(
+            a,
+            slice_bound(lower, line)?,
+            slice_bound(upper, line)?,
+            Some(value),
+            line,
+        ),
         Value::Str(_) | Value::Tuple(_) => Err(type_error("unassignable slice", line)),
         _ => Err(type_error("assign to slice of non-sequence", line)),
     }
@@ -725,6 +758,9 @@ pub fn loop_item(v: &Value, i: usize, line: u32) -> PyResult<Option<Value>> {
         }
         Value::List(l) => Ok(l.item(i)),
         Value::Tuple(t) => Ok(t.get(i).cloned()),
+        Value::Array(a) => Ok((i < a.len())
+            .then(|| crate::binary::array_item(a, i as i64, line))
+            .transpose()?),
         _ => Err(type_error("loop over non-sequence", line)),
     }
 }
@@ -781,6 +817,8 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::Func(f) => Key::Func(f.id),
         Value::Builtin(b) => Key::Builtin(b.clone()),
         Value::File(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
+        Value::Regex(r) => Key::Ptr(Rc::as_ptr(r) as *const u8 as usize),
+        Value::Array(_) => return Err(type_error("unhashable type", line)),
         Value::Method(_) => return Err(type_error("unhashable type", line)),
     })
 }
@@ -985,6 +1023,8 @@ pub fn call_method(recv: &Value, name: &str, args: &[Value], line: u32) -> PyRes
             _ => Err(attr_error()),
         },
         Value::File(f) => crate::files::call_method(f, name, args, line),
+        Value::Regex(r) => crate::regex::call_method(r, name, args, line),
+        Value::Array(a) => crate::binary::array_method(a, name, args, line),
         _ => Err(type_error("attribute-less object", line)),
     }
 }
@@ -1054,6 +1094,8 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
             _ => c.lookup(name).ok_or_else(missing),
         },
         Value::List(_) | Value::Dict(_) => Err(missing()),
+        Value::Regex(r) => r.getattr(name, line),
+        Value::Array(a) => crate::binary::array_getattr(a, name, line),
         _ => Err(type_error("attribute-less object", line)),
     }
 }
@@ -1168,6 +1210,13 @@ pub fn delitem(v: &Value, key: &Value, line: u32) -> PyResult<()> {
                 line,
             )),
         },
+        Value::Array(a) => match key.as_int() {
+            Some(i) => crate::binary::array_del(a, i, line),
+            None => Err(type_error(
+                "sequence subscript must be integer (assign or del)",
+                line,
+            )),
+        },
         _ => Err(type_error("can't assign to this subscripted object", line)),
     }
 }
@@ -1186,6 +1235,13 @@ pub fn delslice(
             l.delete_slice(lo, hi);
             Ok(())
         }
+        Value::Array(a) => crate::binary::array_set_slice(
+            a,
+            slice_bound(lower, line)?,
+            slice_bound(upper, line)?,
+            None,
+            line,
+        ),
         Value::Str(_) | Value::Tuple(_) => Err(type_error("unassignable slice", line)),
         _ => Err(type_error("assign to slice of non-sequence", line)),
     }
@@ -1701,6 +1757,11 @@ impl Repr for Value {
             }
             Value::Method(m) => format!("<method {}>", m.1.name),
             Value::File(f) => crate::files::repr(f),
+            Value::Regex(r) => format!(
+                "<regex object at {:x}>",
+                Rc::as_ptr(r) as *const u8 as usize
+            ),
+            Value::Array(a) => crate::binary::array_repr(a),
             Value::Float(f) => crate::fmt::float_repr(*f),
             Value::Str(s) => crate::repr_str(s),
             Value::List(l) => l.repr(),

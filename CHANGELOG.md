@@ -3,6 +3,20 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased: 0.8.0 (in development on `wip`)
+
+Text and binary data. Profile `pyxidize-0.8`.
+
+- `regex`: a port of 1.0.1's `regexpr.c` and `regexmodule.c` (D37), with
+  `compile`, `match`, `search`, `set_syntax`, `casefold` and `error`, and
+  regex objects with `match`, `search`, `group`, `regs`, `last` and
+  `translate`. `regex_syntax` and its constants.
+- `regsub`: `sub`, `gsub` and `split`, as `Lib/regsub.py`.
+- `struct` (`pack`, `unpack`, `calcsize`, `error`) and `array` with the
+  machine's sizes, alignment and byte order (D38); arrays are sequences.
+- Runtime `regex.rs` and `binary.rs`.
+- Examples `records.py` and the command-line tool `examples/cli/grep.py`.
+
 ## 0.7.0 (2026-12-24)
 
 Command-line tools. Profile `pyxidize-0.7`.
