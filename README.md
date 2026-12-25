@@ -93,7 +93,7 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
-## New in 0.11.0 (in development)
+## New in 0.11.0
 
 0.11.0 checks every operator against a real Python 1.0.1 and follows its
 rules for names and definitions:
@@ -353,7 +353,7 @@ script:
   `Demo/` scripts and publish the pass rate, then compile values to plain
   Rust types wherever the compiler can prove them.
 
-- **0.11.0, operators and names (in development):** every operator and
+- **0.11.0, operators and names (released 2026-12-25):** every operator and
   lesser-known feature checked against 1.0.1, and its rules for names,
   definitions and classes.
 - **0.12.0, modules and exceptions:** imports that run when reached,

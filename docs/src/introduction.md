@@ -60,6 +60,14 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## New in 0.11.0
+
+0.11.0 compares every operator and many built-ins with a real Python
+1.0.1 built from its sources (about 12,000 cases, all matching) and
+follows 1.0.1's rules for names: an undefined name is a `NameError` when
+the line runs, `def` and `class` work anywhere, a class body can hold any
+statement, and `global` applies from where it appears.
+
 ## New in 0.10.0
 
 0.10.0 runs 1.0.1's own regression tests on every build (3 of the 6

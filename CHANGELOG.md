@@ -3,7 +3,7 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## 0.11.0 (in development)
+## 0.11.0 (2026-12-25)
 
 The operator sweep and 1.0.1's rules for names and definitions. Profile
 `pyxidize-0.11`.

@@ -1,4 +1,4 @@
-# Language (0.10.0 profile, `pyxidize-0.10`)
+# Language (0.11.0 profile, `pyxidize-0.11`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -175,7 +175,7 @@ ASCII strings.
 or conditional `def`, `**` (1.0.1 has none; use `pow`), `reload`.
 `__del__` is never called.
 
-## Added in 0.11.0 (in development; dynamic mode)
+## Added in 0.11.0 (dynamic mode)
 
 - An undefined name, or a call before its `def` runs, raises `NameError`
   when the line runs (warnings W308, W309); `True`/`False` stay E308.

@@ -10,7 +10,7 @@ description: >
   "pyxidize check/emit/build", an error like "error[E401]".
 license: MIT
 metadata:
-  version: 0.10.0
+  version: 0.11.0
   repository: https://github.com/compiler-foundry/pyxidize
 ---
 
@@ -27,7 +27,8 @@ long integers and `%` formatting (0.4.0), and classes, your own modules,
 `array` (0.8.0), and `getattr`, `setattr`, `hasattr`, `dir`, `__dict__`,
 `eval` and `input` (0.9.0), and `is`, bitwise operators, `type`, `cmp`,
 `min`, `max`, operator methods such as `__add__` and faster number
-variables (0.10.0). Everything since 0.3.0 needs
+variables (0.10.0), and 1.0.1's rules for names, `def` and `class`
+anywhere, checked against a real 1.0.1 (0.11.0). Everything since 0.3.0 needs
 **dynamic mode**: a program that does not fit the typed rules is
 compiled with run-time checked values instead
 (`--mode auto`, the default; `--mode typed` keeps 0.2.0's strictness).
