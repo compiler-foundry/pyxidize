@@ -60,9 +60,14 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## New in 0.8.0
+
+0.8.0 adds the `regex` module (1.0.1's Emacs-style
+regular expressions), `regsub`, `struct` and `array`, all in dynamic mode.
+
 ## New in 0.7.0
 
-0.7.0 adds file objects and `open`, `sys.stdin`,
+0.7.0 added file objects and `open`, `sys.stdin`,
 `sys.stdout` and `sys.stderr`, `raw_input`, and the modules `os`, `posix`,
 `os.path`, `stat`, `time`, `getopt`, `glob` and `fnmatch`, all in dynamic
 mode.

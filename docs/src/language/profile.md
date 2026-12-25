@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.7`, the profile of 0.7.0.
+`pyxidize-0.8`, the profile of 0.8.0.
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -686,7 +686,65 @@ These compile in dynamic mode; in typed mode each is `E410`.
 - **[profile]** D36: these modules are written in Rust from 1.0.1's sources,
   not compiled from them; the time functions call the C library on Unix.
 
-## Not in 0.7.0
+## Text and binary data (0.8.0)
+
+These compile in dynamic mode; in typed mode each is `E410`.
+
+### `regex` and `regsub`
+
+- **[1.0.1]** `regex` is 1.0.1's only regular expression module, with
+  Emacs syntax: `\(` and `\)` group, `\|` separates alternatives, `*`,
+  `+` and `?` repeat, `.` is any character but a newline, `[...]` and
+  `[^...]` are sets (a `]` first is part of the set), `^` and `$` anchor to
+  a line, `\1` to `\9` match a group again, `\w` and `\W` are word and
+  other characters, `\<`, `\>` and `\b` test word edges, and `` \` `` and
+  `\'` the ends of the string. Python 1.0.1 has no `re` module.
+- **[1.0.1]** `regex.compile(pattern[, translate])` makes a regex object
+  with `match(string[, pos])` (the length of a match at `pos`, or -1),
+  `search(string[, pos])` (the position of the first match, or -1) and
+  `group(i)` or `group(i, j, ...)`; its `regs` attribute holds the 100
+  registers of the last success as `(start, end)` pairs (`(-1, -1)` for a
+  group that did not take part), `last` the string it matched, and
+  `translate` the table. `regex.match(pattern, string)` and
+  `regex.search(pattern, string)` compile the pattern for one use.
+  `regex.casefold` is a table that folds upper case to lower.
+- **[1.0.1]** A bad pattern raises `regex.error` with 1.0.1's message, such as
+  `Badly placed parenthesis` or `Regular expression ends prematurely`. A
+  match that needs more than 4100 backtracking points raises
+  `regex.error: match failure`, as in 1.0.1, so `\(a\|b\)*` cannot match
+  thousands of characters, while `a*` can.
+- **[1.0.1]** `regex.set_syntax(flags)` changes the syntax for later
+  patterns and returns the old flags; `regex_syntax` names them
+  (`RE_SYNTAX_AWK`, `RE_SYNTAX_EGREP`, `RE_SYNTAX_GREP`, `RE_NO_BK_PARENS`
+  and the others).
+- **[1.0.1]** `\B` matches where `\b` does, except at the ends of the
+  string: a bug of 1.0.1's `regexpr.c`, kept (D37).
+- **[1.0.1]** `regsub.sub(pattern, replacement, string)` replaces the first
+  match, `regsub.gsub` every match, and `regsub.split(string, pattern)`
+  splits at the matches. In a replacement, `\1` to `\9` stand for groups
+  and `\\` for a backslash. The pattern can be a string or a regex
+  object.
+
+### `struct` and `array`
+
+- **[1.0.1]** `struct.pack(format, v1, ...)`, `struct.unpack(format,
+  string)` and `struct.calcsize(format)`, with the codes `x` (pad), `c`
+  (a one-character string), `b`, `h`, `i`, `l` (ints) and `f`, `d`
+  (floats), each with an optional count (`'3h'`). `f` and `d` take floats
+  only. Errors raise `struct.error`, such as `bad char in fmt`.
+- **[1.0.1]** `array.array(typecode[, initializer])` with the type codes
+  `c b h i l f d` and a list or string to start from. Arrays support
+  `len`, indexing, slicing, `+` with an array of the same type, `*`, item
+  and slice assignment, `del`, `in`, `for` and comparison, and the methods
+  `append insert reverse byteswap tolist fromlist tostring fromstring tofile
+  fromfile` (and `read`, `write`), and the attribute `typecode`. An item of
+  the wrong type is a `TypeError` such as `array item must be integer`.
+- **[profile]** D38: like 1.0.1, both use the machine's own sizes,
+  alignment and byte order. On today's 64-bit Unix machines `l` is 8
+  bytes, where most machines of 1994 had 4, so binary data written with
+  `l` differs from what those machines wrote; `h` and `i` are the same.
+
+## Not in 0.8.0
 
 `eval`/`exec` and `input`, keyword arguments, bitwise operators and shifts,
 `is`, special methods other than `__init__` and `__repr__`, the built-ins

@@ -13,12 +13,14 @@
 
 #![allow(dead_code)]
 
+pub mod binary;
 pub mod files;
 pub mod fmt;
 pub mod func;
 pub mod long;
 pub mod modules;
 pub mod os;
+pub mod regex;
 pub mod value;
 
 use std::cell::RefCell;

@@ -102,6 +102,8 @@ report) should compile and run.
 
 ## 0.8.0: text and binary data
 
+Released on 2026-12-25.
+
 - The old `regex` module and `regsub`, with their Emacs-style patterns.
   Python 1.0.1 has no `re` module.
 - `struct` and `array`.

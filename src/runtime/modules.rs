@@ -53,7 +53,10 @@ pub fn attr(name: &str, script: &str) -> Value {
                 })
                 .clone()
         }),
-        other => crate::os::attr(&crate::os::canonical(other)).unwrap_or(Value::None),
+        other => crate::os::attr(&crate::os::canonical(other))
+            .or_else(|| crate::regex::attr(other))
+            .or_else(|| crate::binary::attr(other))
+            .unwrap_or(Value::None),
     }
 }
 
@@ -461,6 +464,12 @@ pub fn call(name: &str, args: &[Value], line: u32) -> PyResult<Value> {
             args.first().cloned(),
             line,
         )),
+        other if other.starts_with("regex.") || other.starts_with("regsub.") => {
+            crate::regex::call(other, args, line)
+        }
+        other if other.starts_with("struct.") || other.starts_with("array.") => {
+            crate::binary::call(other, args, line)
+        }
         other => crate::os::call(&crate::os::canonical(other), args, line),
     }
 }

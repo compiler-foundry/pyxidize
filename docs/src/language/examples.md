@@ -149,6 +149,35 @@ Output:
 {{#include ../../../examples/accepted/inventory.expected}}
 ```
 
+### `records.py`
+
+Log lines read with `regex`, rewritten with `regsub`, packed with
+`struct` and counted in an `array` (0.8.0).
+
+```python
+{{#include ../../../examples/accepted/records.py}}
+```
+
+Output:
+
+```text
+{{#include ../../../examples/accepted/records.expected}}
+```
+
+### A command-line tool: `grep.py`
+
+`examples/cli/grep.py` prints the lines that match a regular expression in
+1.0.1's syntax, with `-i`, `-n` and `-v`:
+
+```text
+pyxidize build examples/cli/grep.py --out-dir grep
+grep/target/release/grep -n 'def \|class ' examples/cli/grep.py
+```
+
+```python
+{{#include ../../../examples/cli/grep.py}}
+```
+
 ### A command-line tool: `wc.py`
 
 `examples/cli/wc.py` counts lines, words and characters like the Unix

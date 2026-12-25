@@ -39,11 +39,13 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
     ("modules.rs", include_str!("../runtime/modules.rs")),
     ("files.rs", include_str!("../runtime/files.rs")),
     ("os.rs", include_str!("../runtime/os.rs")),
+    ("regex.rs", include_str!("../runtime/regex.rs")),
+    ("binary.rs", include_str!("../runtime/binary.rs")),
 ];
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
 /// (kept equal to `runtime/Cargo.toml` by a test).
-pub const RUNTIME_VERSION: &str = "0.7.0";
+pub const RUNTIME_VERSION: &str = "0.8.0";
 
 /// Where generated projects keep their copy of the runtime crate.
 pub const RUNTIME_DIR: &str = "pyxidize-runtime";

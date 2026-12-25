@@ -77,8 +77,8 @@ Ranges:
 | E404 | None (a procedure's result) used where a value is needed. |
 | E405 | Indexing, slicing, `len()`, `in` or a `for` loop on a value that is neither a string nor a list. |
 | E406 | Wrong number of arguments. For `open(name)`, a note says that 1.0.1 needs the mode too. |
-| E407 | In typed mode, a method that neither lists, dictionaries nor files have (strings have no methods in 1.0.1). |
-| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins; since 0.5.0 classes, attributes, function values and the built-in modules; since 0.6.0 `lambda`, `map`, `filter`, `reduce`, `apply`, `*args`, tuple parameters, unpacking, `del` and built-ins as values; since 0.7.0 `open`, `raw_input`, file methods and the modules os, posix, posixpath, stat, time, getopt, glob and fnmatch), when typed mode was requested. |
+| E407 | In typed mode, a method that neither lists, dictionaries, files, regex objects nor arrays have (strings have no methods in 1.0.1). |
+| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins; since 0.5.0 classes, attributes, function values and the built-in modules; since 0.6.0 `lambda`, `map`, `filter`, `reduce`, `apply`, `*args`, tuple parameters, unpacking, `del` and built-ins as values; since 0.7.0 `open`, `raw_input`, file methods and the modules os, posix, posixpath, stat, time, getopt, glob and fnmatch; since 0.8.0 regex, regsub, regex_syntax, struct and array), when typed mode was requested. |
 
 In auto mode (the default), `E310`, `E401` to `E405` and `E410` do not stop
 the program: it is compiled in dynamic mode instead, where these problems
