@@ -169,6 +169,15 @@ pub fn call_builtin(name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> 
                 _ => Err(value::bad_argument(line)),
             };
         }
+        "getattr" => return value::builtin_getattr(&args, line),
+        "hasattr" => return value::builtin_hasattr(&args, line),
+        "setattr" => return value::builtin_setattr(&args, line),
+        "dir" if args.is_empty() => {
+            return Err(type_error(
+                "dir() without an argument must be called directly",
+                line,
+            ));
+        }
         "raw_input" => {
             return match args.as_slice() {
                 [] => crate::os::raw_input(None, line),
@@ -194,6 +203,7 @@ pub fn call_builtin(name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> 
         "long" => value::long(&arg, line),
         "hex" => value::hex_oct(&arg, 16, line),
         "oct" => value::hex_oct(&arg, 8, line),
+        "dir" => value::dir(&arg, line),
         _ => Err(type_error("call of non-function", line)),
     }
 }

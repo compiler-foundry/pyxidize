@@ -562,6 +562,21 @@ fn int_arg(v: &Value, line: u32) -> PyResult<i64> {
 }
 
 /// A file method.
+/// `file_methods`, in its table's order.
+pub const METHODS: &[&str] = &[
+    "close",
+    "flush",
+    "fileno",
+    "isatty",
+    "read",
+    "readline",
+    "readlines",
+    "seek",
+    "tell",
+    "write",
+    "writelines",
+];
+
 pub fn call_method(f: &FileObj, name: &str, args: &[Value], line: u32) -> PyResult<Value> {
     let attr_error = || PyErr::new(ErrorKind::AttributeError, name, line);
     let no_args = || {

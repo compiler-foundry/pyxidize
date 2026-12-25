@@ -1,4 +1,4 @@
-# Language (0.8.0 profile, `pyxidize-0.8`)
+# Language (0.9.0 profile, `pyxidize-0.9`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -135,8 +135,23 @@ ASCII strings.
 - `array.array('i', [1, 2])`: a sequence with append, insert, tolist,
   tostring, fromstring, fromlist, tofile, fromfile, byteswap, reverse.
 
-## Rejected in 0.8.0
+## Dynamic features (0.9.0; dynamic mode)
 
-`exec`, `access`, `is`, bitwise operators, nested or conditional `def`,
+- `getattr(o, 'name')`, `setattr(o, 'name', v)`, `hasattr(o, 'name')`
+  (1 or 0). `o.__dict__` is the attribute dictionary itself: changing it
+  changes the attributes. Any `__x__` attribute is read-only.
+- `dir(o)`: sorted keys of `o.__dict__`; `dir()`: bound names of the
+  current scope (top level adds `__name__`, functions, imports).
+- `l.append` without a call is a bound method; `l.__methods__` lists them.
+- `eval(s)` evaluates an expression in the caller's names;
+  `eval(s, globals[, locals])` uses those dicts. `input([prompt])` is
+  `eval(raw_input(prompt))`. Bad strings raise `SyntaxError`; `is`, bitwise
+  operators and `lambda` inside the string are `SyntaxError`s too.
+- `eval`/`input` can only be called (`E524` as values).
+
+## Rejected in 0.9.0
+
+`exec` (`E512`), `execfile()` and `compile()` (`E533`), `access`, `is`,
+bitwise operators, nested or conditional `def`,
 `**` (1.0.1 has none; use `pow`). Not yet: `max`, `min`, `cmp`, `repr`,
 `xrange`.

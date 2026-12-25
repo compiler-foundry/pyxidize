@@ -1,7 +1,7 @@
 //! Recursive-descent parser for the supported subset of Python 1.0.1.
 //!
 //! The grammar follows 1.0.1's `Grammar/Grammar`. Valid 1.0.1 constructs
-//! outside the 0.8.0 profile are recognised and rejected with an `E5xx`
+//! outside the 0.9.0 profile are recognised and rejected with an `E5xx`
 //! diagnostic that names the construct; syntax that 1.0.1 itself would
 //! reject gets an `E2xx` diagnostic. After an error the parser skips to the
 //! end of the logical line (and over a block that follows), so one run can
@@ -158,7 +158,7 @@ impl Parser {
         span: Span,
         hint: &str,
     ) -> Reported {
-        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.8.0 profile");
+        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.9.0 profile");
         let mut d = Diagnostic::error(code, reason.clone(), span);
         if !hint.is_empty() {
             d = d.with_note(hint);
@@ -383,7 +383,12 @@ impl Parser {
                     "exec" => "`exec`",
                     _ => "the `access` statement",
                 };
-                return Err(self.unsupported(construct, "E512", start, ""));
+                let hint = if kw == "exec" {
+                    "running statements from a string needs a full interpreter in the binary; eval() and input() evaluate expressions (D39)"
+                } else {
+                    ""
+                };
+                return Err(self.unsupported(construct, "E512", start, hint));
             }
             TokenKind::Keyword(kw @ ("else" | "elif" | "except" | "finally")) => {
                 return Err(self.error(

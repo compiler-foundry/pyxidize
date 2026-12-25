@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.8`, the profile of 0.8.0.
+`pyxidize-0.9`, the profile of 0.9.0.
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -744,10 +744,70 @@ These compile in dynamic mode; in typed mode each is `E410`.
   bytes, where most machines of 1994 had 4, so binary data written with
   `l` differs from what those machines wrote; `h` and `i` are the same.
 
-## Not in 0.8.0
+## Dynamic features (0.9.0)
 
-`eval`/`exec` and `input`, keyword arguments, bitwise operators and shifts,
-`is`, special methods other than `__init__` and `__repr__`, the built-ins
-`max`, `min`, `cmp`, `repr`, `type` and `xrange`, process control in `os`,
-and the rest of the standard library. The [roadmap](../project/roadmap.md) says when each
-arrives.
+These compile in dynamic mode; in typed mode each is `E410`.
+
+### Attributes by name
+
+- **[1.0.1]** `getattr(object, name)`, `setattr(object, name, value)` and
+  `hasattr(object, name)` take the name as a string. `hasattr` gives 1
+  when `getattr` would succeed and 0 on any error. A name that is not a
+  string is `TypeError: bad argument list (format '(OS)')`.
+- **[1.0.1]** `object.__dict__` is the instance's or the class's own
+  dictionary, the same object each time: a key added or deleted through
+  it is an attribute added or deleted. `__class__`, `__name__` and
+  `__bases__` read as before.
+- **[1.0.1]** Every attribute whose name starts and ends with `__` is
+  read-only on instances and classes: `p.__foo__ = 1`,
+  `C.__init__ = f` and `del p.__dict__` raise
+  `TypeError: read-only special attribute`. A class body still defines
+  `__init__` and `__repr__`.
+- **[1.0.1]** `dir(object)` gives the sorted keys of its `__dict__`;
+  for an object without one it is
+  `TypeError: dir() argument must have __dict__ attribute`. `dir()` with
+  no argument gives the sorted names bound in the current scope: in a
+  function its bound locals, at the top level the module's bound
+  variables, its functions, its imported names and `__name__`.
+- **[1.0.1]** A method of a built-in type without a call is a bound
+  method: `add = items.append` then `add(4)`, or `getattr(f, 'write')`.
+  It prints as `<built-in method append of list object at ...>`.
+  `__methods__` lists a type's methods, sorted. Lists, dictionaries,
+  files, regex objects and arrays have read-only attributes
+  (`TypeError: object has read-only attributes`); strings, numbers and
+  tuples have none (`TypeError: attribute-less object`).
+- **[1.0.1]** A function's `func_name` and a bound method's `im_func`,
+  `im_self` and `im_class` can be read.
+
+### `eval` and `input`
+
+- **[1.0.1]** `eval(string)` evaluates an expression list in the
+  caller's names: its local variables, then the module's variables, its
+  functions, imported names and the built-ins. `eval(string, globals)`
+  and `eval(string, globals, locals)` look in those dictionaries instead.
+  Leading blanks are skipped.
+- **[1.0.1]** `input()` and `input(prompt)` read a line like `raw_input`
+  and evaluate it the same way: a user who types `limit + 1` gets the
+  value.
+- **[1.0.1]** A string that does not parse raises `SyntaxError` with
+  1.0.1's message: `invalid syntax`, `invalid token` or
+  `unexpected EOF while parsing`. An unknown name is a `NameError`.
+- **[profile]** D39: the string is read by a small expression evaluator
+  inside the runtime, which knows the same expressions as the compiler:
+  numbers, strings, tuples, lists, dictionaries, backquotes, arithmetic,
+  comparisons, `in`, `not`, `and`, `or`, indexing, slicing, attributes and
+  calls. What the profile leaves out, `is`, the bitwise operators and
+  `lambda`, is a `SyntaxError` that names it, such as
+  `the \`is\` operator is outside the 0.9.0 profile`.
+- **[profile]** D39: `exec` (`E512`), `execfile()` and `compile()`
+  (`E533`) are rejected at compile time: running statements from a string
+  would need the whole compiler inside every binary. `eval` and `input`
+  can only be called, not used as values (`E524`).
+
+## Not in 0.9.0
+
+`exec`, `execfile` and `compile`, keyword arguments, bitwise operators and
+shifts, `is`, special methods other than `__init__` and `__repr__`, the
+built-ins `max`, `min`, `cmp`, `repr`, `type` and `xrange`, process control
+in `os`, and the rest of the standard library. The
+[roadmap](../project/roadmap.md) says when each arrives.

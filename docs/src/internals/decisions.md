@@ -349,6 +349,31 @@ An array keeps its items as those bytes, so `tostring`, `byteswap` and
 `tofile` give what 1.0.1 gives on the same machine. A program that must
 read files written by a 32-bit machine can use `h` and `i`.
 
+## D39. `eval` and `input` carry a small expression evaluator
+
+Decided 2026-12-25, for 0.9.0, by the maintainer's pick among three
+options. 1.0.1 runs `eval`, `input`, `exec` and `execfile` with its own
+compiler and interpreter. Embedding a full interpreter in each binary
+would be the largest job of any release; refusing all four would also rule
+out `input()`, which many scripts of the time use to read numbers. So
+binaries that call `eval` or `input` carry a tokenizer, parser and
+evaluator for expressions only, written for the runtime (it has no
+dependencies) and limited to the expressions the compiler accepts. The
+generated code hands it the caller's variables, the module's variables
+(which are then kept in the shared globals), the functions and imported
+names, and a callback for calls of program functions, methods of
+instances and `__repr__`. `exec`, `execfile()` and `compile()` stay
+compile-time errors (`E512`, `E533`).
+
+## D40. Attributes live in a real dictionary
+
+Decided 2026-12-25, for 0.9.0. Instances and classes kept their
+attributes in a small list. 1.0.1 keeps them in a dictionary and hands
+that dictionary out as `__dict__`, so a key set through it is an
+attribute. They are now a dictionary too; lookups of a few attributes
+still scan it without hashing. Every `__name__`-shaped attribute is
+read-only, as in `classobject.c`.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

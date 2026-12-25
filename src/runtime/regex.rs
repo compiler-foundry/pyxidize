@@ -1014,6 +1014,9 @@ impl RegexObj {
 }
 
 /// A method of a regex object.
+/// `reg_methods`.
+pub const METHODS: &[&str] = &["match", "search", "group"];
+
 pub fn call_method(r: &RegexObj, name: &str, args: &[Value], line: u32) -> PyResult<Value> {
     match name {
         "match" => r.run(args, false, line),

@@ -325,6 +325,12 @@ struct Analyzer<'m> {
     /// Dynamic mode: (scope, name) of variables that may be read before
     /// assignment, stored as checked `Option`s.
     maybe_unassigned: HashSet<(String, String)>,
+    /// Scopes that call `dir()` with no argument: their variables are all
+    /// stored as checked, so the call can see which are bound.
+    dir_scopes: HashSet<String>,
+    /// A function calls `eval` or `input`: every module variable is stored
+    /// in the shared globals, so that the evaluator can see it.
+    eval_in_function: bool,
     /// The module defines classes, so a method call or attribute may be on
     /// an instance.
     has_classes: bool,
@@ -365,6 +371,8 @@ impl<'m> Analyzer<'m> {
             defined_functions: HashSet::new(),
             dynamic,
             maybe_unassigned: HashSet::new(),
+            dir_scopes: HashSet::new(),
+            eval_in_function: false,
             has_classes: false,
             module_aliases: HashSet::new(),
             from_names: HashMap::new(),
@@ -379,7 +387,7 @@ impl<'m> Analyzer<'m> {
     fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, note: &str) {
         let mut d = Diagnostic::error(
             code,
-            format!("{construct}: valid Python 1.0.1, but outside the 0.8.0 profile"),
+            format!("{construct}: valid Python 1.0.1, but outside the 0.9.0 profile"),
             span,
         );
         if !note.is_empty() {
@@ -407,7 +415,7 @@ impl<'m> Analyzer<'m> {
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.8.0 profile"),
+                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.9.0 profile"),
                 construct,
                 code: code.to_string(),
                 location: span.into(),
@@ -962,6 +970,9 @@ impl<'m> Analyzer<'m> {
         collect_reads(&def.body, &mut reads);
         for r in reads {
             if !self.funcs[index].local_index.contains_key(&r) {
+                if r == "eval" || r == "input" {
+                    self.eval_in_function = true;
+                }
                 self.shared.insert(r);
             }
         }
@@ -1160,7 +1171,7 @@ impl<'m> Analyzer<'m> {
         }
         let &idx = self.module_var_index.get(name)?;
         let slot = self.module_vars[idx].slot;
-        let var = if self.shared.contains(name) {
+        let var = if self.shared.contains(name) || self.eval_in_function {
             VarRef::Shared {
                 name: name.to_string(),
             }
@@ -2317,7 +2328,7 @@ impl<'m> Analyzer<'m> {
                 "using this function as a value",
                 "E524",
                 span,
-                "map, filter, reduce, apply and Rust bindings can only be called",
+                "map, filter, reduce, apply, eval, input and Rust bindings can only be called",
             );
         } else {
             let mut d = Diagnostic::error("E308", format!("name `{id}` is not defined"), span);
@@ -2558,6 +2569,65 @@ impl<'m> Analyzer<'m> {
                 _ => ValueType::Value,
             };
             let slot = self.concrete(ty.clone(), format!("`{}()` returns {ty}", builtin.name()));
+            if matches!(builtin, Builtin::Eval | Builtin::Input) && arity_ok {
+                let scope = self.scope_name(ctx);
+                if scope != MODULE_SCOPE {
+                    self.eval_in_function = true;
+                }
+                self.dir_scopes.insert(scope);
+                let mut names = Vec::new();
+                let fnames: Vec<String> = self
+                    .funcs
+                    .iter()
+                    .map(|f| f.qual.clone())
+                    .filter(|q| !q.contains('.'))
+                    .collect();
+                let mut from: Vec<String> = self.from_names.keys().cloned().collect();
+                from.sort();
+                for n in fnames.into_iter().chain(from) {
+                    if self.resolve_var(&n, ctx).is_some() {
+                        continue;
+                    }
+                    let e = ast::Expr {
+                        kind: ast::ExprKind::Name { id: n.clone() },
+                        span,
+                    };
+                    names.push((n, self.lower_expr(&e, ctx)));
+                }
+                let mut modules: Vec<String> = self.module_aliases.iter().cloned().collect();
+                modules.sort();
+                return self.mk(
+                    tir::ExprKind::Eval {
+                        input: builtin == Builtin::Input,
+                        args: lowered,
+                        names,
+                        modules,
+                    },
+                    slot,
+                    span,
+                );
+            }
+            if builtin == Builtin::Dir && lowered.is_empty() {
+                let scope = self.scope_name(ctx);
+                let fixed = if scope == MODULE_SCOPE {
+                    // The `__main__` module's dictionary (`initmain`) holds
+                    // `__name__`, then the functions and imported names.
+                    let mut names = vec!["__name__".to_string()];
+                    names.extend(
+                        self.funcs
+                            .iter()
+                            .map(|f| f.qual.clone())
+                            .filter(|q| !q.contains('.')),
+                    );
+                    names.extend(self.module_aliases.iter().cloned());
+                    names.extend(self.from_names.keys().cloned());
+                    names
+                } else {
+                    Vec::new()
+                };
+                self.dir_scopes.insert(scope);
+                return self.mk(tir::ExprKind::DirScope { fixed }, slot, span);
+            }
             return self.mk(
                 tir::ExprKind::CallBuiltin {
                     builtin,
@@ -2566,6 +2636,16 @@ impl<'m> Analyzer<'m> {
                 slot,
                 span,
             );
+        }
+        if matches!(name, "execfile" | "compile") {
+            self.unsupported(
+                &format!("`{name}()`"),
+                "E533",
+                span,
+                "running statements from a string needs a full interpreter in the binary; eval() and input() evaluate expressions (D39)",
+            );
+            let slot = self.new_slot();
+            return self.mk(tir::ExprKind::NoneValue, slot, span);
         }
         let mut d = Diagnostic::error(
             "E308",
@@ -3063,14 +3143,15 @@ impl<'m> Analyzer<'m> {
             let slot = self.module_vars[i].slot;
             let ty = self.ty(slot).unwrap_or(ValueType::None);
             let name = self.module_vars[i].name.clone();
-            let storage = if self.shared.contains(&name) {
+            let storage = if self.shared.contains(&name) || self.eval_in_function {
                 GlobalStorage::Shared
             } else {
                 GlobalStorage::ModuleLocal
             };
             let checked = self
                 .maybe_unassigned
-                .contains(&(MODULE_SCOPE.to_string(), name.clone()));
+                .contains(&(MODULE_SCOPE.to_string(), name.clone()))
+                || self.dir_scopes.contains(MODULE_SCOPE);
             globals.push(tir::GlobalVar {
                 mutable: self.mutable(MODULE_SCOPE, &name) || checked,
                 checked,
@@ -3100,7 +3181,8 @@ impl<'m> Analyzer<'m> {
             f.locals = locals
                 .iter()
                 .map(|(n, s)| {
-                    let checked = self.maybe_unassigned.contains(&(fname.clone(), n.clone()));
+                    let checked = self.maybe_unassigned.contains(&(fname.clone(), n.clone()))
+                        || self.dir_scopes.contains(&fname);
                     tir::LocalVar {
                         name: n.clone(),
                         ty: self.ty(*s).unwrap_or(ValueType::None),
@@ -3531,8 +3613,16 @@ fn stmt_shallow_names(kind: &ast::StmtKind, out: &mut Vec<String>) {
 
 /// Names read in an expression (call targets excluded).
 fn expr_names(e: &ast::Expr, out: &mut HashSet<String>) {
-    if let ast::ExprKind::Name { id } = &e.kind {
-        out.insert(id.clone());
+    match &e.kind {
+        ast::ExprKind::Name { id } => {
+            out.insert(id.clone());
+        }
+        // The called name: a module variable holding a function, or a
+        // built-in such as `eval` that looks at the module's names.
+        ast::ExprKind::Call { func, .. } => {
+            out.insert(func.id.clone());
+        }
+        _ => {}
     }
     for c in e.children() {
         expr_names(c, out);

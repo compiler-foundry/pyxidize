@@ -60,9 +60,16 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## New in 0.9.0
+
+0.9.0 adds `getattr`, `setattr`, `hasattr`, `dir` and
+`__dict__`, methods of built-in types as values, and `eval` and `input`
+through a small expression evaluator inside the binary, all in dynamic
+mode. `exec` and `execfile` are refused at compile time.
+
 ## New in 0.8.0
 
-0.8.0 adds the `regex` module (1.0.1's Emacs-style
+0.8.0 added the `regex` module (1.0.1's Emacs-style
 regular expressions), `regsub`, `struct` and `array`, all in dynamic mode.
 
 ## New in 0.7.0

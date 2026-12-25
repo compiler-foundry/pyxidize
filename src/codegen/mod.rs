@@ -41,11 +41,12 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
     ("os.rs", include_str!("../runtime/os.rs")),
     ("regex.rs", include_str!("../runtime/regex.rs")),
     ("binary.rs", include_str!("../runtime/binary.rs")),
+    ("eval.rs", include_str!("../runtime/eval.rs")),
 ];
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
 /// (kept equal to `runtime/Cargo.toml` by a test).
-pub const RUNTIME_VERSION: &str = "0.8.0";
+pub const RUNTIME_VERSION: &str = "0.9.0";
 
 /// Where generated projects keep their copy of the runtime crate.
 pub const RUNTIME_DIR: &str = "pyxidize-runtime";
@@ -152,6 +153,8 @@ pub fn generate<O: Observer>(
         map: Vec::new(),
         dynamic: module.mode == tir::Mode::Dynamic,
         checked: HashSet::new(),
+        scope_vars: Vec::new(),
+        global_vars: Vec::new(),
         try_frames: Vec::new(),
         in_function: false,
         has_classes: module
@@ -419,6 +422,13 @@ struct Gen<'a> {
     /// Dynamic mode: variables of the current scope stored as checked
     /// `Option`s.
     checked: HashSet<String>,
+    /// Dynamic mode: the current scope's variables for `dir()` and
+    /// `eval()`: each name, the Rust place that holds it, and whether that
+    /// place is an `Option` (checked or shared).
+    scope_vars: Vec<(String, String, bool)>,
+    /// Dynamic mode, in a function: the shared module variables, which
+    /// `eval()` also sees.
+    global_vars: Vec<(String, String, bool)>,
     /// Dynamic mode: for each enclosing `try` body (a closure), how many
     /// loops were open when it started.
     try_frames: Vec<usize>,
@@ -457,6 +467,7 @@ fn uses_cx(e: &tir::Expr) -> bool {
         ExprKind::Var {
             var: VarRef::Shared { .. },
         } => true,
+        ExprKind::DirScope { .. } | ExprKind::Eval { .. } => true,
         _ => e.children().into_iter().any(uses_cx),
     }
 }
@@ -623,6 +634,25 @@ impl<'a> Gen<'a> {
             .filter(|l| l.checked)
             .map(|l| l.name.clone())
             .collect();
+        self.scope_vars = f
+            .params
+            .iter()
+            .chain(f.locals.iter())
+            .map(|l| (l.name.clone(), rust_ident(&l.name), l.checked))
+            .collect();
+        self.global_vars = self
+            .module
+            .globals
+            .iter()
+            .filter(|g| g.storage == GlobalStorage::Shared)
+            .map(|g| {
+                (
+                    g.name.clone(),
+                    format!("cx.g.{}", rust_ident(&g.name)),
+                    true,
+                )
+            })
+            .collect();
         self.in_function = true;
         for p in f.params.iter().filter(|p| p.checked) {
             // A parameter that `del` may unassign (dynamic mode).
@@ -667,6 +697,23 @@ impl<'a> Gen<'a> {
             .iter()
             .map(|g| local_decl(&g.name, &g.ty, g.mutable, g.checked, self.dynamic))
             .collect();
+        self.scope_vars = self
+            .module
+            .globals
+            .iter()
+            .map(|g| {
+                if g.storage == GlobalStorage::Shared {
+                    (
+                        g.name.clone(),
+                        format!("cx.g.{}", rust_ident(&g.name)),
+                        true,
+                    )
+                } else {
+                    (g.name.clone(), rust_ident(&g.name), g.checked)
+                }
+            })
+            .collect();
+        self.global_vars = Vec::new();
         for l in locals {
             self.w.line(&l);
         }
@@ -1009,6 +1056,9 @@ impl<'a> Gen<'a> {
                 unreachable!("floats and longs compile in dynamic mode only (D27)")
             }
             ExprKind::NoneValue => "()".to_string(),
+            ExprKind::DirScope { .. } | ExprKind::Eval { .. } => {
+                unreachable!("dir() and eval() compile in dynamic mode only (D27)")
+            }
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
                     if e.ty.is_cloned() {

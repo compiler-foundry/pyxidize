@@ -164,6 +164,37 @@ Output:
 {{#include ../../../examples/accepted/records.expected}}
 ```
 
+### `settings.py`
+
+A settings object filled from `name = value` lines with `getattr`,
+`setattr`, `hasattr`, `dir`, `__dict__` and `eval` (0.9.0). Each value is
+evaluated with the settings read so far as its names.
+
+```python
+{{#include ../../../examples/accepted/settings.py}}
+```
+
+Output:
+
+```text
+{{#include ../../../examples/accepted/settings.expected}}
+```
+
+### A command-line tool: `calc.py`
+
+`examples/cli/calc.py` is a desk calculator: each line of standard input is
+an expression, evaluated with `eval` in a dictionary that keeps named
+results and the last result as `_`:
+
+```text
+pyxidize build examples/cli/calc.py --out-dir calc
+printf 'r = 2.0\npi * r * r\n' | calc/target/release/calc
+```
+
+```python
+{{#include ../../../examples/cli/calc.py}}
+```
+
 ### A command-line tool: `grep.py`
 
 `examples/cli/grep.py` prints the lines that match a regular expression in

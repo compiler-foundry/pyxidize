@@ -3,6 +3,26 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 0.9.0 (2026-12-25)
+
+Dynamic features. Profile `pyxidize-0.9`.
+
+- `getattr`, `setattr` and `hasattr`; `dir(object)` and `dir()` for the
+  current scope's bound names.
+- `__dict__` of instances and classes is their attribute dictionary,
+  shared (D40); every `__name__` attribute is read-only, as in 1.0.1.
+- Methods of lists, dictionaries, files, regex objects and arrays as
+  values (bound built-in methods) and `__methods__`; `func_name`,
+  `im_func`, `im_self` and `im_class`.
+- `eval(string[, globals[, locals]])` and `input([prompt])`, with a small
+  expression evaluator in the runtime (`eval.rs`, D39) and 1.0.1's
+  `SyntaxError` messages.
+- `E533` for `execfile()` and `compile()`; `exec` stays `E512` with a note.
+- Setting an attribute of a list or dictionary is
+  `TypeError: object has read-only attributes`, as in 1.0.1 (was an
+  `AttributeError`).
+- Examples `settings.py` and the command-line tool `examples/cli/calc.py`.
+
 ## 0.8.0 (2026-12-25)
 
 Text and binary data. Profile `pyxidize-0.8`.

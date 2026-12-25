@@ -331,6 +331,17 @@ pub enum Builtin {
     Open,
     /// `raw_input()` or `raw_input(prompt)`.
     RawInput,
+    // Dynamic features (0.9.0, dynamic mode only).
+    Getattr,
+    Setattr,
+    Hasattr,
+    /// `dir(object)`; `dir()` lowers to `ExprKind::DirScope`.
+    Dir,
+    /// `eval(s)`, `eval(s, globals)` or `eval(s, globals, locals)`; lowers
+    /// to `ExprKind::Eval`.
+    Eval,
+    /// `input()` or `input(prompt)`; lowers to `ExprKind::Eval`.
+    Input,
 }
 
 impl Builtin {
@@ -356,6 +367,12 @@ impl Builtin {
             "apply" => Some(Builtin::Apply),
             "open" => Some(Builtin::Open),
             "raw_input" => Some(Builtin::RawInput),
+            "getattr" => Some(Builtin::Getattr),
+            "setattr" => Some(Builtin::Setattr),
+            "hasattr" => Some(Builtin::Hasattr),
+            "dir" => Some(Builtin::Dir),
+            "eval" => Some(Builtin::Eval),
+            "input" => Some(Builtin::Input),
             _ => None,
         }
     }
@@ -382,6 +399,12 @@ impl Builtin {
             Builtin::Apply => "apply",
             Builtin::Open => "open",
             Builtin::RawInput => "raw_input",
+            Builtin::Getattr => "getattr",
+            Builtin::Setattr => "setattr",
+            Builtin::Hasattr => "hasattr",
+            Builtin::Dir => "dir",
+            Builtin::Eval => "eval",
+            Builtin::Input => "input",
         }
     }
 
@@ -390,7 +413,12 @@ impl Builtin {
     pub fn calls_functions(self) -> bool {
         matches!(
             self,
-            Builtin::Map | Builtin::Filter | Builtin::Reduce | Builtin::Apply
+            Builtin::Map
+                | Builtin::Filter
+                | Builtin::Reduce
+                | Builtin::Apply
+                | Builtin::Eval
+                | Builtin::Input
         )
     }
 
@@ -415,7 +443,10 @@ impl Builtin {
             Builtin::Divmod | Builtin::Pow | Builtin::Filter | Builtin::Apply | Builtin::Open => {
                 2..=2
             }
-            Builtin::RawInput => 0..=1,
+            Builtin::RawInput | Builtin::Dir | Builtin::Input => 0..=1,
+            Builtin::Eval => 1..=3,
+            Builtin::Getattr | Builtin::Hasattr => 2..=2,
+            Builtin::Setattr => 3..=3,
             Builtin::Reduce => 2..=3,
             Builtin::Map => 2..=usize::MAX,
             _ => 1..=1,
@@ -569,6 +600,22 @@ pub enum ExprKind {
         builtin: Builtin,
         args: Vec<Expr>,
     },
+    /// `eval(args)` or, with `input`, `input(args)` (dynamic mode, D39):
+    /// the evaluator sees the current scope's variables, which the code
+    /// generator lists, then `names`, which are functions and names from
+    /// `from ... import`, and the imported built-in `modules`.
+    Eval {
+        input: bool,
+        args: Vec<Expr>,
+        names: Vec<(String, Expr)>,
+        modules: Vec<String>,
+    },
+    /// `dir()` with no argument (dynamic mode): the sorted names bound in
+    /// the current scope. `fixed` holds names that are always bound there
+    /// but are not variables: `__name__`, functions and imported names.
+    DirScope {
+        fixed: Vec<String>,
+    },
     /// A list display.
     List {
         items: Vec<Expr>,
@@ -653,6 +700,7 @@ impl Expr {
             | ExprKind::ModuleAttr { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
+            | ExprKind::DirScope { .. }
             | ExprKind::Var { .. } => Vec::new(),
             ExprKind::Unary { operand, .. }
             | ExprKind::Not { operand }
@@ -687,6 +735,9 @@ impl Expr {
             | ExprKind::CallBuiltin { args, .. }
             | ExprKind::List { items: args }
             | ExprKind::Tuple { items: args } => args.iter().collect(),
+            ExprKind::Eval { args, names, .. } => {
+                args.iter().chain(names.iter().map(|(_, e)| e)).collect()
+            }
             ExprKind::Dict { pairs } => pairs.iter().flat_map(|(k, v)| [k, v]).collect(),
             ExprKind::Index { seq, index } => vec![seq, index],
             ExprKind::Slice { seq, lower, upper } => {
@@ -713,6 +764,7 @@ impl Expr {
             | ExprKind::ModuleAttr { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
+            | ExprKind::DirScope { .. }
             | ExprKind::Var { .. } => Vec::new(),
             ExprKind::Unary { operand, .. }
             | ExprKind::Not { operand }
@@ -747,6 +799,10 @@ impl Expr {
             | ExprKind::CallBuiltin { args, .. }
             | ExprKind::List { items: args }
             | ExprKind::Tuple { items: args } => args.iter_mut().collect(),
+            ExprKind::Eval { args, names, .. } => args
+                .iter_mut()
+                .chain(names.iter_mut().map(|(_, e)| e))
+                .collect(),
             ExprKind::Dict { pairs } => pairs.iter_mut().flat_map(|(k, v)| [k, v]).collect(),
             ExprKind::Index { seq, index } => vec![seq, index],
             ExprKind::Slice { seq, lower, upper } => {
