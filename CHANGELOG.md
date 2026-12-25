@@ -3,6 +3,25 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased: 0.10.0 (in development on `wip`)
+
+Conformance and speed. Profile `pyxidize-0.10`.
+
+- Python 1.0.1's regression tests, vendored under `conformance/`, run in
+  `tests/conformance.rs`: `test_opcodes`, `test_operations` and
+  `test_types` print exactly `testall.out`'s lines.
+- `is` and `is not` (D42); `|`, `^`, `&`, `<<`, `>>` and `~` on ints and
+  long ints, in typed and dynamic mode.
+- Double-quoted strings, which 1.0.1 accepts (D41, a correction; `E201`
+  retired), and floats that start with a dot.
+- `type` and type objects, `cmp`, `min`, `max`, `repr`, `xrange` (a list,
+  D46), `hash` (1.0.1's functions), `id` and `coerce`.
+- Built-in modules as values; `sys.path` and `sys.modules` (D45).
+- Imports inside functions and blocks (D43); a program's own names hide
+  the built-ins (D44).
+- `--path DIR` to find imported modules in more directories.
+- Fixed: a method that assigned one of its parameters did not build.
+
 ## 0.9.0 (2026-12-25)
 
 Dynamic features. Profile `pyxidize-0.9`.

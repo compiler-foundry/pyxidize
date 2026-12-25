@@ -385,6 +385,50 @@ accepted, in compiled code and in `eval`, and `E201` is retired.
 Representations pick their quotes as 1.0.1's `string_repr` does: single,
 unless the string holds a single quote and no double quote.
 
+## D42. `is` compares mutable objects by identity, values by value
+
+Decided 2026-12-25, for 0.10.0. In 1.0.1, `is` compares object addresses.
+Lists, dictionaries, instances, classes, files, arrays and regex objects
+are shared objects here too, so they compare by address. None, numbers,
+strings and tuples are values in Pyxidize's runtime, often made fresh
+where 1.0.1 shared one object (small ints, the constants of one function),
+so they compare by type and value. For the comparisons programs make in
+practice, `x is None`, `type(a) is type(b)` and `a is b` on objects, the
+results are 1.0.1's; `1000 is 1000` gives 1 where 1.0.1 might give 0.
+
+## D43. Imports inside functions and blocks are seen module-wide
+
+Decided 2026-12-25, for 0.10.0. 1.0.1 binds an import inside a function to
+that function's locals, and runs a module's code when the statement is
+first reached. Pyxidize resolves modules at compile time: an import of a
+built-in module anywhere makes its name usable in the whole module, and an
+import of one of the program's own modules inside a function or block is
+moved to the top of the importing module, so its code runs when that
+module starts. 1.0.1's regression tests and Demo scripts import this way
+(`test_support.unload` imports `sys` inside a function).
+
+## D44. A program's own names hide the built-ins
+
+Decided 2026-12-25, for 0.10.0. Built-in functions were reserved names
+(`E302`, `E305`). In 1.0.1 they are ordinary names looked up last, and
+programs define their own `range` or take a parameter named `len`. A
+function, variable or parameter of the program now hides the built-in of
+that name, wherever the program's name is visible.
+
+## D45. `sys.modules` starts empty
+
+Decided 2026-12-25, for 0.10.0. A compiled program's modules are part of
+the binary, not objects loaded at run time, so `sys.modules` is an empty
+dictionary that a program can still change. `sys.path` lists the
+directories of `PYTHONPATH`, then `.`, and is not used to load anything.
+
+## D46. `xrange` gives a list
+
+Decided 2026-12-25, for 0.10.0. 1.0.1's `xrange` makes a range object that
+computes its items when asked. Pyxidize gives the same list as `range`:
+loops, indexing and `len` behave the same, and only `type()` and printing
+the object differ.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

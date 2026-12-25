@@ -93,9 +93,21 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
+## In development: 0.10.0
+
+The `wip` branch is building 0.10.0, conformance and speed:
+
+- **1.0.1's own regression tests** run through Pyxidize on every build;
+  3 of the 6 print exactly what 1.0.1 printed (the others use `exec` or
+  `execfile`).
+- **What they needed:** `is`, the bitwise operators, double-quoted strings
+  (1.0.1 does have them), `type`, `cmp`, `min`, `max`, `repr`, `hash`,
+  modules as values, imports inside functions and built-in names a
+  program can reuse.
+
 ## New in 0.9.0
 
-0.9.0 adds dynamic features:
+0.9.0 added dynamic features:
 
 - **Attributes by name:** `getattr`, `setattr`, `hasattr`, `dir` and
   `__dict__`, and methods of lists, dictionaries and files as values.

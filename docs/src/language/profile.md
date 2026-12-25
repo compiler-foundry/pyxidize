@@ -1,7 +1,8 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.9`, the profile of 0.9.0.
+`pyxidize-0.10`, the profile of 0.10.0 (in development on the `wip`
+branch).
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -796,18 +797,65 @@ These compile in dynamic mode; in typed mode each is `E410`.
   inside the runtime, which knows the same expressions as the compiler:
   numbers, strings, tuples, lists, dictionaries, backquotes, arithmetic,
   comparisons, `in`, `not`, `and`, `or`, indexing, slicing, attributes and
-  calls. What the profile leaves out, `is`, the bitwise operators and
-  `lambda`, is a `SyntaxError` that names it, such as
-  `the \`is\` operator is outside the 0.9.0 profile`.
+  calls (since 0.10.0 also `is` and the bitwise operators). A `lambda` in
+  the string is a `SyntaxError` that names it:
+  `lambda in eval() is outside the 0.10.0 profile`.
 - **[profile]** D39: `exec` (`E512`), `execfile()` and `compile()`
   (`E533`) are rejected at compile time: running statements from a string
   would need the whole compiler inside every binary. `eval` and `input`
   can only be called, not used as values (`E524`).
 
-## Not in 0.9.0
+## What 1.0.1's own tests need (0.10.0)
 
-`exec`, `execfile` and `compile`, keyword arguments, bitwise operators and
-shifts, `is`, special methods other than `__init__` and `__repr__`, the
-built-ins `max`, `min`, `cmp`, `repr`, `type` and `xrange`, process control
-in `os`, and the rest of the standard library. The
-[roadmap](../project/roadmap.md) says when each arrives.
+Running 1.0.1's regression tests (see
+[conformance](../project/conformance.md)) showed what common programs use.
+These compile in dynamic mode, except the bitwise operators on ints, which
+compile in typed mode too.
+
+- **[1.0.1]** `is` and `is not`. **[profile]** D42: lists, dictionaries,
+  instances, classes, files and other mutable objects are the same object
+  only if they are one object; None, numbers, strings and tuples are
+  compared by type and value, which is what 1.0.1 shows for the values a
+  program usually compares (`x is None`, `type(a) is type(b)`).
+- **[1.0.1]** The bitwise operators `|`, `^`, `&`, `<<`, `>>` and `~` on
+  ints and long ints, with 1.0.1's precedence (`|` lowest, then `^`, `&`
+  and the shifts, all above comparisons and below `+`). Long ints behave
+  as two's complement. `<<` on an int does not check for overflow, as in
+  1.0.1; a shift by 64 or more gives 0 (or -1 for `>>` of a negative int),
+  and a negative count is `ValueError: negative shift count`. Floats and
+  other values are `TypeError: bad operand type(s) for |`.
+- **[1.0.1]** Double-quoted strings, read like single-quoted ones (D41, a
+  correction: earlier releases rejected them). Floats may start with a
+  dot: `.5`, `.3e14`.
+- **[1.0.1]** `type(x)` gives a type object, which prints as
+  `<type 'int'>` and compares equal to another of the same type. `cmp(a,
+  b)` gives -1, 0 or 1; `min` and `max` take one sequence or several
+  arguments; `repr(x)` is `` `x` ``; `hash(x)` uses 1.0.1's own hash
+  functions for numbers, strings and tuples; `id(x)` is a number unique to
+  a live object; `coerce(a, b)` converts two numbers to one kind.
+  **[profile]** D46: `xrange` gives a list, like `range`.
+- **[1.0.1]** A built-in module is a value: `if sys:`, `type(sys)`,
+  `getattr(string, 'upper')`, `m = string` then `m.lower(s)`. It prints as
+  `<module 'string'>`.
+- **[1.0.1]** `sys.path` is a list (the directories of `PYTHONPATH`, then
+  `.`) and `sys.modules` a dictionary. **[profile]** D45: compiled programs
+  load no modules at run time, so `sys.modules` starts empty.
+- **[1.0.1]** `import` and `from ... import` can appear inside functions
+  and blocks. **[profile]** D43: the imported names are seen by the whole
+  module, and a module of the program's own runs when the importing module
+  starts, not when the statement is reached.
+- **[1.0.1]** A program's own function, variable or parameter can have the
+  name of a built-in, such as `range`, `len` or `min`; it hides the
+  built-in (D44).
+- **[profile]** `pyxidize check`, `emit` and `build` take `--path DIR` to
+  look for imported modules in more directories, such as 1.0.1's own `Lib`.
+
+## Not in 0.10.0
+
+`exec`, `execfile` and `compile`, keyword arguments, special methods other
+than `__init__` and `__repr__` (such as `__add__`, `__cmp__`, `__len__` and
+`__getitem__`), assigning to a name that is also a function, `reload`,
+module attributes other than `sys.stdin`, `sys.stdout` and `sys.stderr`
+set by the program, process control in `os`, and the C modules of 1.0.1's
+standard library. The [roadmap](../project/roadmap.md) says when each
+arrives.

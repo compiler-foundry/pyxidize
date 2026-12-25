@@ -1,4 +1,4 @@
-# Language (0.9.0 profile, `pyxidize-0.9`)
+# Language (0.9.0 profile, `pyxidize-0.9`; 0.10.0 `pyxidize-0.10` on `wip`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -148,6 +148,16 @@ ASCII strings.
   `eval(raw_input(prompt))`. Bad strings raise `SyntaxError`; `is`, bitwise
   operators and `lambda` inside the string are `SyntaxError`s too.
 - `eval`/`input` can only be called (`E524` as values).
+
+## Added on `wip` for 0.10.0
+
+- `is`, `is not`; `| ^ & << >> ~` on ints and longs; `"double quotes"`;
+  `.5` floats.
+- `type(x)` (`<type 'int'>`), `cmp`, `min`, `max`, `repr`, `xrange` (a
+  list), `hash`, `id`, `coerce`; modules as values (`if sys:`,
+  `getattr(string, 'upper')`); `sys.path`, `sys.modules`.
+- `import` inside functions and blocks; your own `range`, `len` or `min`
+  hide the built-ins; `--path DIR` for more module directories.
 
 ## Rejected in 0.9.0
 

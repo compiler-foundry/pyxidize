@@ -60,9 +60,17 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## In development: 0.10.0
+
+0.10.0 runs 1.0.1's own regression tests on every build (3 of the 6
+pass) and adds what they needed: `is`, the bitwise operators,
+double-quoted strings, `type`, `cmp`, `min`, `max`, `repr`, `hash`,
+modules as values, imports inside functions and built-in names a program
+can reuse.
+
 ## New in 0.9.0
 
-0.9.0 adds `getattr`, `setattr`, `hasattr`, `dir` and
+0.9.0 added `getattr`, `setattr`, `hasattr`, `dir` and
 `__dict__`, methods of built-in types as values, and `eval` and `input`
 through a small expression evaluator inside the binary, all in dynamic
 mode. `exec` and `execfile` are refused at compile time.
