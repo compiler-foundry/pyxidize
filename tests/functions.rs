@@ -156,9 +156,10 @@ fn compile_time_checks() {
     let d = found("def f(x=1):\n    pass\n");
     assert_eq!(d[0].0, "E205");
     assert!(d[0].1.contains("no default argument values"));
+    // [1.0.1] no nested scopes: `n` is not visible in the lambda, a
+    // NameError when it runs (a warning since 0.11.0).
     let d = found("def scale(l, n):\n    return map(lambda x: x * n, l)\n");
-    assert_eq!(d.len(), 1, "{d:?}");
-    assert_eq!(d[0].0, "E308");
+    assert!(d.is_empty(), "{d:?}");
     let d = found("def total(a, *r):\n    return a\ntotal()\n");
     assert_eq!(d[0].0, "E406");
     assert!(d[0].1.contains("at least 1 argument"));

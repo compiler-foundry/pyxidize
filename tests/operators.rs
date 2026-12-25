@@ -89,7 +89,7 @@ fn more_builtins() {
         out,
         "<type 'int'> <type 'string'> 1 <type 'type'> <type 'None'> <type 'instance'>\n\
          -1 1 0 1 o 2\n\
-         'x' C! [0, 1, 2] [1, 4, 7] (1.0, 2.5) (1L, 2L)\n\
+         'x' C! (0, 1, 2) (1, 4, 7) (1.0, 2.5) (1L, 2L)\n\
          1 -2 336163 0 30870075 2147483650 10 1\n\
          C! <type 'builtin_function_or_method'> <type 'class'>\n\
          min() or max() of empty sequence\n\

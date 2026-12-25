@@ -55,6 +55,72 @@ pub enum Value {
     Regex(Rc<crate::regex::RegexObj>),
     /// An array of numbers or characters (0.8.0): `array.array()`.
     Array(Rc<crate::binary::ArrayObj>),
+    /// An `xrange()` object (0.11.0): numbers computed when asked.
+    XRange(Rc<XRange>),
+}
+
+/// 1.0.1's range object (`Objects/rangeobject.c`): `len` numbers from
+/// `start` by `step`, repeated `reps` times.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct XRange {
+    pub start: i64,
+    pub len: i64,
+    pub step: i64,
+    pub reps: i64,
+}
+
+impl XRange {
+    fn total(&self) -> i64 {
+        self.len * self.reps
+    }
+
+    fn item(&self, i: i64) -> i64 {
+        self.start + (i % self.len) * self.step
+    }
+
+    /// `print`'s form (`range_print`): the numbers as a tuple.
+    pub fn print_text(&self) -> String {
+        let mut out = String::from("(");
+        for i in 0..self.total() {
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(&self.item(i).to_string());
+        }
+        if self.total() == 1 {
+            out.push(',');
+        }
+        out.push(')');
+        out
+    }
+}
+
+/// `xrange()` (`builtin_xrange`).
+pub fn xrange(args: &[Value], line: u32) -> PyResult<Value> {
+    let ints: Option<Vec<i64>> = args.iter().map(|v| match v {
+        Value::Int(i) => Some(*i),
+        _ => None,
+    }).collect();
+    let Some(ints) = ints.filter(|v| (1..=3).contains(&v.len())) else {
+        return Err(type_error("xrange() requires 1-3 int arguments", line));
+    };
+    let (start, stop, step) = match ints.as_slice() {
+        [stop] => (0, *stop, 1),
+        [start, stop] => (*start, *stop, 1),
+        [start, stop, step] => (*start, *stop, *step),
+        _ => unreachable!("checked length"),
+    };
+    if step == 0 {
+        return Err(PyErr::new(ErrorKind::ValueError, "zero step for xrange()", line));
+    }
+    let len = if step > 0 {
+        if start < stop { (stop - start + step - 1) / step } else { 0 }
+    } else if start > stop {
+        (start - stop - step - 1) / -step
+    } else {
+        0
+    };
+    Ok(Value::XRange(Rc::new(XRange { start, len, step, reps: 1 })))
 }
 
 impl std::fmt::Debug for Value {
@@ -172,6 +238,7 @@ impl Value {
             Value::File(_) => "file",
             Value::Regex(_) => "regex",
             Value::Array(_) => "array",
+            Value::XRange(_) => "xrange",
         }
     }
 
@@ -197,6 +264,7 @@ impl Value {
             Value::File(f) => Rc::as_ptr(f) as *const u8 as usize,
             Value::Regex(r) => Rc::as_ptr(r) as *const u8 as usize,
             Value::Array(a) => Rc::as_ptr(a) as *const u8 as usize,
+            Value::XRange(r) => Rc::as_ptr(r) as *const u8 as usize,
             Value::Func(f) => f.id,
             _ => 0,
         }
@@ -214,6 +282,7 @@ impl Value {
             Value::Tuple(t) => !t.is_empty(),
             Value::Dict(d) => !d.is_empty(),
             Value::Array(a) => !a.is_empty(),
+            Value::XRange(r) => r.total() != 0,
             Value::Class(_)
             | Value::Instance(_)
             | Value::Func(_)
@@ -238,7 +307,7 @@ impl Value {
     fn is_sequence(&self) -> bool {
         matches!(
             self,
-            Value::Str(_) | Value::List(_) | Value::Tuple(_) | Value::Array(_)
+            Value::Str(_) | Value::List(_) | Value::Tuple(_) | Value::Array(_) | Value::XRange(_)
         )
     }
 
@@ -338,6 +407,7 @@ pub fn add(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
             Ok(Value::tuple(v))
         }
         (Value::Array(x), y) => crate::binary::array_concat(x, y, line),
+        (Value::XRange(_), _) => Err(type_error("cannot concatenate range objects", line)),
         (Value::Str(_) | Value::List(_) | Value::Tuple(_), _) => Err(bad_argument(line)),
         _ => Ok(match numbers(a, b, "+", line)? {
             Num::I(x, y) => Value::Int(crate::add(x, y, line)?),
@@ -539,6 +609,19 @@ pub fn mul(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
                 _ => unreachable!("matched a sequence"),
             }
         }
+        (Value::XRange(r), other) => {
+            let Some(n) = other.as_int() else {
+                return Err(type_error("can't multiply sequence with non-int", line));
+            };
+            // range_repeat
+            Ok(if n < 0 {
+                Value::XRange(Rc::new(XRange { start: 0, len: 0, step: 1, reps: 1 }))
+            } else if n == 1 {
+                seq.clone()
+            } else {
+                Value::XRange(Rc::new(XRange { reps: r.reps * n, ..(**r).clone() }))
+            })
+        }
         _ => Ok(match numbers(seq, count, "*", line)? {
             Num::I(x, y) => Value::Int(crate::mul(x, y, line)?),
             Num::L(x, y) => Value::long(x.mul(&y)),
@@ -602,10 +685,18 @@ pub fn bitop(op: &str, a: &Value, b: &Value, line: u32) -> PyResult<Value> {
             "|" => x.bitwise(&y, b'|'),
             "^" => x.bitwise(&y, b'^'),
             _ => {
-                if y.is_negative() {
+                // [1.0.1] longobject.c converts the count with
+                // getlongvalue first, then checks its sign.
+                let Some(n) = y.to_i64() else {
+                    return Err(PyErr::new(
+                        ErrorKind::ValueError,
+                        "long int too long to convert",
+                        line,
+                    ));
+                };
+                if n < 0 {
                     return Err(negative());
                 }
-                let n = y.to_i64().unwrap_or(i64::MAX);
                 if op == "<<" {
                     if n > i64::from(i32::MAX) {
                         return Err(PyErr::new(
@@ -630,11 +721,7 @@ pub fn type_of(v: &Value) -> Value {
 
 /// `cmp(a, b)`: -1, 0 or 1 (`cmpobject`).
 pub fn cmp(a: &Value, b: &Value) -> Value {
-    Value::Int(match compare(a, b) {
-        Ordering::Less => -1,
-        Ordering::Equal => 0,
-        Ordering::Greater => 1,
-    })
+    Value::Int(cmp_int(a, b))
 }
 
 /// `min(seq)` or `min(a, b, ...)`, and `max` (`min_max`): the arguments
@@ -725,6 +812,7 @@ pub fn hash(v: &Value, line: u32) -> PyResult<Value> {
             Value::List(_)
             | Value::Dict(_)
             | Value::Array(_)
+            | Value::XRange(_)
             | Value::Method(_)
             | Value::BoundBuiltin(_) => {
                 return Err(type_error("unhashable type", line));
@@ -746,6 +834,10 @@ pub fn id(v: &Value, line: u32) -> PyResult<Value> {
 
 /// `coerce(a, b)`: both numbers as one kind, in a tuple.
 pub fn coerce_pair(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
+    // [1.0.1] two values of one type come back as they are, numbers or not.
+    if std::mem::discriminant(a) == std::mem::discriminant(b) && !matches!(a, Value::Instance(_)) {
+        return Ok(Value::tuple(vec![a.clone(), b.clone()]));
+    }
     if !a.is_number() || !b.is_number() {
         return Err(coercion_failed(line));
     }
@@ -795,33 +887,91 @@ pub fn pos(a: &Value, line: u32) -> PyResult<Value> {
 /// 1.0.1's `cmpobject`: values of one type compare by value; values of
 /// different types compare by their type names.
 pub fn compare(a: &Value, b: &Value) -> Ordering {
+    cmp_int(a, b).cmp(&0)
+}
+
+fn sign(o: Ordering) -> i64 {
+    match o {
+        Ordering::Less => -1,
+        Ordering::Equal => 0,
+        Ordering::Greater => 1,
+    }
+}
+
+/// 1.0.1's `cmpobject`: the number whose sign orders `a` and `b`. Most
+/// types give -1, 0 or 1, but strings give the difference of their first
+/// bytes (as signed chars), and tuples and lists the difference of their
+/// lengths, which `cmp()` shows.
+pub fn cmp_int(a: &Value, b: &Value) -> i64 {
     match (a, b) {
-        (Value::None, Value::None) => Ordering::Equal,
-        (Value::Int(x), Value::Int(y)) => x.cmp(y),
-        (Value::Long(x), Value::Long(y)) => x.cmp(y),
-        (Value::Float(x), Value::Float(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
-        (Value::Str(x), Value::Str(y)) => x.cmp(y),
-        (Value::List(x), Value::List(y)) => compare_items(&x.to_vec(), &y.to_vec()),
-        (Value::Tuple(x), Value::Tuple(y)) => compare_items(x, y),
+        (Value::None, Value::None) => 0,
+        (Value::Int(x), Value::Int(y)) => sign(x.cmp(y)),
+        (Value::Long(x), Value::Long(y)) => sign(x.cmp(y)),
+        (Value::Float(x), Value::Float(y)) => sign(x.partial_cmp(y).unwrap_or(Ordering::Equal)),
+        (Value::Str(x), Value::Str(y)) => string_cmp(x.as_bytes(), y.as_bytes()),
+        (Value::List(x), Value::List(y)) => items_cmp(&x.to_vec(), &y.to_vec()),
+        (Value::Tuple(x), Value::Tuple(y)) => items_cmp(x, y),
         (Value::Dict(x), Value::Dict(y)) => x.compare(y),
         // Objects without `__cmp__` compare by address, as in 1.0.1.
-        (Value::Instance(x), Value::Instance(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
-        (Value::Class(x), Value::Class(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
-        (Value::Func(x), Value::Func(y)) => x.id.cmp(&y.id),
-        (Value::Type(x), Value::Type(y)) => x.cmp(y),
-        (Value::Module(x), Value::Module(y)) => x.cmp(y),
-        (Value::File(x), Value::File(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
-        (Value::Regex(x), Value::Regex(y)) => Rc::as_ptr(x).cmp(&Rc::as_ptr(y)),
-        (Value::Array(x), Value::Array(y)) => crate::binary::array_compare(x, y),
+        (Value::Instance(x), Value::Instance(y)) => sign(Rc::as_ptr(x).cmp(&Rc::as_ptr(y))),
+        (Value::Class(x), Value::Class(y)) => sign(Rc::as_ptr(x).cmp(&Rc::as_ptr(y))),
+        (Value::Func(x), Value::Func(y)) => sign(x.id.cmp(&y.id)),
+        (Value::Type(x), Value::Type(y)) => sign(x.cmp(y)),
+        (Value::Module(x), Value::Module(y)) => sign(x.cmp(y)),
+        (Value::File(x), Value::File(y)) => sign(Rc::as_ptr(x).cmp(&Rc::as_ptr(y))),
+        (Value::Regex(x), Value::Regex(y)) => sign(Rc::as_ptr(x).cmp(&Rc::as_ptr(y))),
+        (Value::Array(x), Value::Array(y)) => sign(crate::binary::array_compare(x, y)),
+        // range_compare
+        (Value::XRange(x), Value::XRange(y)) => {
+            if x.start != y.start {
+                x.start - y.start
+            } else if x.step != y.step {
+                x.step - y.step
+            } else if x.len != y.len {
+                x.len - y.len
+            } else {
+                x.reps - y.reps
+            }
+        }
         // Numbers of different kinds are coerced first.
         _ if a.is_number() && b.is_number() => match coerce(a, b) {
-            Some(Num::I(x, y)) => x.cmp(&y),
-            Some(Num::L(x, y)) => x.cmp(&y),
-            Some(Num::F(x, y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
-            None => Ordering::Equal,
+            Some(Num::I(x, y)) => sign(x.cmp(&y)),
+            Some(Num::L(x, y)) => sign(x.cmp(&y)),
+            Some(Num::F(x, y)) => sign(x.partial_cmp(&y).unwrap_or(Ordering::Equal)),
+            None => 0,
         },
-        _ => a.type_name().cmp(b.type_name()),
+        _ => sign(a.type_name().cmp(b.type_name())),
     }
+}
+
+/// `string_compare`: the first bytes are subtracted as C `char`s, which
+/// are signed on the machines 1.0.1 ran on, then `memcmp` decides, then
+/// the lengths.
+fn string_cmp(a: &[u8], b: &[u8]) -> i64 {
+    let n = a.len().min(b.len());
+    if n > 0 {
+        let c = i64::from(a[0] as i8) - i64::from(b[0] as i8);
+        if c != 0 {
+            return c;
+        }
+        let c = sign(a[..n].cmp(&b[..n]));
+        if c != 0 {
+            return c;
+        }
+    }
+    sign(a.len().cmp(&b.len()))
+}
+
+/// `tuplecompare` and `list_compare`: the first unequal items, or the
+/// difference of the lengths.
+fn items_cmp(a: &[Value], b: &[Value]) -> i64 {
+    for (x, y) in a.iter().zip(b.iter()) {
+        let c = cmp_int(x, y);
+        if c != 0 {
+            return c;
+        }
+    }
+    a.len() as i64 - b.len() as i64
 }
 
 fn compare_items(a: &[Value], b: &[Value]) -> Ordering {
@@ -919,6 +1069,7 @@ pub fn contains(item: &Value, seq: &Value, line: u32) -> PyResult<bool> {
         Value::List(l) => Ok(l.contains(item)),
         Value::Tuple(t) => Ok(t.iter().any(|x| x == item)),
         Value::Array(a) => Ok(a.tolist().iter().any(|x| x == item)),
+        Value::XRange(r) => Ok((0..r.total()).any(|i| Value::Int(r.item(i)) == *item)),
         _ => Err(type_error(
             "'in' or 'not in' needs sequence right argument",
             line,
@@ -937,6 +1088,7 @@ pub fn len(v: &Value, line: u32) -> PyResult<Value> {
         Value::Tuple(t) => t.len() as i64,
         Value::Dict(d) => d.len() as i64,
         Value::Array(a) => a.len() as i64,
+        Value::XRange(r) => r.total(),
         _ => return Err(type_error("len() of unsized object", line)),
     };
     Ok(Value::Int(n))
@@ -979,6 +1131,16 @@ pub fn getitem(v: &Value, key: &Value, line: u32) -> PyResult<Value> {
             )),
         },
         Value::Array(a) => crate::binary::array_item(a, i, line),
+        // ceval adds the length to a negative index; range_item then
+        // checks 0 <= i < len.
+        Value::XRange(r) if (i < 0 && i + r.total() >= 0) || (i >= 0 && i < r.total()) => {
+            Ok(Value::Int(r.item(if i < 0 { i + r.total() } else { i })))
+        }
+        Value::XRange(_) => Err(PyErr::new(
+            ErrorKind::IndexError,
+            "range object index out of range",
+            line,
+        )),
         _ => unreachable!("matched a sequence"),
     }
 }
@@ -1037,8 +1199,43 @@ pub fn getslice(
             Value::tuple(l.to_vec())
         }
         Value::Array(a) => crate::binary::array_slice(a, lo, hi),
+        Value::XRange(r) => return xrange_slice(r, lo, hi, line),
         _ => unreachable!("matched a sequence"),
     })
+}
+
+/// `range_slice`, after ceval's `apply_slice` added the length to negative
+/// bounds.
+fn xrange_slice(r: &Rc<XRange>, lo: Option<i64>, hi: Option<i64>, line: u32) -> PyResult<Value> {
+    let n = r.total();
+    let fix = |b: i64| if b < 0 { b + n } else { b };
+    let mut low = lo.map_or(0, fix);
+    let mut high = hi.map_or(n, fix);
+    if r.reps != 1 {
+        return Err(type_error("cannot slice a replicated range", line));
+    }
+    if low < 0 {
+        low = 0;
+    } else if low > r.len {
+        low = r.len;
+    }
+    if high < 0 {
+        high = 0;
+    }
+    if high < low {
+        high = low;
+    } else if high > r.len {
+        high = r.len;
+    }
+    if low == 0 && high == r.len {
+        return Ok(Value::XRange(r.clone()));
+    }
+    Ok(Value::XRange(Rc::new(XRange {
+        start: low * r.step + r.start,
+        len: high - low,
+        step: r.step,
+        reps: 1,
+    })))
 }
 
 /// `v[lower:upper] = value` (ceval.c assign_slice).
@@ -1089,6 +1286,7 @@ pub fn loop_item(v: &Value, i: usize, line: u32) -> PyResult<Option<Value>> {
         Value::Array(a) => Ok((i < a.len())
             .then(|| crate::binary::array_item(a, i as i64, line))
             .transpose()?),
+        Value::XRange(r) => Ok(((i as i64) < r.total()).then(|| Value::Int(r.item(i as i64)))),
         _ => Err(type_error("loop over non-sequence", line)),
     }
 }
@@ -1148,7 +1346,7 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::Module(m) => Key::Builtin(Rc::from(format!("<module {m}>"))),
         Value::File(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
         Value::Regex(r) => Key::Ptr(Rc::as_ptr(r) as *const u8 as usize),
-        Value::Array(_) => return Err(type_error("unhashable type", line)),
+        Value::Array(_) | Value::XRange(_) => return Err(type_error("unhashable type", line)),
         Value::Method(_) | Value::BoundBuiltin(_) => {
             return Err(type_error("unhashable type", line));
         }
@@ -1306,6 +1504,11 @@ impl Dict {
         )
     }
 
+    /// The entries, in order.
+    pub fn items_vec(&self) -> Vec<(Value, Value)> {
+        self.0.borrow().entries.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+    }
+
     fn sorted_entries(&self) -> Vec<(Value, Value)> {
         let mut v = self.0.borrow().entries.clone();
         v.sort_by(|a, b| compare(&a.0, &b.0));
@@ -1314,28 +1517,29 @@ impl Dict {
 
     /// 1.0.1's `mapping_compare`: an empty dictionary is smallest; otherwise
     /// keys are compared in sorted order, then their values, then sizes.
-    fn compare(&self, other: &Dict) -> Ordering {
+    /// `mapping_compare`.
+    fn compare(&self, other: &Dict) -> i64 {
         if Rc::ptr_eq(&self.0, &other.0) {
-            return Ordering::Equal;
+            return 0;
         }
         match (self.is_empty(), other.is_empty()) {
-            (true, true) => return Ordering::Equal,
-            (true, false) => return Ordering::Less,
-            (false, true) => return Ordering::Greater,
+            (true, true) => return 0,
+            (true, false) => return -1,
+            (false, true) => return 1,
             _ => {}
         }
         let (a, b) = (self.sorted_entries(), other.sorted_entries());
         for ((ka, va), (kb, vb)) in a.iter().zip(b.iter()) {
-            let c = compare(ka, kb);
-            if c != Ordering::Equal {
+            let c = cmp_int(ka, kb);
+            if c != 0 {
                 return c;
             }
-            let c = compare(va, vb);
-            if c != Ordering::Equal {
+            let c = cmp_int(va, vb);
+            if c != 0 {
                 return c;
             }
         }
-        a.len().cmp(&b.len())
+        sign(a.len().cmp(&b.len()))
     }
 }
 
@@ -1394,6 +1598,14 @@ pub fn call_method(recv: &Value, name: &str, args: &[Value], line: u32) -> PyRes
         Value::File(f) => crate::files::call_method(f, name, args, line),
         Value::Regex(r) => crate::regex::call_method(r, name, args, line),
         Value::Array(a) => crate::binary::array_method(a, name, args, line),
+        // range_tolist
+        Value::XRange(r) if name == "tolist" => {
+            if !args.is_empty() {
+                return Err(bad_argument_list(line));
+            }
+            Ok(Value::list((0..r.total()).map(|i| Value::Int(r.item(i))).collect()))
+        }
+        Value::XRange(_) => Err(attr_error()),
         _ => Err(type_error("attribute-less object", line)),
     }
 }
@@ -1783,6 +1995,11 @@ pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
     }
 }
 
+/// A name that is not bound where it is read (1.0.1's `NameError`).
+pub fn name_error(name: &str, line: u32) -> PyResult<Value> {
+    Err(PyErr::new(ErrorKind::NameError, name, line))
+}
+
 /// `del name` for a variable that may be unassigned: `NameError` if it
 /// is, and unassigned afterwards.
 pub fn del_checked(slot: &mut Option<Value>, name: &str, line: u32) -> PyResult<()> {
@@ -1868,7 +2085,7 @@ pub fn abs(v: &Value, line: u32) -> PyResult<Value> {
         Value::Int(i) => Ok(Value::Int(crate::abs(*i, line)?)),
         Value::Long(l) => Ok(Value::long(l.abs())),
         Value::Float(f) => Ok(Value::Float(f.abs())),
-        _ => Err(type_error("bad operand type for abs()", line)),
+        _ => Err(type_error("abs() requires numeric argument", line)),
     }
 }
 
@@ -1945,6 +2162,9 @@ pub fn hex_oct(v: &Value, base: u32, line: u32) -> PyResult<Value> {
     };
     let digits = if matches!(v, Value::Long(_)) && digits == "0" && base == 8 {
         String::from("0")
+    } else if matches!(v, Value::Long(_)) {
+        // [1.0.1] long_format writes hex digits in upper case.
+        digits.to_ascii_uppercase()
     } else {
         digits
     };
@@ -1956,13 +2176,17 @@ pub fn hex_oct(v: &Value, base: u32, line: u32) -> PyResult<Value> {
 
 /// `round(x)` and `round(x, n)`, as `builtin_round` computes it.
 pub fn round(args: &[Value], line: u32) -> PyResult<Value> {
+    // [1.0.1] getargs "d", then "(di)": that format names any error.
+    if args.is_empty() || args.len() > 2 {
+        return Err(bad_format("(di)", line));
+    }
     let x = args
         .first()
         .and_then(as_float)
-        .ok_or_else(|| bad_argument(line))?;
+        .ok_or_else(|| bad_format("(di)", line))?;
     let n = match args.get(1) {
         None => 0,
-        Some(v) => v.as_int().ok_or_else(|| bad_argument(line))?,
+        Some(v) => v.as_int().ok_or_else(|| bad_format("(di)", line))?,
     };
     let mut f = 1.0f64;
     let mut i = n;
@@ -2177,15 +2401,21 @@ pub fn format_string(format: &str, args: &Value, line: u32) -> PyResult<Value> {
 pub fn ord(v: &Value, line: u32) -> PyResult<Value> {
     match v {
         Value::Str(s) => Ok(Value::Int(crate::ord(s, line)?)),
-        _ => Err(bad_argument(line)),
+        _ => Err(bad_format("s#", line)),
     }
 }
 
 pub fn chr(v: &Value, line: u32) -> PyResult<Value> {
     match v {
         Value::Int(i) => Ok(Value::from(crate::chr(*i, line)?)),
-        _ => Err(bad_argument(line)),
+        _ => Err(bad_format("l", line)),
     }
+}
+
+/// 1.0.1's `getargs` error for an argument of the wrong type: the message
+/// names the format letters the built-in asked for.
+pub fn bad_format(format: &str, line: u32) -> PyErr {
+    type_error(&format!("bad argument list (format '{format}')"), line)
 }
 
 /// `range()` with one to three arguments.
@@ -2260,6 +2490,13 @@ impl Repr for Value {
                 Rc::as_ptr(r) as *const u8 as usize
             ),
             Value::Array(a) => crate::binary::array_repr(a),
+            Value::XRange(r) => format!(
+                "(range({}, {}, {}) * {})",
+                r.start,
+                r.start + r.len * r.step,
+                r.step,
+                r.reps
+            ),
             Value::Float(f) => crate::fmt::float_repr(*f),
             Value::Str(s) => crate::repr_str(s),
             Value::List(l) => l.repr(),
@@ -2294,6 +2531,47 @@ impl Repr for Value {
     }
 }
 
+/// What `print` writes for a value that is not a string: its
+/// representation, except that 1.0.1's `print` uses an object's own print
+/// function, which for an xrange object writes its numbers, also inside
+/// lists, tuples and dictionaries.
+pub fn print_text(v: &Value) -> String {
+    match v {
+        Value::XRange(r) => r.print_text(),
+        Value::List(l) if l.to_vec().iter().any(has_xrange) => {
+            let items: Vec<String> = l.to_vec().iter().map(print_text).collect();
+            format!("[{}]", items.join(", "))
+        }
+        Value::Tuple(t) if t.iter().any(has_xrange) => {
+            let items: Vec<String> = t.iter().map(print_text).collect();
+            if items.len() == 1 {
+                format!("({},)", items[0])
+            } else {
+                format!("({})", items.join(", "))
+            }
+        }
+        Value::Dict(d) if d.items_vec().iter().any(|(k, v)| has_xrange(k) || has_xrange(v)) => {
+            let items: Vec<String> = d
+                .items_vec()
+                .iter()
+                .map(|(k, v)| format!("{}: {}", print_text(k), print_text(v)))
+                .collect();
+            format!("{{{}}}", items.join(", "))
+        }
+        other => other.repr(),
+    }
+}
+
+pub fn has_xrange(v: &Value) -> bool {
+    match v {
+        Value::XRange(_) => true,
+        Value::List(l) => l.to_vec().iter().any(has_xrange),
+        Value::Tuple(t) => t.iter().any(has_xrange),
+        Value::Dict(d) => d.items_vec().iter().any(|(k, v)| has_xrange(k) || has_xrange(v)),
+        _ => false,
+    }
+}
+
 /// `str(v)`: strings as they are, anything else as its representation.
 pub fn to_str(v: &Value) -> String {
     match v {
@@ -2321,6 +2599,9 @@ impl crate::Out {
     pub fn item_value(&mut self, v: &Value) {
         match v {
             Value::Str(s) => self.item_str(s),
+            other if has_xrange(other) => {
+                self.item_repr_text(&print_text(other))
+            }
             other => self.item_repr(other),
         }
     }
@@ -2330,6 +2611,9 @@ impl crate::Out {
         match v {
             Value::None => {}
             Value::Str(s) => self.expr_str(s),
+            other if has_xrange(other) => {
+                self.expr_repr_text(&print_text(other))
+            }
             other => self.expr_repr(other),
         }
     }

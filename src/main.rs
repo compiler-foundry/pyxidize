@@ -239,6 +239,9 @@ fn run(args: Args) -> Result<(), CliError> {
         finish_events(observer)?;
         return match result {
             Ok(typed) => {
+                for w in &typed.warnings {
+                    eprint!("{}", w.render(&source));
+                }
                 let mode = match typed.mode {
                     pyxidize::semantics::Mode::Dynamic => "dynamic",
                     _ => "typed",
@@ -271,7 +274,12 @@ fn run(args: Args) -> Result<(), CliError> {
         &options,
         &mut observer,
     ) {
-        Ok(p) => p,
+        Ok(p) => {
+            for w in &p.warnings {
+                eprint!("{}", w.render(&source));
+            }
+            p
+        }
         Err(d) => {
             finish_events(observer)?;
             eprint!("{}", d.render(&source));

@@ -23,6 +23,15 @@ fn items(v: &Value) -> Option<Vec<Value>> {
         Value::List(l) => Some(l.to_vec()),
         Value::Tuple(t) => Some(t.to_vec()),
         Value::Str(s) => Some(crate::str_items(s).map(Value::from).collect()),
+        Value::XRange(_) | Value::Array(_) => {
+            let mut out = Vec::new();
+            let mut i = 0;
+            while let Ok(Some(x)) = value::loop_item(v, i, 0) {
+                out.push(x);
+                i += 1;
+            }
+            Some(out)
+        }
         _ => None,
     }
 }
@@ -151,11 +160,12 @@ pub fn call_builtin(name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> 
         return crate::modules::call(name, &args, line);
     }
     match name {
-        "range" | "xrange" => return value::range(&args, line),
+        "range" => return value::range(&args, line),
+        "xrange" => return value::xrange(&args, line),
         "round" => return value::round(&args, line),
         "divmod" | "pow" => {
             if args.len() != 2 {
-                return Err(value::bad_argument_list(line));
+                return Err(value::bad_format("(OO)", line));
             }
             return if name == "divmod" {
                 value::divmod(&args[0], &args[1], line)
@@ -187,8 +197,27 @@ pub fn call_builtin(name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> 
         }
         _ => {}
     }
+    // [1.0.1] a built-in gets one object: no argument (C's NULL), the one
+    // argument, or a tuple of several. Each built-in has its own message
+    // for no argument.
     let arg = match args.len() {
-        0 => return Err(value::bad_argument_list(line)),
+        0 => {
+            return Err(match name {
+                "chr" => value::bad_format("l", line),
+                "ord" => value::bad_format("s#", line),
+                "hash" | "id" => value::bad_format("O", line),
+                "cmp" | "coerce" => value::bad_format("(OO)", line),
+                "len" => type_error("len() without argument", line),
+                "type" => type_error("type() requires an argument", line),
+                "min" | "max" => type_error("min() or max() without argument", line),
+                "abs" => type_error("abs() requires numeric argument", line),
+                "float" | "int" | "long" | "hex" | "oct" => type_error(
+                    &format!("{name}() argument can't be converted to {name}"),
+                    line,
+                ),
+                _ => value::bad_argument(line),
+            });
+        }
         1 => args.into_iter().next().expect("one argument"),
         _ => Value::tuple(args),
     };
@@ -218,7 +247,7 @@ pub fn call_builtin(name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> 
                     value::coerce_pair(&t[0], &t[1], line)
                 }
             }
-            _ => Err(value::bad_argument(line)),
+            _ => Err(value::bad_format("(OO)", line)),
         },
         _ => Err(type_error("call of non-function", line)),
     }

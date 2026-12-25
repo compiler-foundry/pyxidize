@@ -117,7 +117,7 @@ fn long_integers() {
     assert_eq!(
         out,
         "10L 6L 3L -4L 2L 3.0\n1267650600228229401496703205376L 2L 10 1\n\
-         0xff -0x1 010 0 0xffL 010L 31L\none one\n"
+         0xff -0x1 010 0 0xFFL 010L 31L\none one\n"
     );
     let r = run_err("num_int_ovf", "x = 9223372036854775807\nprint x + 1\n");
     assert!(

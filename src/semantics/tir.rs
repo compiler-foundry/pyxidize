@@ -39,6 +39,8 @@ pub struct TypedModule {
     pub bindings: Vec<Binding>,
     /// Crates providing the bindings that are used.
     pub crates: Vec<ExternalCrate>,
+    /// Warnings about a program that compiled (W308, W309).
+    pub warnings: Vec<crate::diagnostics::Diagnostic>,
 }
 
 /// How a module-level variable is stored in the generated program.
@@ -696,6 +698,12 @@ pub enum ExprKind {
     BuiltinRef {
         name: String,
     },
+    /// Dynamic mode: a name that is never bound where it is read, or a
+    /// function called before its `def` runs; evaluating it raises
+    /// `NameError`, as in 1.0.1.
+    NameError {
+        name: String,
+    },
     /// A built-in module's function, by qualified name (`string.atoi`).
     ModuleCall {
         name: String,
@@ -733,6 +741,7 @@ impl Expr {
             | ExprKind::Long { .. }
             | ExprKind::FuncRef { .. }
             | ExprKind::BuiltinRef { .. }
+            | ExprKind::NameError { .. }
             | ExprKind::ModuleAttr { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
@@ -798,6 +807,7 @@ impl Expr {
             | ExprKind::Long { .. }
             | ExprKind::FuncRef { .. }
             | ExprKind::BuiltinRef { .. }
+            | ExprKind::NameError { .. }
             | ExprKind::ModuleAttr { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue

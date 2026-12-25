@@ -92,6 +92,8 @@ pub struct SourceMap {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct GeneratedProject {
     pub package: String,
+    /// The analyzer's warnings, for the caller to show.
+    pub warnings: Vec<crate::diagnostics::Diagnostic>,
     pub files: Vec<GeneratedFile>,
     pub source_map: SourceMap,
 }
@@ -225,6 +227,7 @@ pub fn generate<O: Observer>(
     });
     GeneratedProject {
         package,
+        warnings: module.warnings.clone(),
         files,
         source_map,
     }
@@ -1152,7 +1155,8 @@ impl<'a> Gen<'a> {
             | ExprKind::CallValue { .. }
             | ExprKind::CallMethod { .. }
             | ExprKind::FuncRef { .. }
-            | ExprKind::BuiltinRef { .. } => {
+            | ExprKind::BuiltinRef { .. }
+            | ExprKind::NameError { .. } => {
                 unreachable!("objects and function values compile in dynamic mode only (D27)")
             }
             ExprKind::Float { .. } | ExprKind::Long { .. } => {

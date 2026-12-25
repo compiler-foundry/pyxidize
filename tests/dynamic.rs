@@ -32,7 +32,12 @@ fn auto_mode_picks_dynamic_only_when_needed() {
     );
     assert_eq!(check_auto("t = (1, 2)\n").unwrap().mode, Mode::Dynamic);
     // Errors that are not about types still stop the program.
-    assert!(check_auto("x = 1\nx = 'a'\nprint y\n").is_err());
+    assert!(check_auto("x = 1\nx = 'a'\nbreak\n").is_err());
+    // [1.0.1] an undefined name is a NameError when the line runs (0.11.0):
+    // dynamic mode compiles it, with a warning.
+    let m = check_auto("x = 1\nx = 'a'\nprint y\n").unwrap();
+    assert_eq!(m.mode, Mode::Dynamic);
+    assert_eq!(m.warnings[0].code, "W308");
 }
 
 #[test]

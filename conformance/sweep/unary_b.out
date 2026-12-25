@@ -1,0 +1,102 @@
+len(12345678901234567890L) -> TypeError: 'len() of unsized object'
+len(0.0) -> TypeError: 'len() of unsized object'
+len(2.5) -> TypeError: 'len() of unsized object'
+len(-0.5) -> TypeError: 'len() of unsized object'
+len('') -> 0
+len('ab') -> 2
+len('x') -> 1
+len(()) -> 0
+len((1, 2)) -> 2
+len([]) -> 0
+len([1, 2]) -> 2
+len({}) -> 0
+len({'a': 1}) -> 1
+len(None) -> TypeError: 'len() of unsized object'
+repr(0) -> '0'
+repr(1) -> '1'
+repr(-7) -> '-7'
+repr(7) -> '7'
+repr(3) -> '3'
+repr(0L) -> '0L'
+repr(7L) -> '7L'
+repr(-3L) -> '-3L'
+repr(12345678901234567890L) -> '12345678901234567890L'
+repr(0.0) -> '0.0'
+repr(2.5) -> '2.5'
+repr(-0.5) -> '-0.5'
+repr('') -> "''"
+repr('ab') -> "'ab'"
+repr('x') -> "'x'"
+repr(()) -> '()'
+repr((1, 2)) -> '(1, 2)'
+repr([]) -> '[]'
+repr([1, 2]) -> '[1, 2]'
+repr({}) -> '{}'
+repr({'a': 1}) -> "{'a': 1}"
+repr(None) -> 'None'
+type(0) -> <type 'int'>
+type(1) -> <type 'int'>
+type(-7) -> <type 'int'>
+type(7) -> <type 'int'>
+type(3) -> <type 'int'>
+type(0L) -> <type 'long int'>
+type(7L) -> <type 'long int'>
+type(-3L) -> <type 'long int'>
+type(12345678901234567890L) -> <type 'long int'>
+type(0.0) -> <type 'float'>
+type(2.5) -> <type 'float'>
+type(-0.5) -> <type 'float'>
+type('') -> <type 'string'>
+type('ab') -> <type 'string'>
+type('x') -> <type 'string'>
+type(()) -> <type 'tuple'>
+type((1, 2)) -> <type 'tuple'>
+type([]) -> <type 'list'>
+type([1, 2]) -> <type 'list'>
+type({}) -> <type 'dictionary'>
+type({'a': 1}) -> <type 'dictionary'>
+type(None) -> <type 'None'>
+chr(0) -> '\000'
+chr(1) -> '\001'
+chr(-7) -> ValueError: 'chr() arg not in range(256)'
+chr(7) -> '\007'
+chr(3) -> '\003'
+chr(0L) -> TypeError: "bad argument list (format 'l')"
+chr(7L) -> TypeError: "bad argument list (format 'l')"
+chr(-3L) -> TypeError: "bad argument list (format 'l')"
+chr(12345678901234567890L) -> TypeError: "bad argument list (format 'l')"
+chr(0.0) -> TypeError: "bad argument list (format 'l')"
+chr(2.5) -> TypeError: "bad argument list (format 'l')"
+chr(-0.5) -> TypeError: "bad argument list (format 'l')"
+chr('') -> TypeError: "bad argument list (format 'l')"
+chr('ab') -> TypeError: "bad argument list (format 'l')"
+chr('x') -> TypeError: "bad argument list (format 'l')"
+chr(()) -> TypeError: "bad argument list (format 'l')"
+chr((1, 2)) -> TypeError: "bad argument list (format 'l')"
+chr([]) -> TypeError: "bad argument list (format 'l')"
+chr([1, 2]) -> TypeError: "bad argument list (format 'l')"
+chr({}) -> TypeError: "bad argument list (format 'l')"
+chr({'a': 1}) -> TypeError: "bad argument list (format 'l')"
+chr(None) -> TypeError: "bad argument list (format 'l')"
+ord(0) -> TypeError: "bad argument list (format 's#')"
+ord(1) -> TypeError: "bad argument list (format 's#')"
+ord(-7) -> TypeError: "bad argument list (format 's#')"
+ord(7) -> TypeError: "bad argument list (format 's#')"
+ord(3) -> TypeError: "bad argument list (format 's#')"
+ord(0L) -> TypeError: "bad argument list (format 's#')"
+ord(7L) -> TypeError: "bad argument list (format 's#')"
+ord(-3L) -> TypeError: "bad argument list (format 's#')"
+ord(12345678901234567890L) -> TypeError: "bad argument list (format 's#')"
+ord(0.0) -> TypeError: "bad argument list (format 's#')"
+ord(2.5) -> TypeError: "bad argument list (format 's#')"
+ord(-0.5) -> TypeError: "bad argument list (format 's#')"
+ord('') -> ValueError: 'ord() arg must have length 1'
+ord('ab') -> ValueError: 'ord() arg must have length 1'
+ord('x') -> 120
+ord(()) -> TypeError: "bad argument list (format 's#')"
+ord((1, 2)) -> TypeError: "bad argument list (format 's#')"
+ord([]) -> TypeError: "bad argument list (format 's#')"
+ord([1, 2]) -> TypeError: "bad argument list (format 's#')"
+ord({}) -> TypeError: "bad argument list (format 's#')"
+ord({'a': 1}) -> TypeError: "bad argument list (format 's#')"
+ord(None) -> TypeError: "bad argument list (format 's#')"

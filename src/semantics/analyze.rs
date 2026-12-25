@@ -108,7 +108,12 @@ pub const BUILTIN_EXCEPTIONS: &[&str] = &[
     "ZeroDivisionError",
 ];
 
-const DYNAMIC_FALLBACK: &[&str] = &["E401", "E402", "E403", "E404", "E405", "E310", "E410"];
+/// E308 and E309 are here because 1.0.1 raises `NameError` at run time,
+/// which a program may catch: dynamic mode compiles them to that error,
+/// with a warning.
+const DYNAMIC_FALLBACK: &[&str] = &[
+    "E401", "E402", "E403", "E404", "E405", "E310", "E410", "E308", "E309",
+];
 
 /// Analyzes a parsed module in the given mode (decision D27).
 pub fn analyze_with<O: Observer>(
@@ -341,6 +346,10 @@ struct Analyzer<'m> {
     /// Each `lambda` (by the address of its definition in the tree) and the
     /// index of the function it is registered as.
     lambda_index: HashMap<*const ast::FuncDef, usize>,
+    /// Dynamic mode: a `def` that binds a variable when it runs (D50): a
+    /// function defined twice, inside a block or inside a function, or
+    /// whose name is also assigned. Registered as `name.defN`.
+    lifted: HashMap<*const ast::FuncDef, usize>,
 }
 
 fn is_const_true(e: &tir::Expr) -> bool {
@@ -377,6 +386,7 @@ impl<'m> Analyzer<'m> {
             module_aliases: HashSet::new(),
             from_names: HashMap::new(),
             lambda_index: HashMap::new(),
+            lifted: HashMap::new(),
         }
     }
 
@@ -611,9 +621,41 @@ impl<'m> Analyzer<'m> {
 
     fn collect(&mut self) {
         let module = self.module;
+        // Dynamic mode: which module-level `def`s are plain functions and
+        // which bind a variable (D50).
+        let mut static_defs: HashSet<*const ast::FuncDef> = HashSet::new();
+        if self.dynamic {
+            let mut all = Vec::new();
+            defs_in_block(&module.body, &mut all);
+            let mut assigned = Vec::new();
+            collect_assigned(&module.body, &mut assigned);
+            let mut declared = HashSet::new();
+            globals_declared(&module.body, &mut declared);
+            for stmt in &module.body {
+                if let ast::StmtKind::FuncDef(def) = &stmt.kind {
+                    let name = &def.name.id;
+                    if all.iter().filter(|d| d.name.id == *name).count() == 1
+                        && !assigned.iter().any(|n| n.id == *name)
+                        && !declared.contains(name)
+                    {
+                        static_defs.insert(def as *const ast::FuncDef);
+                    }
+                }
+            }
+            for def in all {
+                if !static_defs.contains(&(def as *const ast::FuncDef)) {
+                    self.lift_def(def);
+                }
+            }
+        }
         // Functions.
         for stmt in &module.body {
             match &stmt.kind {
+                ast::StmtKind::FuncDef(def) if self.dynamic => {
+                    if static_defs.contains(&(def as *const ast::FuncDef)) {
+                        self.register_function(def);
+                    }
+                }
                 ast::StmtKind::FuncDef(def) => self.register_function(def),
                 ast::StmtKind::ClassDef(class) => self.register_class(class),
                 ast::StmtKind::Import { .. } | ast::StmtKind::FromImport { .. } => {
@@ -628,9 +670,20 @@ impl<'m> Analyzer<'m> {
                 _ => {}
             }
         }
-        for i in 0..self.funcs.len() {
+        // Inside functions (and the functions defined there, as they are
+        // added): in dynamic mode every `def` binds a local variable.
+        let mut i = 0;
+        while i < self.funcs.len() {
             let body = &self.funcs[i].def.body;
+            if self.dynamic {
+                let mut inner = Vec::new();
+                defs_in_block(body, &mut inner);
+                for def in inner {
+                    self.lift_def(def);
+                }
+            }
             self.reject_nested_defs(body, false);
+            i += 1;
         }
         // Lambdas, anywhere: each is a function of its own.
         let mut lambdas = Vec::new();
@@ -645,6 +698,7 @@ impl<'m> Analyzer<'m> {
         // Module variables: names assigned at module level, in order.
         let mut names = Vec::new();
         collect_assigned(&module.body, &mut names);
+        self.add_lifted_names(&module.body, &mut names);
         for name in names {
             self.add_module_var(&name.id, name.span);
         }
@@ -676,6 +730,32 @@ impl<'m> Analyzer<'m> {
         }
     }
 
+    /// The names that a block's lifted `def`s bind, after its assigned names.
+    fn add_lifted_names(&self, stmts: &'m [ast::Stmt], names: &mut Vec<ast::Name>) {
+        let mut defs = Vec::new();
+        defs_in_block(stmts, &mut defs);
+        for def in defs {
+            if self.lifted.contains_key(&(def as *const ast::FuncDef))
+                && !names.iter().any(|n| n.id == def.name.id)
+            {
+                names.push(def.name.clone());
+            }
+        }
+    }
+
+    /// A `def` that binds a variable when it runs (D50).
+    fn lift_def(&mut self, def: &'m ast::FuncDef) {
+        if self.lifted.contains_key(&(def as *const ast::FuncDef)) {
+            return;
+        }
+        let index = self.funcs.len();
+        let qual = format!("{}.def{}", def.name.id, self.lifted.len() + 1);
+        self.register_def(def, None, Some(qual));
+        if self.funcs.len() > index {
+            self.lifted.insert(def as *const ast::FuncDef, index);
+        }
+    }
+
     fn register_function(&mut self, def: &'m ast::FuncDef) {
         self.register_def(def, None, None);
     }
@@ -691,11 +771,15 @@ impl<'m> Analyzer<'m> {
         };
         let name = &qual;
         if self.func_index.contains_key(name) {
-            self.error(
-                "E301",
-                format!("function `{name}` is defined twice"),
-                def.name.span,
-            );
+            if class.is_none() && !self.dynamic {
+                self.needs_dynamic("a function defined twice", def.name.span);
+            } else {
+                self.error(
+                    "E301",
+                    format!("function `{name}` is defined twice"),
+                    def.name.span,
+                );
+            }
             return;
         }
         if let Some(reason) = self.reserved_reason(name).filter(|_| class.is_none()) {
@@ -821,22 +905,17 @@ impl<'m> Analyzer<'m> {
     fn reject_nested_defs(&mut self, stmts: &[ast::Stmt], conditional: bool) {
         for stmt in stmts {
             match &stmt.kind {
+                // Dynamic mode lifts them (D50); typed mode cannot.
+                ast::StmtKind::FuncDef(_) if self.dynamic => {}
                 ast::StmtKind::FuncDef(def) => {
-                    if conditional {
-                        self.unsupported(
-                            "conditional function definitions",
-                            "E522",
-                            def.header,
-                            "define functions at the top level of the module",
-                        );
-                    } else {
-                        self.unsupported(
-                            "nested function definitions",
-                            "E523",
-                            def.header,
-                            "define functions at the top level of the module",
-                        );
-                    }
+                    self.needs_dynamic(
+                        if conditional {
+                            "conditional function definitions"
+                        } else {
+                            "nested function definitions"
+                        },
+                        def.header,
+                    );
                 }
                 ast::StmtKind::Import { .. } | ast::StmtKind::FromImport { .. } => {
                     self.register_import(stmt);
@@ -891,11 +970,8 @@ impl<'m> Analyzer<'m> {
             return;
         }
         if self.func_index.contains_key(name) {
-            self.error(
-                "E305",
-                format!("cannot assign to `{name}`: it is a function"),
-                span,
-            );
+            // Dynamic mode lifts a `def` whose name is assigned (D50).
+            self.needs_dynamic("assigning to a function's name", span);
             return;
         }
         if let Some(reason) = self.reserved_reason(name) {
@@ -931,6 +1007,7 @@ impl<'m> Analyzer<'m> {
         // Assigned names are locals unless declared global.
         let mut assigned = Vec::new();
         collect_assigned(&def.body, &mut assigned);
+        self.add_lifted_names(&def.body, &mut assigned);
         for name in assigned {
             if globals.contains(&name.id) {
                 self.add_module_var(&name.id, name.span);
@@ -940,12 +1017,8 @@ impl<'m> Analyzer<'m> {
             if params.contains(&name.id) || self.funcs[index].local_index.contains_key(&name.id) {
                 continue;
             }
-            if self.func_index.contains_key(&name.id) {
-                self.error(
-                    "E305",
-                    format!("cannot assign to `{}`: it is a function", name.id),
-                    name.span,
-                );
+            if self.func_index.contains_key(&name.id) && !self.dynamic {
+                self.needs_dynamic("a local variable named like a function", name.span);
                 continue;
             }
             if let Some(reason) = self.reserved_reason(&name.id) {
@@ -1072,7 +1145,9 @@ impl<'m> Analyzer<'m> {
         let module = self.module;
         let mut out = Vec::new();
         for stmt in &module.body {
-            if let ast::StmtKind::FuncDef(def) = &stmt.kind {
+            if let ast::StmtKind::FuncDef(def) = &stmt.kind
+                && !self.lifted.contains_key(&(def as *const ast::FuncDef))
+            {
                 self.defined_functions.insert(def.name.id.clone());
                 continue;
             }
@@ -1410,7 +1485,26 @@ impl<'m> Analyzer<'m> {
                 }
                 tir::StmtKind::Del { targets: lowered }
             }
-            ast::StmtKind::FuncDef(_) => return None,
+            ast::StmtKind::FuncDef(def) => {
+                let &index = self.lifted.get(&(def as *const ast::FuncDef))?;
+                let slot = self.new_slot();
+                let value = self.mk(
+                    tir::ExprKind::FuncRef {
+                        index,
+                        name: def.name.id.clone(),
+                    },
+                    slot,
+                    def.header,
+                );
+                let target = ast::Target::Name {
+                    name: def.name.clone(),
+                };
+                let target = self.lower_target(&target, &value, ctx)?;
+                tir::StmtKind::Assign {
+                    targets: vec![target],
+                    value,
+                }
+            }
             ast::StmtKind::Import { names } => {
                 if !self.dynamic {
                     if let Some(n) = names.first() {
@@ -2347,6 +2441,18 @@ impl<'m> Analyzer<'m> {
                 span,
                 "map, filter, reduce, apply, eval, input and Rust bindings can only be called",
             );
+        } else if self.dynamic && id != "True" && id != "False" {
+            // True and False stay errors: they mark a program written for
+            // a later Python, which 1.0.1 would stop with a NameError.
+            self.diags.push(
+                Diagnostic::warning(
+                    "W308",
+                    format!("name `{id}` is not defined"),
+                    span,
+                )
+                .with_note("reading it raises NameError at run time, as in Python 1.0.1"),
+            );
+            return self.mk(tir::ExprKind::NameError { name: id.to_string() }, slot, span);
         } else {
             let mut d = Diagnostic::error("E308", format!("name `{id}` is not defined"), span);
             if let Ctx::Function(i) = ctx
@@ -2416,6 +2522,18 @@ impl<'m> Analyzer<'m> {
             );
         }
         if let Some(&index) = self.func_index.get(name) {
+            if ctx == Ctx::Module && !self.defined_functions.contains(name) && self.dynamic {
+                self.diags.push(
+                    Diagnostic::warning(
+                        "W309",
+                        format!("`{name}` is called before its `def` statement runs"),
+                        func.span,
+                    )
+                    .with_note("the call raises NameError at run time, as in Python 1.0.1"),
+                );
+                let slot = self.new_slot();
+                return self.mk(tir::ExprKind::NameError { name: name.to_string() }, slot, span);
+            }
             if ctx == Ctx::Module && !self.defined_functions.contains(name) {
                 self.error(
                     "E309",
@@ -2442,6 +2560,27 @@ impl<'m> Analyzer<'m> {
                     );
                 }
             } else if params.len() != lowered.len() {
+                if self.dynamic {
+                    // [1.0.1] `TypeError: arg count mismatch` at run time.
+                    let callee_slot = self.new_slot();
+                    let callee = self.mk(
+                        tir::ExprKind::FuncRef {
+                            index,
+                            name: name.to_string(),
+                        },
+                        callee_slot,
+                        func.span,
+                    );
+                    let slot = self.new_slot();
+                    return self.mk(
+                        tir::ExprKind::CallValue {
+                            callee: Box::new(callee),
+                            args: lowered,
+                        },
+                        slot,
+                        span,
+                    );
+                }
                 arity_error(self, params.len());
             } else {
                 for (i, (arg, (pname, pslot))) in lowered.iter().zip(params.iter()).enumerate() {
@@ -2500,6 +2639,28 @@ impl<'m> Analyzer<'m> {
             }
             let arity = builtin.arity();
             let arity_ok = arity.contains(&lowered.len());
+            if !arity_ok && self.dynamic && !builtin.calls_functions() {
+                // [1.0.1] a built-in gets its arguments as one object: with
+                // more than one they are a tuple, so `len(1, 2)` is 2 and
+                // `abs(1, 2)` a TypeError at run time, never a compile error.
+                let callee_slot = self.new_slot();
+                let callee = self.mk(
+                    tir::ExprKind::BuiltinRef {
+                        name: name.to_string(),
+                    },
+                    callee_slot,
+                    func.span,
+                );
+                let slot = self.new_slot();
+                return self.mk(
+                    tir::ExprKind::CallValue {
+                        callee: Box::new(callee),
+                        args: lowered,
+                    },
+                    slot,
+                    span,
+                );
+            }
             if !arity_ok {
                 if *arity.end() == usize::MAX {
                     self.error(
@@ -2675,6 +2836,14 @@ impl<'m> Analyzer<'m> {
             );
             let slot = self.new_slot();
             return self.mk(tir::ExprKind::NoneValue, slot, span);
+        }
+        if self.dynamic && self.bindings.get(name).is_none() {
+            self.diags.push(
+                Diagnostic::warning("W308", format!("function `{name}` is not defined"), func.span)
+                    .with_note("calling it raises NameError at run time, as in Python 1.0.1"),
+            );
+            let slot = self.new_slot();
+            return self.mk(tir::ExprKind::NameError { name: name.to_string() }, slot, span);
         }
         let mut d = Diagnostic::error(
             "E308",
@@ -3252,6 +3421,14 @@ impl<'m> Analyzer<'m> {
             body,
             bindings,
             crates,
+            warnings: self
+                .diags
+                .clone()
+                .sorted()
+                .iter()
+                .filter(|d| d.severity == crate::diagnostics::Severity::Warning)
+                .cloned()
+                .collect(),
         }
     }
 
@@ -4206,5 +4383,84 @@ fn lambdas_in_expr<'m>(e: &'m ast::Expr, out: &mut Vec<&'m ast::FuncDef>) {
     }
     for c in e.children() {
         lambdas_in_expr(c, out);
+    }
+}
+
+/// The `def` statements of a block, in blocks inside it too (`if`,
+/// `while`, `for`, `try`), but not inside functions or classes.
+fn defs_in_block<'a>(stmts: &'a [ast::Stmt], out: &mut Vec<&'a ast::FuncDef>) {
+    for s in stmts {
+        match &s.kind {
+            ast::StmtKind::FuncDef(def) => out.push(def),
+            ast::StmtKind::If { branches, orelse } => {
+                for (_, b) in branches {
+                    defs_in_block(b, out);
+                }
+                if let Some(b) = orelse {
+                    defs_in_block(b, out);
+                }
+            }
+            ast::StmtKind::While { body, orelse, .. } | ast::StmtKind::For { body, orelse, .. } => {
+                defs_in_block(body, out);
+                if let Some(b) = orelse {
+                    defs_in_block(b, out);
+                }
+            }
+            ast::StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                defs_in_block(body, out);
+                for h in handlers {
+                    defs_in_block(&h.body, out);
+                }
+                if let Some(b) = finally {
+                    defs_in_block(b, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Names declared `global` anywhere inside the functions of a block.
+fn globals_declared(stmts: &[ast::Stmt], out: &mut HashSet<String>) {
+    for s in stmts {
+        match &s.kind {
+            ast::StmtKind::Global { names } => {
+                out.extend(names.iter().map(|n| n.id.clone()));
+            }
+            ast::StmtKind::FuncDef(def) => globals_declared(&def.body, out),
+            ast::StmtKind::ClassDef(class) => globals_declared(&class.body, out),
+            ast::StmtKind::If { branches, orelse } => {
+                for (_, b) in branches {
+                    globals_declared(b, out);
+                }
+                if let Some(b) = orelse {
+                    globals_declared(b, out);
+                }
+            }
+            ast::StmtKind::While { body, orelse, .. } | ast::StmtKind::For { body, orelse, .. } => {
+                globals_declared(body, out);
+                if let Some(b) = orelse {
+                    globals_declared(b, out);
+                }
+            }
+            ast::StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                globals_declared(body, out);
+                for h in handlers {
+                    globals_declared(&h.body, out);
+                }
+                if let Some(b) = finally {
+                    globals_declared(b, out);
+                }
+            }
+            _ => {}
+        }
     }
 }

@@ -28,7 +28,7 @@ impl<'a> Gen<'a> {
                 let v = self.d_hoisted(value);
                 if self.has_classes {
                     self.w.line(&format!(
-                        "if !matches!({v}, Value::None) {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.expr_repr_text(&r); }}"
+                        "if pv::has_xrange(&{v}) {{ cx.out.expr_value(&{v}); }} else if !matches!({v}, Value::None) {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.expr_repr_text(&r); }}"
                     ));
                 } else {
                     self.w.line(&format!("cx.out.expr_value(&{v});"));
@@ -85,7 +85,7 @@ impl<'a> Gen<'a> {
                     let v = self.d_hoisted(item);
                     if self.has_classes {
                         self.w.line(&format!(
-                            "if let Value::Str(s) = &{v} {{ cx.out.item_str(s); }} else {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.item_repr_text(&r); }}"
+                            "if let Value::Str(s) = &{v} {{ cx.out.item_str(s); }} else if pv::has_xrange(&{v}) {{ cx.out.item_value(&{v}); }} else {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.item_repr_text(&r); }}"
                         ));
                     } else {
                         self.w.line(&format!("cx.out.item_value(&{v});"));
@@ -1145,7 +1145,7 @@ impl<'a> Gen<'a> {
                         let sign = if *builtin == Builtin::Min { -1 } else { 1 };
                         format!("pv::min_max(&{arg}, {sign}, {line})?")
                     }
-                    Builtin::Xrange => format!("pv::range(&[{}], {line})?", vals.join(", ")),
+                    Builtin::Xrange => format!("pv::xrange(&[{}], {line})?", vals.join(", ")),
                     Builtin::Hash => format!("pv::hash(&{}, {line})?", vals[0]),
                     Builtin::Id => format!("pv::id(&{}, {line})?", vals[0]),
                     Builtin::Coerce => {
@@ -1297,6 +1297,9 @@ impl<'a> Gen<'a> {
                 format!("Value::Func(pv::FuncObj::new({index}, {name:?}))")
             }
             ExprKind::BuiltinRef { name } => format!("Value::builtin({name:?})"),
+            ExprKind::NameError { name } => {
+                format!("pv::name_error({name:?}, {})?", e.span.line)
+            }
             ExprKind::CallValue { callee, args } => {
                 let f = self.d_value(callee);
                 let mut lets = format!("let pyx_f = {f}; ");
