@@ -102,9 +102,9 @@ fn module_errors_are_reported() {
         .unwrap_or_default()
     };
     assert!(compile("import nothere\n", vec![]).contains(&"E528"));
-    assert!(
-        compile("import a\n", vec![("a", "import b\n"), ("b", "import a\n")]).contains(&"E530")
-    );
+    // [1.0.1] an import cycle is allowed: the importer sees the part of the
+    // module already run (0.12.0, E530 retired).
+    assert!(compile("import a\n", vec![("a", "import b\n"), ("b", "import a\n")]).is_empty());
     assert!(compile("import bad\n", vec![("bad", "x = = 1\n")]).contains(&"E531"));
     assert!(compile("from a import zz\n", vec![("a", "x = 1\n")]).contains(&"E529"));
 }

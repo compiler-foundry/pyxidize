@@ -116,7 +116,7 @@ fn bound_builtin_methods() {
     );
     assert_eq!(
         out,
-        "[0, 1, 2, 3] ['append', 'count', 'index', 'insert', 'remove', 'reverse', 'sort']\n['a'] ['has_key', 'items', 'keys', 'values']\n[0, 3] 0 1\nTypeError: object has read-only attributes\nTypeError: attribute-less object\n<built-in function len>\n"
+        "[0, 1, 2, 3] ['append', 'count', 'index', 'insert', 'remove', 'reverse', 'sort']\n['a'] ['has_key', 'items', 'keys', 'values']\n[0, 3] 0 1\nTypeError: object has read-only attributes\nTypeError: attribute-less object\n<built-in function __builtin__.len>\n"
     );
 }
 

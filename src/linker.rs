@@ -57,8 +57,7 @@ pub fn link(module: ast::Module, loader: &dyn ModuleLoader) -> Result<ast::Modul
     if l.diags.has_errors() {
         return Err(l.diags);
     }
-    let mut done = HashSet::new();
-    let body = l.expand(body, &mut done);
+    let body = l.assemble(body);
     Ok(ast::Module { body, ..module })
 }
 
@@ -66,51 +65,120 @@ fn is_user_module(name: &str) -> bool {
     !modules::is_builtin_module(name)
 }
 
-/// Moves imports of the program's own modules found inside functions and
-/// blocks to the top of the body (D43): the module's code then runs when
-/// the importing module starts, where 1.0.1 runs it when the import
-/// statement is first reached.
-fn hoist_nested_imports(mut body: Vec<Stmt>) -> Vec<Stmt> {
-    fn walk(stmts: &mut [Stmt], out: &mut Vec<Stmt>) {
-        for s in stmts.iter_mut() {
-            match &mut s.kind {
-                StmtKind::Import { names } if names.iter().any(|n| is_user_module(&n.id)) => {
-                    let (user, builtin): (Vec<_>, Vec<_>) =
-                        names.drain(..).partition(|n| is_user_module(&n.id));
-                    out.push(Stmt {
-                        kind: StmtKind::Import { names: user },
-                        span: s.span,
-                    });
-                    if builtin.is_empty() {
-                        s.kind = StmtKind::Pass;
-                    } else {
-                        *names = builtin;
+/// Every import statement of a body, inside functions, classes and blocks
+/// too: the modules they name are loaded, and their names are visible to
+/// the whole module (D43). The statements stay where they are; each runs
+/// its module's code when it is reached (0.12.0).
+fn all_imports(body: &[Stmt]) -> Vec<Stmt> {
+    fn walk(stmts: &[Stmt], out: &mut Vec<Stmt>) {
+        for s in stmts {
+            match &s.kind {
+                StmtKind::Import { .. } | StmtKind::FromImport { .. } => out.push(s.clone()),
+                StmtKind::FuncDef(def) => walk(&def.body, out),
+                StmtKind::ClassDef(class) => walk(&class.body, out),
+                StmtKind::If { branches, orelse } => {
+                    for (_, b) in branches {
+                        walk(b, out);
+                    }
+                    if let Some(b) = orelse {
+                        walk(b, out);
                     }
                 }
-                StmtKind::FromImport { module, .. } if is_user_module(&module.id) => {
-                    let kind = std::mem::replace(&mut s.kind, StmtKind::Pass);
-                    out.push(Stmt { kind, span: s.span });
+                StmtKind::While { body, orelse, .. } | StmtKind::For { body, orelse, .. } => {
+                    walk(body, out);
+                    if let Some(b) = orelse {
+                        walk(b, out);
+                    }
                 }
-                _ => nested(s, out),
+                StmtKind::Try {
+                    body,
+                    handlers,
+                    finally,
+                } => {
+                    walk(body, out);
+                    for h in handlers {
+                        walk(&h.body, out);
+                    }
+                    if let Some(b) = finally {
+                        walk(b, out);
+                    }
+                }
+                _ => {}
             }
         }
     }
-    fn nested(s: &mut Stmt, out: &mut Vec<Stmt>) {
+    let mut out = Vec::new();
+    walk(body, &mut out);
+    out
+}
+
+/// A name expression at a span.
+fn name_expr(id: &str, span: Span) -> Expr {
+    Expr {
+        kind: ExprKind::Name { id: id.to_string() },
+        span,
+    }
+}
+
+/// `m.__import__()` as a statement: runs module `m`'s code the first time.
+fn import_call(m: &str, span: Span) -> Stmt {
+    Stmt {
+        kind: StmtKind::Expr {
+            value: Expr {
+                kind: ExprKind::Call {
+                    func: ast::Name {
+                        id: format!("{m}.__import__"),
+                        span,
+                    },
+                    args: Vec::new(),
+                },
+                span,
+            },
+        },
+        span,
+    }
+}
+
+/// Replaces each import of a module of our own, anywhere in a body, with
+/// the call that runs the module's code the first time it is reached.
+fn replace_imports(stmts: Vec<Stmt>) -> Vec<Stmt> {
+    let mut out = Vec::new();
+    for mut s in stmts {
         match &mut s.kind {
-            StmtKind::FuncDef(def) => walk(&mut def.body, out),
-            StmtKind::ClassDef(class) => walk(&mut class.body, out),
+            StmtKind::Import { names } if names.iter().any(|n| is_user_module(&n.id)) => {
+                let (user, builtin): (Vec<_>, Vec<_>) =
+                    names.drain(..).partition(|n| is_user_module(&n.id));
+                for n in &user {
+                    out.push(import_call(&n.id, s.span));
+                }
+                if !builtin.is_empty() {
+                    out.push(Stmt {
+                        kind: StmtKind::Import { names: builtin },
+                        span: s.span,
+                    });
+                }
+                continue;
+            }
+            StmtKind::FromImport { module, .. } if is_user_module(&module.id) => {
+                out.push(import_call(&module.id, s.span));
+                continue;
+            }
+            StmtKind::FuncDef(def) => def.body = replace_imports(std::mem::take(&mut def.body)),
+            StmtKind::ClassDef(class) => {
+                class.body = replace_imports(std::mem::take(&mut class.body))
+            }
             StmtKind::If { branches, orelse } => {
-                for (_, b) in branches {
-                    walk(b, out);
+                for (_, b) in branches.iter_mut() {
+                    *b = replace_imports(std::mem::take(b));
                 }
                 if let Some(b) = orelse {
-                    walk(b, out);
+                    *b = replace_imports(std::mem::take(b));
                 }
             }
             StmtKind::While { body, orelse, .. } | StmtKind::For { body, orelse, .. } => {
-                walk(body, out);
+                *body = replace_imports(std::mem::take(body));
                 if let Some(b) = orelse {
-                    walk(b, out);
+                    *b = replace_imports(std::mem::take(b));
                 }
             }
             StmtKind::Try {
@@ -118,26 +186,125 @@ fn hoist_nested_imports(mut body: Vec<Stmt>) -> Vec<Stmt> {
                 handlers,
                 finally,
             } => {
-                walk(body, out);
-                for h in handlers {
-                    walk(&mut h.body, out);
+                *body = replace_imports(std::mem::take(body));
+                for h in handlers.iter_mut() {
+                    h.body = replace_imports(std::mem::take(&mut h.body));
                 }
                 if let Some(b) = finally {
-                    walk(b, out);
+                    *b = replace_imports(std::mem::take(b));
+                }
+            }
+            _ => {}
+        }
+        out.push(s);
+    }
+    out
+}
+
+/// The names a module's top level binds (renamed, `m.x`), in blocks too.
+fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
+    let add = |n: &str, out: &mut Vec<String>| {
+        if !out.iter().any(|x| x == n) {
+            out.push(n.to_string());
+        }
+    };
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Assign { targets, .. } | StmtKind::Del { targets } => {
+                for t in targets {
+                    for n in t.names() {
+                        add(&n.id, out);
+                    }
+                }
+            }
+            StmtKind::FuncDef(def) => add(&def.name.id, out),
+            StmtKind::ClassDef(c) => add(&c.name.id, out),
+            StmtKind::For {
+                target,
+                body,
+                orelse,
+                ..
+            } => {
+                for n in target.names() {
+                    add(&n.id, out);
+                }
+                bound_names(body, out);
+                if let Some(b) = orelse {
+                    bound_names(b, out);
+                }
+            }
+            StmtKind::If { branches, orelse } => {
+                for (_, b) in branches {
+                    bound_names(b, out);
+                }
+                if let Some(b) = orelse {
+                    bound_names(b, out);
+                }
+            }
+            StmtKind::While { body, orelse, .. } => {
+                bound_names(body, out);
+                if let Some(b) = orelse {
+                    bound_names(b, out);
+                }
+            }
+            StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                bound_names(body, out);
+                for h in handlers {
+                    for n in h.target.iter().flat_map(|t| t.names()) {
+                        add(&n.id, out);
+                    }
+                    bound_names(&h.body, out);
+                }
+                if let Some(b) = finally {
+                    bound_names(b, out);
                 }
             }
             _ => {}
         }
     }
-    let mut hoisted = Vec::new();
-    for s in body.iter_mut() {
-        nested(s, &mut hoisted);
+}
+
+/// Names declared `global` inside a body's functions.
+fn declared_global(stmts: &[Stmt], out: &mut HashSet<String>) {
+    for s in stmts {
+        match &s.kind {
+            StmtKind::Global { names } => out.extend(names.iter().map(|n| n.id.clone())),
+            StmtKind::FuncDef(def) => declared_global(&def.body, out),
+            StmtKind::ClassDef(c) => declared_global(&c.body, out),
+            StmtKind::If { branches, orelse } => {
+                for (_, b) in branches {
+                    declared_global(b, out);
+                }
+                if let Some(b) = orelse {
+                    declared_global(b, out);
+                }
+            }
+            StmtKind::While { body, orelse, .. } | StmtKind::For { body, orelse, .. } => {
+                declared_global(body, out);
+                if let Some(b) = orelse {
+                    declared_global(b, out);
+                }
+            }
+            StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                declared_global(body, out);
+                for h in handlers {
+                    declared_global(&h.body, out);
+                }
+                if let Some(b) = finally {
+                    declared_global(b, out);
+                }
+            }
+            _ => {}
+        }
     }
-    if hoisted.is_empty() {
-        return body;
-    }
-    hoisted.extend(body);
-    hoisted
 }
 
 impl Linker<'_> {
@@ -145,11 +312,10 @@ impl Linker<'_> {
     /// top-level names when it is the module `own`, and the importer's view
     /// of each imported module.
     fn link_body(&mut self, body: Vec<Stmt>, own: Option<&str>) -> Vec<Stmt> {
-        let body = hoist_nested_imports(body);
         // 1. Load every imported module of our own.
         let mut aliases: HashSet<String> = HashSet::new();
         let mut names: HashMap<String, String> = HashMap::new();
-        for s in &body {
+        for s in &all_imports(&body) {
             match &s.kind {
                 StmtKind::Import { names: ns } => {
                     for n in ns {
@@ -205,48 +371,193 @@ impl Linker<'_> {
         body
     }
 
-    /// Replaces each import of a module of our own with the module's code,
-    /// the first time it is imported (as 1.0.1 runs a module once).
-    fn expand(&self, body: Vec<Stmt>, done: &mut HashSet<String>) -> Vec<Stmt> {
-        let mut out = Vec::new();
-        for s in body {
-            let mods: Vec<String> = match &s.kind {
-                StmtKind::Import { names } => names
-                    .iter()
-                    .filter(|n| is_user_module(&n.id))
-                    .map(|n| n.id.clone())
-                    .collect(),
-                StmtKind::FromImport { module, .. } if is_user_module(&module.id) => {
-                    vec![module.id.clone()]
-                }
-                _ => {
-                    out.push(s);
-                    continue;
-                }
-            };
-            for m in mods {
-                if done.insert(m.clone())
-                    && let Some(b) = self.cache.get(&m)
-                {
-                    let code = self.expand(b.clone(), done);
-                    out.extend(code);
+    /// The whole program (0.12.0): for each module of our own, a flag
+    /// `m.__loaded__`, its plain functions, its other top-level code as the
+    /// function `m.__body__` (whose names are global), and `m.__import__`,
+    /// which runs that code the first time; then the program, where each
+    /// import of a module of our own calls `m.__import__()` when reached,
+    /// as 1.0.1 runs a module's code at its first import. A module that
+    /// imports itself, or one being imported, sees the part already run.
+    fn assemble(&self, body: Vec<Stmt>) -> Vec<Stmt> {
+        let mut prelude = Vec::new();
+        let mut functions = Vec::new();
+        let mut mods: Vec<&String> = self.cache.keys().collect();
+        mods.sort();
+        for m in mods {
+            let mbody = self.cache[m].clone();
+            let span = mbody.first().map(|s| s.span).unwrap_or_default();
+            let flag = format!("{m}.__loaded__");
+            prelude.push(Stmt {
+                kind: StmtKind::Assign {
+                    targets: vec![Target::Name {
+                        name: ast::Name {
+                            id: flag.clone(),
+                            span,
+                        },
+                    }],
+                    value: Expr {
+                        kind: ExprKind::Int { value: 0 },
+                        span,
+                    },
+                },
+                span,
+            });
+            // A function defined once at the top level, whose name nothing
+            // in the module assigns, stays a plain function.
+            let mut all_defs: Vec<String> = Vec::new();
+            fn defs(stmts: &[Stmt], out: &mut Vec<String>) {
+                for s in stmts {
+                    match &s.kind {
+                        StmtKind::FuncDef(d) => out.push(d.name.id.clone()),
+                        StmtKind::If { branches, orelse } => {
+                            for (_, b) in branches {
+                                defs(b, out);
+                            }
+                            if let Some(b) = orelse {
+                                defs(b, out);
+                            }
+                        }
+                        StmtKind::While { body, orelse, .. }
+                        | StmtKind::For { body, orelse, .. } => {
+                            defs(body, out);
+                            if let Some(b) = orelse {
+                                defs(b, out);
+                            }
+                        }
+                        StmtKind::Try {
+                            body,
+                            handlers,
+                            finally,
+                        } => {
+                            defs(body, out);
+                            for h in handlers {
+                                defs(&h.body, out);
+                            }
+                            if let Some(b) = finally {
+                                defs(b, out);
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
-            // Built-in modules in the same statement stay.
-            if let StmtKind::Import { names } = &s.kind {
-                let builtin: Vec<ast::Name> = names
+            defs(&mbody, &mut all_defs);
+            let mut declared = HashSet::new();
+            declared_global(&mbody, &mut declared);
+            let mut assigned = Vec::new();
+            bound_names(
+                &mbody
                     .iter()
-                    .filter(|n| !is_user_module(&n.id))
+                    .filter(|s| !matches!(s.kind, StmtKind::FuncDef(_)))
                     .cloned()
-                    .collect();
-                if !builtin.is_empty() {
-                    out.push(Stmt {
-                        kind: StmtKind::Import { names: builtin },
-                        span: s.span,
-                    });
+                    .collect::<Vec<_>>(),
+                &mut assigned,
+            );
+            let mut rest = Vec::new();
+            for s in mbody {
+                if let StmtKind::FuncDef(d) = &s.kind {
+                    let n = &d.name.id;
+                    if all_defs.iter().filter(|x| *x == n).count() == 1
+                        && !assigned.contains(n)
+                        && !declared.contains(n)
+                    {
+                        functions.push(s);
+                        continue;
+                    }
                 }
+                rest.push(s);
             }
+            let mut names = Vec::new();
+            bound_names(&rest, &mut names);
+            let mut fbody = Vec::new();
+            if !names.is_empty() {
+                fbody.push(Stmt {
+                    kind: StmtKind::Global {
+                        names: names
+                            .iter()
+                            .map(|n| ast::Name {
+                                id: n.clone(),
+                                span,
+                            })
+                            .collect(),
+                    },
+                    span,
+                });
+            }
+            fbody.extend(rest);
+            if fbody.is_empty() {
+                fbody.push(Stmt {
+                    kind: StmtKind::Pass,
+                    span,
+                });
+            }
+            let def = |name: String, body: Vec<Stmt>| Stmt {
+                kind: StmtKind::FuncDef(ast::FuncDef {
+                    name: ast::Name { id: name, span },
+                    params: Vec::new(),
+                    varargs: false,
+                    body,
+                    header: span,
+                }),
+                span,
+            };
+            functions.push(def(format!("{m}.__body__"), fbody));
+            let set = Stmt {
+                kind: StmtKind::Assign {
+                    targets: vec![Target::Name {
+                        name: ast::Name {
+                            id: flag.clone(),
+                            span,
+                        },
+                    }],
+                    value: Expr {
+                        kind: ExprKind::Int { value: 1 },
+                        span,
+                    },
+                },
+                span,
+            };
+            let run = Stmt {
+                kind: StmtKind::Expr {
+                    value: Expr {
+                        kind: ExprKind::Call {
+                            func: ast::Name {
+                                id: format!("{m}.__body__"),
+                                span,
+                            },
+                            args: Vec::new(),
+                        },
+                        span,
+                    },
+                },
+                span,
+            };
+            let guard = Stmt {
+                kind: StmtKind::If {
+                    branches: vec![(
+                        Expr {
+                            kind: ExprKind::Not {
+                                operand: Box::new(name_expr(&flag, span)),
+                            },
+                            span,
+                        },
+                        vec![set, run],
+                    )],
+                    orelse: None,
+                },
+                span,
+            };
+            let global = Stmt {
+                kind: StmtKind::Global {
+                    names: vec![ast::Name { id: flag, span }],
+                },
+                span,
+            };
+            functions.push(def(format!("{m}.__import__"), vec![global, guard]));
         }
+        let mut out = prelude;
+        out.extend(replace_imports(functions));
+        out.extend(replace_imports(body));
         out
     }
 
@@ -255,19 +566,10 @@ impl Linker<'_> {
         if self.cache.contains_key(name) {
             return true;
         }
+        // A module being imported: 1.0.1 gives the importer the part of
+        // it already run (0.12.0; E530 retired).
         if self.stack.iter().any(|m| m == name) {
-            self.diags.push(
-                Diagnostic::error(
-                    "E530",
-                    format!("module `{name}` imports itself (an import cycle)"),
-                    at,
-                )
-                .with_note(format!(
-                    "import chain: {} -> {name}",
-                    self.stack.join(" -> ")
-                )),
-            );
-            return false;
+            return true;
         }
         let Some(source) = self.loader.load(name) else {
             self.diags.push(
@@ -284,6 +586,9 @@ impl Linker<'_> {
                 return false;
             }
         };
+        let mut exported = Vec::new();
+        top_level_names(&parsed.body, &mut exported);
+        self.exports.insert(name.to_string(), exported);
         self.stack.push(name.to_string());
         // Link the module's own imports, check it as a program on its own,
         // then rename it.
@@ -294,7 +599,7 @@ impl Linker<'_> {
             return false;
         }
         let standalone = ast::Module {
-            body: self.expand(linked, &mut HashSet::new()),
+            body: self.assemble(linked),
             ..parsed.clone()
         };
         if let Err(d) = crate::semantics::analyze_with(
@@ -307,9 +612,6 @@ impl Linker<'_> {
             self.module_errors(name, &source, &d, at);
             return false;
         }
-        let mut exported = Vec::new();
-        top_level_names(&parsed.body, &mut exported);
-        self.exports.insert(name.to_string(), exported);
         let body = self.link_body(parsed.body, Some(name));
         self.stack.pop();
         self.cache.insert(name.to_string(), body);

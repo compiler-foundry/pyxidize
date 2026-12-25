@@ -535,7 +535,8 @@ These compile in dynamic mode; in typed mode each is `E410`.
   as an argument, as 1.0.1 programs do.
 - **[1.0.1]** Built-in functions and the functions of `string`, `math` and
   `sys` are values too (`f = len`, `map(string.upper, words)`); they print
-  as `<built-in function len>`. As in 1.0.1's `call_builtin`, a built-in
+  as `<built-in function __builtin__.len>` (since 0.12.0, as in 1.0.1:
+  `strop.upper` for `string.upper`). As in 1.0.1's `call_builtin`, a built-in
   that takes one argument and is given several gets the tuple of them, so
   `map(len, a, b)` measures the pairs. Since 0.11.0 `map`, `filter`,
   `reduce` and `apply` are values too; `eval`, `input` and Rust bindings

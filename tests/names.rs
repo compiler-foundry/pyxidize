@@ -111,3 +111,30 @@ fn global_applies_from_where_it_appears() {
     );
     assert!(r.stderr.ends_with("NameError: undefined local variable\n"), "{}", r.stderr);
 }
+
+#[test]
+fn imports_run_when_reached() {
+    // [1.0.1] import.c: a module's code runs at its first import, when
+    // the statement is reached (inside a function too); a module that
+    // imports itself, or a cycle, sees the part already run.
+    let modules = [
+        ("helper2", "print 'loading helper2'\nv = 7\ndef get(): return v\n"),
+        ("a", "print 'a starts'\nimport b\nx = 1\ndef fa(): return 'fa', b.y\nprint 'a ends'\n"),
+        ("b", "print 'b starts'\nimport a\ny = 2\nimport selfie\nprint 'b ends'\n"),
+        ("selfie", "import selfie\nz = 3\nprint 'selfie', z, __name__\n"),
+    ];
+    let main = "def f():\n    import helper2\n    return helper2.get()\nprint 'start'\nprint f()\nprint f()\n\
+                import a\nprint a.x, a.fa()\nif a.x:\n    import b\nprint b.y\n";
+    let r = build_and_run_with_modules(
+        "names_imports",
+        main,
+        &modules,
+        &pyxidize::bindings::BindingSet::new(),
+    );
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let out = r.stdout;
+    assert_eq!(
+        out,
+        "start\nloading helper2\n7\n7\na starts\nb starts\nselfie 3 selfie\nb ends\na ends\n1 ('fa', 2)\n2\n"
+    );
+}

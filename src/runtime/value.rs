@@ -1995,6 +1995,34 @@ pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
     }
 }
 
+/// The name 1.0.1 gives a built-in function (modsupport.c `initmodule`:
+/// `module.name`): `__builtin__.len`, `strop.upper` for the `string`
+/// functions that 1.0.1's `string.py` takes from `strop`, `posix.listdir`
+/// for `os`'s.
+fn builtin_c_name(b: &str) -> String {
+    match b.split_once('.') {
+        None => format!("__builtin__.{b}"),
+        Some(("string", f))
+            if matches!(
+                f,
+                "index"
+                    | "joinfields"
+                    | "lower"
+                    | "rindex"
+                    | "split"
+                    | "splitfields"
+                    | "strip"
+                    | "swapcase"
+                    | "upper"
+            ) =>
+        {
+            format!("strop.{f}")
+        }
+        Some(("os", f)) if !f.contains('.') => format!("posix.{f}"),
+        Some(_) => b.to_string(),
+    }
+}
+
 /// A name that is not bound where it is read (1.0.1's `NameError`).
 pub fn name_error(name: &str, line: u32) -> PyResult<Value> {
     Err(PyErr::new(ErrorKind::NameError, name, line))
@@ -2472,9 +2500,7 @@ impl Repr for Value {
             // A lambda has no name (`func_repr`).
             Value::Func(f) if f.name.is_empty() => format!("<anonymous function at {:x}>", f.id),
             Value::Func(f) => format!("<function {} at {:x}>", f.name, f.id),
-            Value::Builtin(b) => {
-                format!("<built-in function {}>", b.rsplit('.').next().unwrap_or(b))
-            }
+            Value::Builtin(b) => format!("<built-in function {}>", builtin_c_name(b)),
             Value::Method(m) => format!("<method {}>", m.1.name),
             Value::Type(t) => format!("<type '{t}'>"),
             Value::Module(m) => format!("<module '{m}'>"),
