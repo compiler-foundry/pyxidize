@@ -44,6 +44,7 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
     ("binary.rs", include_str!("../runtime/binary.rs")),
     ("eval.rs", include_str!("../runtime/eval.rs")),
     ("instances.rs", include_str!("../runtime/instances.rs")),
+    ("access.rs", include_str!("../runtime/access.rs")),
 ];
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
@@ -162,6 +163,8 @@ pub fn generate<O: Observer>(
         global_vars: Vec::new(),
         try_frames: Vec::new(),
         in_function: false,
+        fn_module: "__main__".to_string(),
+        module_scope: true,
         has_classes: has_class(&module.body)
             || module.functions.iter().any(|f| has_class(&f.body)),
     };
@@ -489,6 +492,12 @@ struct Gen<'a> {
     try_frames: Vec<usize>,
     /// Inside a function (not the module body).
     in_function: bool,
+    /// The module whose code is being generated: `__main__`, or one of the
+    /// program's own modules (0.13.0, for `access`).
+    fn_module: String,
+    /// Generating a module's top-level code: the program's body or a
+    /// module's `m.__body__` (0.13.0, for `access`).
+    module_scope: bool,
     /// The module defines classes: values are printed through
     /// `pyx_repr`, which calls `__repr__`.
     has_classes: bool,
@@ -796,6 +805,26 @@ impl<'a> Gen<'a> {
             })
             .collect();
         self.in_function = true;
+        let mods = own_modules(self.module);
+        self.fn_module = f
+            .qual_name
+            .split('.')
+            .next()
+            .filter(|m| mods.iter().any(|x| x == m))
+            .unwrap_or("__main__")
+            .to_string();
+        self.module_scope = f.name.ends_with(".__body__");
+        if self.module.uses_access {
+            // The function runs with its module, and with the class it was
+            // found in when called as a method (0.13.0).
+            self.w.line(&format!(
+                "let _pyx_frame = pyxidize_rt::access::enter({:?});",
+                self.fn_module
+            ));
+            if self.module_scope {
+                self.w.line("let mut pyx_dm: i64 = 0;");
+            }
+        }
         for p in f.params.iter().filter(|p| p.checked) {
             // A parameter that `del` may unassign (dynamic mode).
             let id = rust_ident(&p.name);
@@ -838,7 +867,13 @@ impl<'a> Gen<'a> {
         self.labels = 0;
         self.w.line("/// The module body.");
         self.in_function = false;
+        self.fn_module = "__main__".to_string();
+        self.module_scope = true;
         self.w.open("fn run(cx: &mut Ctx) -> PyResult<()> {");
+        if self.module.uses_access {
+            self.w.line("pyxidize_rt::access::enable();");
+            self.w.line("let mut pyx_dm: i64 = 0;");
+        }
         let module_locals: Vec<&tir::GlobalVar> = self
             .module
             .globals
@@ -913,6 +948,7 @@ impl<'a> Gen<'a> {
         }
         match &s.kind {
             StmtKind::Pass => {}
+            StmtKind::Access { .. } => unreachable!("`access` needs dynamic mode"),
             StmtKind::Raise { .. }
             | StmtKind::Try { .. }
             | StmtKind::ClassDef { .. }

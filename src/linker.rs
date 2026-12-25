@@ -219,6 +219,14 @@ fn bound_names(stmts: &[Stmt], out: &mut Vec<String>) {
             }
             StmtKind::FuncDef(def) => add(&def.name.id, out),
             StmtKind::ClassDef(c) => add(&c.name.id, out),
+            // `access x: ...` binds `x` in the scope (0.13.0).
+            StmtKind::Access {
+                names: Some(names), ..
+            } => {
+                for n in names {
+                    add(&n.id, out);
+                }
+            }
             StmtKind::For {
                 target,
                 body,
@@ -454,10 +462,13 @@ impl Linker<'_> {
                 &mut assigned,
             );
             let mut rest = Vec::new();
+            // A module with an `access` statement keeps every `def` as
+            // code that binds a variable, which `access *` can protect.
+            let has_access = crate::syntax::ast::has_access(&mbody);
             for s in mbody {
                 if let StmtKind::FuncDef(d) = &s.kind {
                     let n = &d.name.id;
-                    if all_defs.iter().filter(|x| *x == n).count() == 1
+                    if !has_access && all_defs.iter().filter(|x| *x == n).count() == 1
                         && !assigned.contains(n)
                         && !declared.contains(n)
                     {
@@ -650,6 +661,13 @@ fn top_level_names(body: &[Stmt], out: &mut Vec<String>) {
             }
             StmtKind::FuncDef(def) => add(&def.name.id, out),
             StmtKind::ClassDef(c) => add(&c.name.id, out),
+            StmtKind::Access {
+                names: Some(names), ..
+            } => {
+                for n in names {
+                    add(&n.id, out);
+                }
+            }
             StmtKind::For {
                 target,
                 body,
@@ -720,6 +738,13 @@ fn assigned_in(body: &[Stmt], out: &mut HashSet<String>, globals: &mut HashSet<S
             StmtKind::Global { names } => {
                 for n in names {
                     globals.insert(n.id.clone());
+                }
+            }
+            StmtKind::Access {
+                names: Some(names), ..
+            } => {
+                for n in names {
+                    out.insert(n.id.clone());
                 }
             }
             StmtKind::For {
@@ -827,6 +852,14 @@ impl Renamer<'_> {
             StmtKind::Global { names } => {
                 for n in names {
                     self.name(&mut n.id, &HashSet::new());
+                }
+            }
+            // Class attributes keep their names, as for targets.
+            StmtKind::Access {
+                names: Some(names), ..
+            } if !in_class => {
+                for n in names {
+                    self.name(&mut n.id, locals);
                 }
             }
             StmtKind::If { branches, orelse } => {
@@ -961,7 +994,9 @@ impl Renamer<'_> {
         };
         match &mut e.kind {
             ExprKind::Attr { object, name } => {
-                if let Some(m) = module_of(object) {
+                // `m.__dict__` stays an attribute: the module object makes
+                // the dictionary (0.13.0).
+                if let Some(m) = module_of(object).filter(|_| name.id != "__dict__") {
                     e.kind = ExprKind::Name {
                         id: format!("{m}.{}", name.id),
                     };

@@ -13,6 +13,7 @@
 
 #![allow(dead_code)]
 
+pub mod access;
 pub mod binary;
 pub mod eval;
 pub mod files;

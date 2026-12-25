@@ -378,17 +378,41 @@ impl Parser {
                 }
                 StmtKind::Del { targets }
             }
-            TokenKind::Keyword(kw @ ("exec" | "access")) => {
-                let construct = match kw {
-                    "exec" => "`exec`",
-                    _ => "the `access` statement",
-                };
-                let hint = if kw == "exec" {
-                    "running statements from a string needs a full interpreter in the binary; eval() and input() evaluate expressions (D39)"
+            // access_stmt: 'access' ('*' | NAME (',' NAME)*) ':'
+            //     accesstype (',' accesstype)*
+            // accesstype: NAME+
+            TokenKind::Keyword("access") => {
+                self.advance();
+                let names = if self.eat_op("*") {
+                    None
                 } else {
-                    ""
+                    let mut names = vec![self.name()?];
+                    while self.eat_op(",") {
+                        names.push(self.name()?);
+                    }
+                    Some(names)
                 };
-                return Err(self.unsupported(construct, "E512", start, hint));
+                self.expect_op(":")?;
+                let mut types = Vec::new();
+                loop {
+                    let mut words = vec![self.name()?];
+                    while matches!(self.kind(), TokenKind::Name(_)) {
+                        words.push(self.name()?);
+                    }
+                    types.push(words);
+                    if !self.eat_op(",") {
+                        break;
+                    }
+                }
+                StmtKind::Access { names, types }
+            }
+            TokenKind::Keyword("exec") => {
+                return Err(self.unsupported(
+                    "`exec`",
+                    "E512",
+                    start,
+                    "running statements from a string needs a full interpreter in the binary; eval() and input() evaluate expressions (D39)",
+                ));
             }
             TokenKind::Keyword(kw @ ("else" | "elif" | "except" | "finally")) => {
                 return Err(self.error(
