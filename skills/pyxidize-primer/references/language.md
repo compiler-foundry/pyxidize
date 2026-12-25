@@ -1,4 +1,4 @@
-# Language (0.11.0 profile, `pyxidize-0.11`)
+# Language (0.12.0 profile, `pyxidize-0.12`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -190,7 +190,7 @@ or conditional `def`, `**` (1.0.1 has none; use `pow`), `reload`.
 - `cmp` gives 1.0.1's raw results; ints are 64-bit (1.0.1 on 32-bit
   machines overflows at 2**31).
 
-## Added in 0.12.0 (in development)
+## Added in 0.12.0
 
 - A module's code runs at its first import, when reached (inside a function
   too); import cycles work.

@@ -93,7 +93,7 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
-## New in 0.12.0 (in development)
+## New in 0.12.0
 
 0.12.0 finishes modules and exceptions:
 
@@ -369,7 +369,7 @@ script:
 - **0.11.0, operators and names (released 2026-12-25):** every operator and
   lesser-known feature checked against 1.0.1, and its rules for names,
   definitions and classes.
-- **0.12.0, modules and exceptions (in development):** imports that run when reached,
+- **0.12.0, modules and exceptions (released 2026-12-25):** imports that run when reached,
   modules as objects, `reload`, `__main__` and `__builtin__`, module
   attributes, and `sys.exc_type` and tracebacks.
 - **0.13.0, the `access` statement:** 1.0.1's experimental access control.

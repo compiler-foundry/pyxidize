@@ -3,7 +3,7 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## 0.12.0 (in development)
+## 0.12.0 (2026-12-25)
 
 Modules and exceptions. Profile `pyxidize-0.12`.
 

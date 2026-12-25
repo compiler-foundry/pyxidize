@@ -48,7 +48,7 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
 /// (kept equal to `runtime/Cargo.toml` by a test).
-pub const RUNTIME_VERSION: &str = "0.11.0";
+pub const RUNTIME_VERSION: &str = "0.12.0";
 
 /// Where generated projects keep their copy of the runtime crate.
 pub const RUNTIME_DIR: &str = "pyxidize-runtime";

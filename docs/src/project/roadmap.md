@@ -153,8 +153,8 @@ callable only.
 
 ## 0.12.0: the rest of the language, part 2
 
-In development; everything below is done on `wip` except a filled
-`sys.modules` (D45 stays).
+Released on 2026-12-25. Everything below is done except a filled
+`sys.modules` (D45 stays); all 55 sweep programs match 1.0.1.
 
 - Imports that run when the statement runs, a module importing itself,
   modules as real objects, `reload`, `__main__` and `__builtin__`, a filled
