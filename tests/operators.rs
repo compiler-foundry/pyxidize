@@ -146,3 +146,76 @@ fn method_parameters_can_be_assigned() {
     );
     assert_eq!(out, "1\n");
 }
+
+const V: &str = r#"class V:
+    def __init__(self, x):
+        self.x = x
+    def __repr__(self):
+        return 'V(' + `self.x` + ')'
+    def __add__(self, o):
+        return V(self.x + o.x)
+    def __mul__(self, k):
+        return V(self.x * k)
+    def __cmp__(self, o):
+        return cmp(self.x, o.x)
+    def __len__(self):
+        return self.x
+    def __getitem__(self, i):
+        if i >= self.x: raise IndexError
+        return i * 10
+    def __neg__(self):
+        return V(-self.x)
+    def __nonzero__(self):
+        return self.x != 0
+    def __coerce__(self, other):
+        return self, V(other)
+    def __sub__(self, o):
+        return V(self.x - o.x)
+    def __getslice__(self, i, j):
+        return [i, j]
+    def __hash__(self):
+        return self.x
+"#;
+
+#[test]
+fn operator_methods() {
+    // [1.0.1] classobject.c and ceval.c: `+` calls __add__ and `*` calls
+    // __mul__ without coercion when the instance is on the left; other
+    // operators coerce with __coerce__ first; __cmp__ orders instances
+    // (sort, min, max, cmp, ==, in); __len__ and __getitem__ drive len,
+    // indexing, `in` and for loops; slices get bounds from __len__.
+    let src = format!(
+        "{V}a = V(3)\nb = V(1)\n\
+         print a + b, a * 2, 2 * a, -a, a - 1, 5 - a, len(a), a[1], a[-1:], a[:]\n\
+         print a > b, a == V(3), max(a, b), min([a, b]), cmp(a, b), 20 in a, 25 in a\n\
+         for i in a:\n    print i,\n\
+         print\n\
+         l = [V(2), V(9), V(1)]\nl.sort()\n\
+         print l, hash(a), not V(0), V(0) or 'empty'\n"
+    );
+    assert_eq!(
+        run_ok("ops_methods", &src),
+        "V(4) V(6) V(6) V(-3) V(2) V(2) 3 10 [2, 3] [0, 3]\n1 1 V(3) V(1) 1 1 0\n0 10 20\n[V(1), V(2), V(9)] 3 1 empty\n"
+    );
+}
+
+#[test]
+fn operator_method_errors() {
+    // [1.0.1] a missing method is an AttributeError naming it; without
+    // __coerce__, `-` on an instance fails coercion; a class with __cmp__
+    // and no __hash__ is unhashable.
+    let out = run_ok(
+        "ops_method_errors",
+        "class P:\n    def __cmp__(self, o):\n        return 0\n\
+         p = P()\n\
+         try:\n    p + 1\nexcept AttributeError, msg:\n    print 'AttributeError:', msg\n\
+         try:\n    p - 1\nexcept TypeError, msg:\n    print 'TypeError:', msg\n\
+         try:\n    hash(p)\nexcept TypeError, msg:\n    print 'TypeError:', msg\n\
+         try:\n    len(p)\nexcept AttributeError, msg:\n    print 'AttributeError:', msg\n\
+         print p == P(), p < 1 or p > 1\n",
+    );
+    assert_eq!(
+        out,
+        "AttributeError: __add__\nTypeError: number coercion failed\nTypeError: unhashable instance\nAttributeError: __len__\n1 1\n"
+    );
+}

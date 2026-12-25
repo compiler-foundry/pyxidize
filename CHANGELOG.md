@@ -19,6 +19,11 @@ Conformance and speed. Profile `pyxidize-0.10`.
 - Built-in modules as values; `sys.path` and `sys.modules` (D45).
 - Imports inside functions and blocks (D43); a program's own names hide
   the built-ins (D44).
+- Operator methods (D47): operators, comparisons, truth tests, indexing,
+  slices, `for` loops, `in`, `len`, `hash`, `min`, `max`, `cmp`,
+  `list.sort()` and the number built-ins call an instance's special
+  methods (`__add__`, `__coerce__`, `__cmp__`, `__len__`, `__getitem__`,
+  `__nonzero__` and the rest), as 1.0.1 does. 1.0.1's `Demo/classes` run.
 - `--path DIR` to find imported modules in more directories.
 - Fixed: a method that assigned one of its parameters did not build.
 

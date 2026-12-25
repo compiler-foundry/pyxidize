@@ -34,8 +34,8 @@ Python), these compile with 0.10.0:
   `lpwatch.py`, `makedir.py`, `markov.py`, `mkrcs.py`, `pi.py`,
   `unbirthday.py`, `update.py`.
 - `Demo/classes`: `Complex.py`, `Dates.py`, `Rat.py`, `Rev.py`, `Vec.py`.
-  `Complex.py`, `Rat.py` and `Vec.py` stop when they first use an operator
-  method such as `__add__`, which the profile does not support yet.
+  All five run to the end; `Complex.py`, `Rat.py` and `Vec.py` use
+  operator methods such as `__add__`, `__coerce__` and `__cmp__` (D47).
 
 The others need a C module of 1.0.1 (`audioop`, `md5`, `rgbimg`, `select`,
 `marshal`, `dbm`), assign to a name that is also a function (`primes.py`),

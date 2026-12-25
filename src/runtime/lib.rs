@@ -18,6 +18,7 @@ pub mod eval;
 pub mod files;
 pub mod fmt;
 pub mod func;
+pub mod instances;
 pub mod long;
 pub mod modules;
 pub mod os;

@@ -82,7 +82,12 @@ ASCII strings.
 
 - `class C(Base):` at module top level: `def` methods, `x = value` class
   attributes. `__init__` on `C(args)`, `__repr__` for print/backquotes.
-  `obj.x`, `obj.x = v`, `C.method(obj, ...)`. Other special methods: not yet.
+  `obj.x`, `obj.x = v`, `C.method(obj, ...)`. Since 0.10.0 operators,
+  comparisons, truth, `len`, indexing, slices, `for`, `in`, `hash`,
+  `min`/`max`/`cmp`/`sort` and number built-ins call `__add__`, `__mul__`
+  (no coercion), `__coerce__` then `__sub__` etc., `__cmp__`, `__nonzero__`,
+  `__len__`, `__getitem__`, `__getslice__`, `__hash__`, `__neg__` ... as
+  1.0.1 does (D47). `__del__` is never called.
 - Functions are values in dynamic mode (`f = obj.m; f()`); since 0.6.0
   any expression can be called (`ops[0](1)`).
 - `import m` / `from m import f` loads `m.py` next to the program (top level

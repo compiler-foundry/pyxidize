@@ -42,6 +42,7 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
     ("regex.rs", include_str!("../runtime/regex.rs")),
     ("binary.rs", include_str!("../runtime/binary.rs")),
     ("eval.rs", include_str!("../runtime/eval.rs")),
+    ("instances.rs", include_str!("../runtime/instances.rs")),
 ];
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
@@ -162,7 +163,9 @@ pub fn generate<O: Observer>(
             .iter()
             .any(|s| matches!(s.kind, StmtKind::ClassDef { .. })),
     };
+    OPERATOR_HOOKS.with(|h| h.set(g.has_classes));
     g.emit_main();
+    OPERATOR_HOOKS.with(|h| h.set(false));
     let main_rs = g.w.finish();
     let cargo = cargo_manifest(&package, module);
     let files = vec![
@@ -444,9 +447,31 @@ pub fn is_walk(name: &str) -> bool {
     name == "os.path.walk" || name == "posixpath.walk"
 }
 
+thread_local! {
+    /// Set while generating a program with classes, where operators,
+    /// truth tests, indexing and some built-ins call instance methods
+    /// through the context (D47).
+    static OPERATOR_HOOKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Whether evaluating the expression touches the execution context
 /// (calls a Python function or reads a shared global).
 fn uses_cx(e: &tir::Expr) -> bool {
+    if OPERATOR_HOOKS.with(|h| h.get())
+        && matches!(
+            e.kind,
+            ExprKind::Binary { .. }
+                | ExprKind::Unary { .. }
+                | ExprKind::Compare { .. }
+                | ExprKind::Not { .. }
+                | ExprKind::BoolOp { .. }
+                | ExprKind::Index { .. }
+                | ExprKind::Slice { .. }
+                | ExprKind::CallBuiltin { .. }
+        )
+    {
+        return true;
+    }
     match &e.kind {
         // os.path.walk calls the function it is given.
         ExprKind::ModuleCall { name, .. } if is_walk(name) => true,

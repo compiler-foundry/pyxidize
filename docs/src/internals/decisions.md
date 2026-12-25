@@ -267,6 +267,7 @@ instances (`__cmp__`, `__len__`, `__getitem__`, the number methods,
 most: `__init__` on instantiation and `__repr__` for printing (also inside
 containers). Instances compare and hash by address, as 1.0.1 does for
 classes without `__cmp__`. The others are listed as not yet supported.
+(0.10.0 adds them; see D47.)
 
 ## D33. A `lambda` is a function of its own; built-ins are values
 
@@ -428,6 +429,21 @@ Decided 2026-12-25, for 0.10.0. 1.0.1's `xrange` makes a range object that
 computes its items when asked. Pyxidize gives the same list as `range`:
 loops, indexing and `len` behave the same, and only `type()` and printing
 the object differ.
+
+## D47. Operator methods are hooks in programs with classes
+
+Decided 2026-12-25, for 0.10.0, on the maintainer's choice of operator
+methods before speed. A program with a class compiles every operator,
+truth test, index, slice, `for` loop over a sequence, comparison and the
+number and sequence built-ins to calls into the runtime's `instances`
+module, which looks for an instance among the operands and calls its
+special method through the program, following `classobject.c` and
+`ceval.c` (no coercion for `+` and `*`, `__coerce__` for the rest,
+`__cmp__` for ordering, `__len__` and `__getitem__` for sequences). With no
+instance among the operands it does what the plain operation does. A
+program with no classes compiles exactly as before, so it pays nothing.
+`__del__` is not called: a compiled program frees objects when their last
+reference goes, but 1.0.1's order and timing of `__del__` are not kept.
 
 ## Open questions for the maintainer
 

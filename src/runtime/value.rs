@@ -175,6 +175,16 @@ impl Value {
         }
     }
 
+    /// A number, or an instance (which has number methods in 1.0.1).
+    pub fn is_number_like(&self) -> bool {
+        self.is_number() || matches!(self, Value::Instance(_))
+    }
+
+    /// A string, list, tuple or array.
+    pub fn is_sequence_like(&self) -> bool {
+        self.is_sequence()
+    }
+
     /// The object's address, as `repr` shows it for objects that have one.
     pub fn address(&self) -> usize {
         match self {

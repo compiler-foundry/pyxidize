@@ -104,6 +104,10 @@ The `wip` branch is building 0.10.0, conformance and speed:
   (1.0.1 does have them), `type`, `cmp`, `min`, `max`, `repr`, `hash`,
   modules as values, imports inside functions and built-in names a
   program can reuse.
+- **Operator methods:** instances with `__add__`, `__cmp__`, `__len__`,
+  `__getitem__`, `__coerce__` and the rest work with operators,
+  comparisons, indexing, `for` loops and the built-ins, so 1.0.1's
+  `Demo/classes` (complex numbers, rationals, vectors) run.
 
 ## New in 0.9.0
 

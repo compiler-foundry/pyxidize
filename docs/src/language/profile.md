@@ -478,10 +478,9 @@ program's own modules, which the compiler links before choosing a mode.
 - **[1.0.1]** Functions are values: they can be stored, passed and called
   (`f = obj.method`, `twice(inc, 5)`). Calling something that is not a
   function, a method or a class is `TypeError: call of non-function`.
-- **[profile]** Special methods other than `__init__` and `__repr__`
-  (`__cmp__`, `__len__`, `__getitem__`, the number methods) and `__del__`
-  are not called yet. Since 0.6.0 the result of an expression can be
-  called (`ops[0](1)`).
+- **[profile]** `__del__` is not called. Since 0.10.0 the other special
+  methods are (see [operator methods](#operator-methods)); since 0.6.0 the
+  result of an expression can be called (`ops[0](1)`).
 
 ### The program's own modules
 
@@ -763,7 +762,7 @@ These compile in dynamic mode; in typed mode each is `E410`.
   read-only on instances and classes: `p.__foo__ = 1`,
   `C.__init__ = f` and `del p.__dict__` raise
   `TypeError: read-only special attribute`. A class body still defines
-  `__init__` and `__repr__`.
+  `__init__`, `__repr__` and the other special methods.
 - **[1.0.1]** `dir(object)` gives the sorted keys of its `__dict__`;
   for an object without one it is
   `TypeError: dir() argument must have __dict__ attribute`. `dir()` with
@@ -850,11 +849,51 @@ compile in typed mode too.
 - **[profile]** `pyxidize check`, `emit` and `build` take `--path DIR` to
   look for imported modules in more directories, such as 1.0.1's own `Lib`.
 
+### Operator methods
+
+In a program with classes, operators, truth tests, indexing and some
+built-ins call an instance's special methods, as 1.0.1's `classobject.c`
+and `ceval.c` do (D47).
+
+- **[1.0.1]** `a + b` with an instance on the left calls `a.__add__(b)`,
+  and `a * b` calls `a.__mul__(b)`, with `b` as it is. `n * a`, with a
+  number on the left, also calls `a.__mul__(n)`.
+- **[1.0.1]** The other binary operators (`-`, `/`, `%`, `divmod`, `pow`,
+  `&`, `|`, `^`, `<<`, `>>`) first coerce: the left operand's `__coerce__`,
+  or else the right one's, must give a pair of the same type, and the
+  method is looked up on that pair's first value (`__sub__`, `__div__`,
+  `__mod__`, `__divmod__`, `__pow__`, `__and__`, `__or__`, `__xor__`,
+  `__lshift__`, `__rshift__`). With no `__coerce__` the error is
+  `TypeError: number coercion failed`. `5 - a` coerces too, so it calls
+  the pair's `__sub__`.
+- **[1.0.1]** `-a`, `+a`, `abs(a)` and `~a` call `__neg__`, `__pos__`,
+  `__abs__` and `__invert__`; `int`, `long`, `float`, `hex` and `oct`
+  call `__int__`, `__long__`, `__float__`, `__hex__` and `__oct__`.
+- **[1.0.1]** Comparisons, `cmp`, `min`, `max`, `in` and `list.sort()`
+  call `__cmp__` when both values are instances; its result's sign decides
+  (an error or a result that is not an int counts as equal). An instance
+  and a number are coerced first. Without `__cmp__`, instances compare by
+  address; an instance and a value of another type compare by type name.
+- **[1.0.1]** Truth tests (`if`, `while`, `not`, `and`, `or`) call
+  `__nonzero__`, or else `__len__`; an instance with neither is true.
+- **[1.0.1]** `len(a)` calls `__len__`, which must give an int that is not
+  negative. `a[i]`, `a[i] = v` and `del a[i]` call `__getitem__`,
+  `__setitem__` and `__delitem__`. `a[i:j]` and slice assignment and
+  deletion call `__getslice__`, `__setslice__` and `__delslice__` with
+  ints: a missing bound is 0 or `len(a)`, and a negative one has
+  `len(a)` added.
+- **[1.0.1]** `for x in a` calls `__getitem__(0)`, `__getitem__(1)` and so
+  on until it raises `IndexError`; `x in a` does the same and compares
+  each item with `x`.
+- **[1.0.1]** `hash(a)` and dictionary keys call `__hash__`; an instance
+  whose class has `__cmp__` but no `__hash__` is `TypeError: unhashable
+  instance`, and one with neither hashes by address.
+- **[1.0.1]** A method that the operation needs and the class lacks is
+  `AttributeError` with the method's name.
+
 ## Not in 0.10.0
 
-`exec`, `execfile` and `compile`, keyword arguments, special methods other
-than `__init__` and `__repr__` (such as `__add__`, `__cmp__`, `__len__` and
-`__getitem__`), assigning to a name that is also a function, `reload`,
+`exec`, `execfile` and `compile`, keyword arguments, `__del__`, assigning to a name that is also a function, `reload`,
 module attributes other than `sys.stdin`, `sys.stdout` and `sys.stderr`
 set by the program, process control in `os`, and the C modules of 1.0.1's
 standard library. The [roadmap](../project/roadmap.md) says when each
