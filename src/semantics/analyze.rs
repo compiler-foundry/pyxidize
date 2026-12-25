@@ -356,6 +356,9 @@ struct Analyzer<'m> {
     class_ns: HashMap<*const ast::ClassDef, Vec<(String, String)>>,
     /// The namespaces of the class bodies being lowered, innermost last.
     class_frames: Vec<HashMap<String, String>>,
+    /// While lowering a function: the names its `global` statements so far
+    /// have declared.
+    active_globals: HashSet<String>,
 }
 
 fn is_const_true(e: &tir::Expr) -> bool {
@@ -395,6 +398,7 @@ impl<'m> Analyzer<'m> {
             lifted: HashMap::new(),
             class_ns: HashMap::new(),
             class_frames: Vec::new(),
+            active_globals: HashSet::new(),
         }
     }
 
@@ -1064,6 +1068,9 @@ impl<'m> Analyzer<'m> {
         let mut used: HashSet<String> = HashSet::new();
         let mut globals = HashSet::new();
         self.scan_globals(&def.body, &mut used, &mut globals);
+        // A name stored before its `global` statement is also a local.
+        let mut early = HashSet::new();
+        stored_before_global(&def.body, &mut HashSet::new(), &mut early);
         let params: HashSet<String> = def.params.iter().map(|p| p.id.clone()).collect();
         for g in &globals {
             if params.contains(g) {
@@ -1085,7 +1092,9 @@ impl<'m> Analyzer<'m> {
             if globals.contains(&name.id) {
                 self.add_module_var(&name.id, name.span);
                 self.shared.insert(name.id.clone());
-                continue;
+                if !early.contains(&name.id) {
+                    continue;
+                }
             }
             if params.contains(&name.id) || self.funcs[index].local_index.contains_key(&name.id) {
                 continue;
@@ -1132,13 +1141,11 @@ impl<'m> Analyzer<'m> {
             match &stmt.kind {
                 ast::StmtKind::Global { names } => {
                     for n in names {
-                        if used.contains(&n.id) {
-                            self.error(
-                                "E304",
-                                format!(
-                                    "`global {}` must come before any use of `{}` in the function",
-                                    n.id, n.id
-                                ),
+                        // [1.0.1] compile.c: `global` applies from where it
+                        // appears (see `stored_before_global`).
+                        if used.contains(&n.id) && !self.dynamic {
+                            self.needs_dynamic(
+                                "a `global` statement after a use of the name",
                                 n.span,
                             );
                         }
@@ -1238,6 +1245,7 @@ impl<'m> Analyzer<'m> {
         }
         let mut body = Vec::new();
         self.loop_depth = 0;
+        self.active_globals.clear();
         for stmt in &def.body {
             if let Some(s) = self.lower_stmt(stmt, Ctx::Function(index)) {
                 body.push(s);
@@ -1304,7 +1312,7 @@ impl<'m> Analyzer<'m> {
             }
             if let Ctx::Function(i) = ctx
                 && self.funcs[i].local_index.contains_key(name)
-                && !self.funcs[i].globals.contains(name)
+                && !(self.funcs[i].globals.contains(name) && self.active_globals.contains(name))
             {
                 return None;
             }
@@ -1315,7 +1323,7 @@ impl<'m> Analyzer<'m> {
     fn resolve_scope_var(&mut self, name: &str, ctx: Ctx) -> Option<(VarRef, usize)> {
         if let Ctx::Function(i) = ctx {
             let f = &self.funcs[i];
-            if !f.globals.contains(name)
+            if !(f.globals.contains(name) && self.active_globals.contains(name))
                 && let Some(&pos) = f.local_index.get(name)
             {
                 let slot = if pos < f.params.len() {
@@ -1435,7 +1443,12 @@ impl<'m> Analyzer<'m> {
                 };
                 tir::StmtKind::Return { value }
             }
-            ast::StmtKind::Global { .. } => return None,
+            ast::StmtKind::Global { names } => {
+                if let Ctx::Function(_) = ctx {
+                    self.active_globals.extend(names.iter().map(|n| n.id.clone()));
+                }
+                return None;
+            }
             ast::StmtKind::If { branches, orelse } => {
                 let mut out = Vec::new();
                 for (test, body) in branches {
@@ -1471,9 +1484,12 @@ impl<'m> Analyzer<'m> {
                 body,
                 orelse,
             } if for_target.as_name().is_none() => {
-                // `for a, b in pairs:` (dynamic mode).
+                // `for a, b in pairs:` or `for x.attr in seq:` (dynamic mode).
                 if !self.dynamic {
-                    self.needs_dynamic("tuple unpacking in `for` loops", for_target.span());
+                    self.needs_dynamic(
+                        "a `for` loop target other than a name",
+                        for_target.span(),
+                    );
                 }
                 let seq = self.lower_expr(iter, ctx);
                 let slot = self.new_slot();
@@ -2508,8 +2524,10 @@ impl<'m> Analyzer<'m> {
             );
         }
         if let Some(b) = Builtin::from_name(id)
-            && !b.calls_functions()
+            && !matches!(b, Builtin::Eval | Builtin::Input)
         {
+            // map, filter, reduce and apply too (0.11.0): the generated
+            // call dispatcher lends them the program's function calls.
             if !self.dynamic {
                 self.needs_dynamic("a built-in function used as a value", span);
             }
@@ -2526,7 +2544,7 @@ impl<'m> Analyzer<'m> {
                 "using this function as a value",
                 "E524",
                 span,
-                "map, filter, reduce, apply, eval, input and Rust bindings can only be called",
+                "eval, input and Rust bindings can only be called",
             );
         } else if self.dynamic && id != "True" && id != "False" {
             // True and False stay errors: they mark a program written for
@@ -4584,6 +4602,82 @@ fn classes_in_block<'a>(stmts: &'a [ast::Stmt], out: &mut Vec<&'a ast::ClassDef>
                 }
                 if let Some(b) = finally {
                     classes_in_block(b, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// [1.0.1] compile.c: a `global` statement applies from where it appears,
+/// so a name stored before it (in source order) is also a local of the
+/// function. Collects those names.
+fn stored_before_global(
+    stmts: &[ast::Stmt],
+    declared: &mut HashSet<String>,
+    out: &mut HashSet<String>,
+) {
+    let store = |n: &str, declared: &HashSet<String>, out: &mut HashSet<String>| {
+        if !declared.contains(n) {
+            out.insert(n.to_string());
+        }
+    };
+    for s in stmts {
+        match &s.kind {
+            ast::StmtKind::Global { names } => {
+                declared.extend(names.iter().map(|n| n.id.clone()));
+            }
+            ast::StmtKind::Assign { targets, .. } | ast::StmtKind::Del { targets } => {
+                for t in targets {
+                    for n in t.names() {
+                        store(&n.id, declared, out);
+                    }
+                }
+            }
+            ast::StmtKind::FuncDef(def) => store(&def.name.id, declared, out),
+            ast::StmtKind::ClassDef(class) => store(&class.name.id, declared, out),
+            ast::StmtKind::For {
+                target,
+                body,
+                orelse,
+                ..
+            } => {
+                for n in target.names() {
+                    store(&n.id, declared, out);
+                }
+                stored_before_global(body, declared, out);
+                if let Some(b) = orelse {
+                    stored_before_global(b, declared, out);
+                }
+            }
+            ast::StmtKind::If { branches, orelse } => {
+                for (_, b) in branches {
+                    stored_before_global(b, declared, out);
+                }
+                if let Some(b) = orelse {
+                    stored_before_global(b, declared, out);
+                }
+            }
+            ast::StmtKind::While { body, orelse, .. } => {
+                stored_before_global(body, declared, out);
+                if let Some(b) = orelse {
+                    stored_before_global(b, declared, out);
+                }
+            }
+            ast::StmtKind::Try {
+                body,
+                handlers,
+                finally,
+            } => {
+                stored_before_global(body, declared, out);
+                for h in handlers {
+                    for n in h.target.iter().flat_map(|t| t.names()) {
+                        store(&n.id, declared, out);
+                    }
+                    stored_before_global(&h.body, declared, out);
+                }
+                if let Some(b) = finally {
+                    stored_before_global(b, declared, out);
                 }
             }
             _ => {}

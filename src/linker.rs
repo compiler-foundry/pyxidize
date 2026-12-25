@@ -198,6 +198,7 @@ impl Linker<'_> {
         let r = Renamer {
             names: &names,
             modules: &aliases,
+            module_name: own.unwrap_or("__main__"),
         };
         r.block(&mut body, &HashSet::new(), false);
         // The imports stay, as markers that `expand` replaces with code.
@@ -473,6 +474,8 @@ fn assigned_in(body: &[Stmt], out: &mut HashSet<String>, globals: &mut HashSet<S
 struct Renamer<'a> {
     names: &'a HashMap<String, String>,
     modules: &'a HashSet<String>,
+    /// The module's `__name__`: `__main__` for the program itself.
+    module_name: &'a str,
 }
 
 impl Renamer<'_> {
@@ -682,6 +685,17 @@ impl Renamer<'_> {
                     };
                     return;
                 }
+            }
+            // [1.0.1] import.c: each module's dictionary holds `__name__`.
+            ExprKind::Name { id }
+                if id == "__name__"
+                    && !locals.contains(id.as_str())
+                    && !self.names.contains_key("__name__") =>
+            {
+                e.kind = ExprKind::Str {
+                    value: self.module_name.to_string(),
+                };
+                return;
             }
             ExprKind::Name { id } => {
                 self.name(id, locals);

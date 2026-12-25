@@ -67,3 +67,47 @@ fn class_bodies_are_code() {
         "in body 1 2\n(1, 2, 'big', 2)\n('B', 5)\ntwo\n3 m2\n3 0\n"
     );
 }
+
+#[test]
+fn loop_targets_and_function_values() {
+    // [1.0.1] compile.c com_for_stmt: the target is any assignable
+    // expression, stored each time round; map, filter, reduce and apply
+    // are values like the other built-ins.
+    let out = run_ok(
+        "names_targets",
+        "class P:\n    def __init__(self): self.v = 0\np = P()\nd = [0, 0, 0]\ni = 0\n\
+         for d[i] in [7, 8, 9]:\n    i = i + 1\nprint d\n\
+         for p.v in range(4):\n    pass\nprint p.v\n\
+         fs = [map, filter, reduce, apply]\ndef add(a, b): return a + b\ndef odd(x): return x % 2\n\
+         print fs[0](None, [1, 2], [3, 4])\nprint fs[1](odd, range(6))\n\
+         print fs[2](add, range(5))\nprint fs[3](add, (2, 3))\n\
+         m = map\nprint m(lambda x: x * 2, 'ab')\n",
+    );
+    assert_eq!(
+        out,
+        "[7, 8, 9]\n3\n[(1, 3), (2, 4)]\n[1, 3, 5]\n10\n5\n['aa', 'bb']\n"
+    );
+}
+
+#[test]
+fn global_applies_from_where_it_appears() {
+    // [1.0.1] compile.c: a name stored before the function's `global`
+    // statement is local there and global after it; a name only read
+    // before it is the module's. Each module has its `__name__`.
+    let out = run_ok(
+        "names_global",
+        "x = 'g'\ndef f():\n    print x\n    global x\n    x = 'set by f'\nf()\nprint x\n\
+         w = 0\ndef h2():\n    w = 1\n    global w\nh2()\nprint w\n\
+         v = 'outer'\ndef k():\n    v = 'local?'\n    print v\n    global v\n    print v\nk()\n\
+         print __name__\n",
+    );
+    assert_eq!(out, "g\nset by f\n0\nlocal?\nouter\n__main__\n");
+    // [1.0.1] ceval.c LOAD_FAST: reading a function's local before it is
+    // bound.
+    let r = build_and_run(
+        "names_unbound",
+        "y = 'glob'\ndef t():\n    print y\n    y = 1\nt()\n",
+        &pyxidize::bindings::BindingSet::new(),
+    );
+    assert!(r.stderr.ends_with("NameError: undefined local variable\n"), "{}", r.stderr);
+}

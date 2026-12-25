@@ -95,14 +95,17 @@ fn unsupported_constructs_are_named() {
     assert_code("x = 1\ny = x.real\n", "E410");
     assert_code("if 1 is 2: pass\n", "E410");
     assert_code("x = []\nfor i, j in x:\n    pass\n", "E410");
-    assert_code("for x[0] in y:\n    pass\n", "E525");
+    // Any `for` target since 0.11.0; typed mode asks for dynamic mode.
+    assert_code("x = [0]\ny = [1]\nfor x[0] in y:\n    pass\n", "E410");
     assert_code("x = 1\ndel x\n", "E410");
     assert_code("exec 'x = 1'\n", "E512");
     assert_code("def f(*args):\n    pass\n", "E410");
     assert_code("def f((a, b)):\n    pass\n", "E410");
     assert_code("f = len\n", "E410");
     assert_code("x = map(len, [])\n", "E410");
-    assert_code("y = map\n", "E524");
+    // map is a value since 0.11.0 (dynamic mode); eval still is not.
+    assert_code("y = map\n", "E410");
+    assert_code("y = input\n", "E524");
 }
 
 #[test]

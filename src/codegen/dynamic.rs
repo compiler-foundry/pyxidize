@@ -473,6 +473,17 @@ impl<'a> Gen<'a> {
                 "pv::Callee::Builtin(name, args) if (&*name == \"str\" || &*name == \"repr\") && args.len() == 1 && matches!(args[0], Value::Instance(_)) => Ok(Value::from(pyx_repr(cx, &args[0], line)?)),",
             );
         }
+        // map, filter, reduce and apply as values (0.11.0) call back into
+        // the program.
+        self.w.line(
+            "pv::Callee::Builtin(name, args) if &*name == \"map\" => pyxidize_rt::func::map(&args, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line),",
+        );
+        self.w.line(
+            "pv::Callee::Builtin(name, args) if &*name == \"reduce\" => pyxidize_rt::func::reduce(&args, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line),",
+        );
+        self.w.line(
+            "pv::Callee::Builtin(name, args) if &*name == \"filter\" || &*name == \"apply\" => match args.as_slice() { [a, b] => if &*name == \"filter\" { pyxidize_rt::func::filter(a, b, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line) } else { pyxidize_rt::func::apply(a, b, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line) }, _ => Err(pv::bad_format(\"(OO)\", line)) },",
+        );
         self.w.line(
             "pv::Callee::Builtin(name, args) => pyxidize_rt::func::call_builtin(&name, args, line),",
         );
@@ -722,13 +733,21 @@ impl<'a> Gen<'a> {
         match target {
             Target::Var { var } => match var {
                 VarRef::Shared { name } => self.w.line(&format!(
-                    "pv::del_checked(&mut cx.g.{}, {name:?}, {line})?;",
-                    rust_ident(name)
+                    "pv::del_checked(&mut cx.g.{}, {:?}, {line})?;",
+                    rust_ident(name),
+                    super::py_name(name)
                 )),
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
                     if self.is_checked(var) {
+                        // [1.0.1] ceval.c DELETE_FAST, as for LOAD_FAST.
+                        let py = match var {
+                            VarRef::Local { .. } if !name.contains(':') => {
+                                "undefined local variable"
+                            }
+                            _ => super::py_name(name),
+                        };
                         self.w.line(&format!(
-                            "pv::del_checked(&mut {}, {name:?}, {line})?;",
+                            "pv::del_checked(&mut {}, {py:?}, {line})?;",
                             rust_ident(name)
                         ));
                     } else {
@@ -961,7 +980,15 @@ impl<'a> Gen<'a> {
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
                     if self.is_checked(var) {
-                        let py = super::py_name(name);
+                        // [1.0.1] ceval.c LOAD_FAST: a function's unbound
+                        // local is "undefined local variable"; elsewhere
+                        // the message is the name.
+                        let py = match var {
+                            VarRef::Local { .. } if !name.contains(':') => {
+                                "undefined local variable"
+                            }
+                            _ => super::py_name(name),
+                        };
                         format!("pv::local(&{}, {py:?}, {line})?", rust_ident(name))
                     } else {
                         format!("{}.clone()", rust_ident(name))

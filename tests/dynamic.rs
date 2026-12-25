@@ -189,7 +189,8 @@ fn unassigned_names_raise_name_error() {
         "dyn_name",
         "def f(n):\n    if n:\n        r = n\n    return r\nprint f(5)\nx = 'a'\nx = 1\nprint f(0)\n",
         4,
-        "NameError: r",
+        // [1.0.1] ceval.c LOAD_FAST (0.11.0).
+        "NameError: undefined local variable",
         "5\n",
     );
 }

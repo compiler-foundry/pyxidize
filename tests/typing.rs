@@ -144,7 +144,8 @@ fn globals_used_by_functions_are_shared() {
 #[test]
 fn global_statement() {
     ok("c = 0\ndef inc():\n    global c\n    c = c + 1\ninc()\nprint c\n");
-    assert_code("c = 0\ndef inc():\n    c = 1\n    global c\n", "E304");
+    // `global` after a use: dynamic mode follows 1.0.1's rule (0.11.0).
+    assert_code("c = 0\ndef inc():\n    c = 1\n    global c\n", "E410");
     assert_code("def f(c):\n    global c\n    return 1\n", "E306");
 }
 
