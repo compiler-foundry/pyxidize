@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.11`, the profile of 0.11.0.
+`pyxidize-0.12`, the profile of 0.12.0 (in development).
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -484,16 +484,16 @@ program's own modules, which the compiler links before choosing a mode.
 ### The program's own modules
 
 - **[1.0.1]** `import m` and `from m import a, b` (or `*`) of a module `m.py`
-  in the program's directory, at the top level of the program or of
-  another module. A module's code runs once, where it is first imported.
-  `m.x` reads and `m.x = v` writes the module's variable; `m.f(args)` calls
-  its function; `from m import a` makes `a` the module's `a`. Imported
-  names cannot be assigned.
+  in the program's directory, anywhere. A module's code runs once, when
+  the first import of it is reached (since 0.12.0, D52; inside a function
+  too). `m.x` reads and `m.x = v` writes the module's variable; `m.f(args)`
+  calls its function; `from m import a` makes `a` the module's `a`. A
+  module that imports itself, or an import cycle, sees the part of the
+  module already run (since 0.12.0).
 - **[profile]** D31: the compiler links the modules into one program before
   it checks types (each module is first checked on its own), so a program
-  with modules can still be compiled in typed mode. An import inside a
-  function or a block is `E528`, a missing module `E528`, an import cycle
-  `E530`, errors inside a module `E531` (with the module's own messages),
+  with modules can still be compiled in typed mode. A missing module is
+  `E528`, errors inside a module `E531` (with the module's own messages),
   and `from m import name` of a name `m` does not define `E529`.
 - **[profile]** A run-time error inside a module's code names the program's
   file in its traceback line, with the module's line number.
@@ -636,8 +636,8 @@ These compile in dynamic mode; in typed mode each is `E410`.
   `EOFError: EOF when reading a line`.
 - **[profile]** Only file objects can be assigned to `sys.stdin`,
   `sys.stdout` and `sys.stderr` (1.0.1 also takes any object with a
-  `write` method); anything else is a `TypeError`. No other attribute of a
-  built-in module can be assigned (`E532`). Tracebacks go to the real
+  `write` method); anything else is a `TypeError`. Other attributes of a
+  built-in module can be set since 0.12.0. Tracebacks go to the real
   standard error.
 
 ### `os`, `posix` and `os.path`
@@ -947,11 +947,49 @@ was checked against a Python 1.0.1 built from its sources.
   machines overflows at 2**31. The operator sweep (`conformance/sweep`)
   leaves those values out.
 
-## Not in 0.11.0
+## Modules and exceptions (0.12.0)
 
-`exec`, `execfile` and `compile`, `__del__`, `reload`,
-module attributes other than `sys.stdin`, `sys.stdout` and `sys.stderr`
-set by the program, process control in `os`, and the C modules of 1.0.1's
+These compile in dynamic mode, except imports that run when reached,
+which typed mode compiles too. Each was checked against a Python 1.0.1
+built from its sources.
+
+- **[1.0.1]** A module's code runs when its first import is reached (D52):
+  inside a function, the first call that reaches the `import` runs it.
+  Import cycles and a module importing itself work (`E530` retired).
+- **[1.0.1]** A module is an object: `m = helper` prints
+  `<module 'helper'>`; `getattr`, `hasattr`, `setattr`, `dir`, `del m.x`
+  and `m.__dict__` work on it, and any attribute can be set, new ones too
+  (D53). A built-in module keeps attributes a program sets
+  (`sys.foobar = 3`; `E532` retired). A missing attribute is
+  `AttributeError: name`.
+- **[1.0.1]** `import m` binds `m` like an assignment, so a program may
+  assign an imported name (`except ImportError: struct = None`) or use it
+  as a local.
+- **[1.0.1]** `reload(m)` runs one of the program's modules again and
+  gives None; a built-in module stays as it is; anything else is
+  `TypeError: reload() argument must be module`.
+- **[1.0.1]** `import __main__` makes the program a module whose
+  attributes are its variables and functions; `__builtin__.len` is `len`.
+- **[1.0.1]** An uncaught exception prints every frame, from the
+  outermost in, each followed by its source line when the file can be
+  read, as traceback.c does. **[profile]** A frame inside one of the
+  program's modules names the program's file, with the module's line.
+- **[1.0.1]** An `except` clause sets `sys.exc_type`, `sys.exc_value` and
+  `sys.exc_traceback`; an uncaught exception sets `sys.last_type`,
+  `sys.last_value` and `sys.last_traceback`. A traceback object has
+  `tb_lineno`, `tb_next` and `tb_lasti`; **[profile]** there are no frame
+  objects (`tb_frame` is `AttributeError`).
+- **[1.0.1]** Built-in functions print with 1.0.1's names:
+  `<built-in function __builtin__.len>`, `strop.upper` for `string.upper`.
+- **[1.0.1]** A built-in method gets no argument, the one argument, or the
+  tuple of several: `l.append(1, 2)` appends `(1, 2)`; the messages are
+  1.0.1's (`bad argument list (format '(iO)')`, `no arguments needed`).
+- **[profile]** D45 stays: `sys.modules` starts empty.
+
+## Not in 0.12.0
+
+`exec`, `execfile` and `compile`, the `access` statement, `__del__`,
+frame objects, process control in `os`, and the C modules of 1.0.1's
 standard library. The [roadmap](../project/roadmap.md) says when each
 arrives. (Keyword arguments are not missing: Python 1.0.1 has none; its
 grammar allows only positional arguments in a call.)

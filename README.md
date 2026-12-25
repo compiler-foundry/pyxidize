@@ -93,6 +93,19 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
+## New in 0.12.0 (in development)
+
+0.12.0 finishes modules and exceptions:
+
+- **Imports run when reached:** a module's code runs at its first import,
+  even inside a function, and import cycles work.
+- **Modules are objects:** `m = helper`, `getattr`, `dir`, `reload`,
+  `__main__`, `__builtin__`, and any module attribute can be set.
+- **Exceptions:** full tracebacks with source lines, `sys.exc_type`,
+  `sys.exc_value` and `sys.exc_traceback`.
+- **Sweep:** the `string` module and list and dictionary methods now match
+  1.0.1 too.
+
 ## New in 0.11.0
 
 0.11.0 checks every operator against a real Python 1.0.1 and follows its
@@ -356,7 +369,7 @@ script:
 - **0.11.0, operators and names (released 2026-12-25):** every operator and
   lesser-known feature checked against 1.0.1, and its rules for names,
   definitions and classes.
-- **0.12.0, modules and exceptions:** imports that run when reached,
+- **0.12.0, modules and exceptions (in development):** imports that run when reached,
   modules as objects, `reload`, `__main__` and `__builtin__`, module
   attributes, and `sys.exc_type` and tracebacks.
 - **0.13.0, the `access` statement:** 1.0.1's experimental access control.
@@ -378,11 +391,11 @@ This is a plan, not a schedule; as a solo project, the order may change.
 ## Limitations
 
 Not supported yet: `exec`, `execfile` and `compile`, the `access`
-statement, imports that run when reached and module objects of the
-program's own modules, `reload`, and the C modules of 1.0.1's standard
-library (see the roadmap). In typed mode every variable has a single type;
+statement, frame objects, and the C modules of 1.0.1's standard library
+(see the roadmap). In typed mode every variable has a single type;
 programs that need more are compiled in dynamic mode, as a whole. Ints are
-64-bit. Tracebacks show only the innermost line.
+64-bit. A traceback frame inside one of the program's modules names the
+program's file.
 
 The Python 1.0.1 reference was read from CPython's `v1.0.1` git tag because
 python.org was unreachable from the build environment; the official tarball
