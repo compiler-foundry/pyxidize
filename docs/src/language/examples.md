@@ -152,7 +152,7 @@ Output:
 ### `records.py`
 
 Log lines read with `regex`, rewritten with `regsub`, packed with
-`struct` and counted in an `array` (0.8.0, in development on `wip`).
+`struct` and counted in an `array` (0.8.0).
 
 ```python
 {{#include ../../../examples/accepted/records.py}}

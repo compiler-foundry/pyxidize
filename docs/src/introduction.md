@@ -60,9 +60,9 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
-## In development: 0.8.0
+## New in 0.8.0
 
-The `wip` branch is building 0.8.0: the `regex` module (1.0.1's Emacs-style
+0.8.0 adds the `regex` module (1.0.1's Emacs-style
 regular expressions), `regsub`, `struct` and `array`, all in dynamic mode.
 
 ## New in 0.7.0

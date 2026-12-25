@@ -1,8 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.8`, the profile of 0.8.0 (in development on the `wip`
-branch).
+`pyxidize-0.8`, the profile of 0.8.0.
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 

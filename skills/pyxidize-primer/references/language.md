@@ -1,4 +1,4 @@
-# Language (0.7.0 profile, `pyxidize-0.7`; 0.8.0 `pyxidize-0.8` on `wip`)
+# Language (0.8.0 profile, `pyxidize-0.8`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -120,7 +120,7 @@ ASCII strings.
   from 1, Monday 0), `getopt.getopt(args, 'ab:')`, `glob.glob`,
   `fnmatch.fnmatch`. `listdir` includes `.` and `..`.
 
-## Text and binary data (0.8.0, `wip` only; dynamic mode)
+## Text and binary data (0.8.0; dynamic mode)
 
 - `regex` uses Emacs syntax: `\(` `\)` groups, `\|` alternatives, `\<`
   `\>` `\b` word edges, `\w`; there is no `re`. `p = regex.compile(pat)`;
@@ -135,7 +135,7 @@ ASCII strings.
 - `array.array('i', [1, 2])`: a sequence with append, insert, tolist,
   tostring, fromstring, fromlist, tofile, fromfile, byteswap, reverse.
 
-## Rejected in 0.7.0
+## Rejected in 0.8.0
 
 `exec`, `access`, `is`, bitwise operators, nested or conditional `def`,
 `**` (1.0.1 has none; use `pow`). Not yet: `max`, `min`, `cmp`, `repr`,

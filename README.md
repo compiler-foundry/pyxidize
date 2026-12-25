@@ -93,9 +93,9 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
-## In development: 0.8.0
+## New in 0.8.0
 
-The `wip` branch is building 0.8.0, text and binary data:
+0.8.0 adds text and binary data:
 
 - **`regex`:** 1.0.1's Emacs-style regular expressions, ported from its C
   code, with `match`, `search`, groups and `regs`; `regsub` for `sub`,
@@ -299,7 +299,7 @@ script:
 - **0.7.0, command-line tools (released 2026-12-24):** file objects and `open()`, `sys.argv`,
   `sys.stdin` and `sys.exit()`, `os` and `posix`, `time`, `getopt` and
   `glob`.
-- **0.8.0, text and binary data (in development on `wip`):** the old `regex` and `regsub` modules
+- **0.8.0, text and binary data (released 2026-12-25):** the old `regex` and `regsub` modules
   (1.0.1 has no `re`), plus `struct` and `array`.
 - **0.9.0, dynamic features:** `getattr()`, `setattr()`, `hasattr()`,
   `dir()` and `__dict__`. This release also decides whether `eval`, `exec`
