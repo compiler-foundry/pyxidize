@@ -93,6 +93,17 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
+## New in 0.13.0 (in development)
+
+0.13.0 adds the `access` statement, 1.0.1's experimental access control:
+
+- **Access objects:** `access x: private` and `access *: public read`
+  guard names, class and instance attributes and module variables, with
+  1.0.1's private, protected and public rules, `__privileged__` code,
+  type checks, `AccessError` and `ConflictError`.
+- **Checked:** two new conformance programs print exactly what a real
+  1.0.1 prints, and 1.0.1's `wave` module, which uses `access`, works.
+
 ## New in 0.12.0
 
 0.12.0 finishes modules and exceptions:
@@ -372,7 +383,8 @@ script:
 - **0.12.0, modules and exceptions (released 2026-12-25):** imports that run when reached,
   modules as objects, `reload`, `__main__` and `__builtin__`, module
   attributes, and `sys.exc_type` and tracebacks.
-- **0.13.0, the `access` statement:** 1.0.1's experimental access control.
+- **0.13.0, the `access` statement (in development):** 1.0.1's
+  experimental access control.
 - **0.14.0, `exec`, `execfile` and `compile`:** code from strings and files
   at run time.
 
@@ -390,8 +402,7 @@ This is a plan, not a schedule; as a solo project, the order may change.
 
 ## Limitations
 
-Not supported yet: `exec`, `execfile` and `compile`, the `access`
-statement, frame objects, and the C modules of 1.0.1's standard library
+Not supported yet: `exec`, `execfile` and `compile`, frame objects, and the C modules of 1.0.1's standard library
 (see the roadmap). In typed mode every variable has a single type;
 programs that need more are compiled in dynamic mode, as a whole. Ints are
 64-bit. A traceback frame inside one of the program's modules names the

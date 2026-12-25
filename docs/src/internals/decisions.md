@@ -525,6 +525,25 @@ not define is kept in the runtime, as are those a program sets on a
 built-in module. `m.x` written in the source still compiles to the
 variable directly.
 
+## D54. The `access` statement keeps 1.0.1's access objects
+
+Decided 2026-12-25, for 0.13.0. `access` compiles in dynamic mode only.
+The runtime has 1.0.1's access object (`Value::Access`: value, owner,
+type, mode; `pyxidize_rt::access`), and a program with an `access`
+statement routes every variable read, assignment and `del` through it, so
+any name may hold one; such a program keeps every variable as an
+`Option<Value>` and no number variables (D48). Who asks follows 1.0.1's
+`ceval.c`: a function's own locals and a scope's assignments are the
+owner's, module variables and class bodies are read as the running
+module, attributes are asked for by the running method's class. Each
+function of the program records its module when it starts and takes the
+class it was found in from the call (`Callee::Func` of a method that
+lookup marked with its class), which stands for 1.0.1's frame owner. The
+three places where 1.0.1 skips the access object (`STORE_GLOBAL` and
+`DELETE_GLOBAL` in a function, `DELETE_FAST`) skip it here too. A module
+or program with an `access` statement keeps every `def` as code that
+binds a variable, so that `access *` can protect functions.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

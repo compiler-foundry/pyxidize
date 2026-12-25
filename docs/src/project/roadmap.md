@@ -171,6 +171,12 @@ protected and public, for reading and writing), used by its own `aifc`,
 `sunau`, `wave` and `audiodev` modules. It gets a release of its own
 because every name and attribute access has to check it.
 
+In development; done on `wip` (D54): access objects on names, class and
+instance attributes and module variables, with 1.0.1's owners, callers,
+`__privileged__` code, type checks and errors. `conformance/access` matches
+1.0.1, and `wave` works. `from m import *` binds names that only `m` may
+read, where 1.0.1 leaves them unbound.
+
 ## 0.14.0: `exec`, `execfile` and `compile`
 
 Running code given as a string or a file at run time, last because it
@@ -218,7 +224,8 @@ at a first error, later errors may still turn up.
 | `statcache`, `cmpcache`, `dircmp` | a module that imports itself | 0.12.0 |
 | `dis` | `sys.last_traceback` | 0.12.0 |
 | `os`, `ospath` | imports of `mac` and `dos` that only run on those systems; the built-in `os` is used meanwhile | 0.12.0 |
-| `aifc`, `sunau`, `wave`, and `sndhdr`, `toaiff`, `whatsound`, which import `aifc` | the `access` statement | 0.13.0 |
+| `wave` | the `access` statement | 0.13.0 |
+| `sunau`, and `aifc`, `sndhdr`, `toaiff`, `whatsound`, which import `aifc` | `access`, the C module `audioop`, and for `aifc` SGI's `cl` | 0.13.0, then `audioop` (0.17.0, proposed); `cl` left out |
 | `audiodev` | `access`, then SGI's `al` or Sun's `sunaudiodev` to play sound | 0.13.0, sound left out |
 | `importall`, `persist`, `tb` | `exec` | 0.14.0 |
 | `bdb`, `pdb`, `profile` | `exec`, and the debugger hooks `sys.settrace` and `sys.setprofile` with frame objects | 0.14.0, hooks to be planned |

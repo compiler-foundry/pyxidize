@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.12`, the profile of 0.12.0.
+`pyxidize-0.13`, the profile of 0.13.0 (in development).
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -986,9 +986,69 @@ built from its sources.
   1.0.1's (`bad argument list (format '(iO)')`, `no arguments needed`).
 - **[profile]** D45 stays: `sys.modules` starts empty.
 
-## Not in 0.12.0
+## The `access` statement (0.13.0)
 
-`exec`, `execfile` and `compile`, the `access` statement, `__del__`,
+`access` compiles in dynamic mode (D54). Each rule was checked against a
+Python 1.0.1 built from its sources; `conformance/access` holds the
+programs and 1.0.1's output.
+
+- **[1.0.1]** `access a, b: private, public read` puts an access object in
+  each name of the current scope (module, class body or function); it
+  takes the name's value, if it has one, and that value's type, unless it
+  is None. `access *: mode` gives the mode to every name that the module
+  or class body binds afterwards for the first time, `def` and `class`
+  included; in a function it does nothing, as in 1.0.1.
+- **[1.0.1]** The access types are `public`, `protected` and `private`
+  with `read`, `write`, both or neither (neither means both), and the mode
+  is their bits (`private` is 0600, `public read` is 0004). Any other word
+  is warning W310 (1.0.1 prints "bad access type" when it compiles) and
+  counts as nothing. `access` is a keyword.
+- **[1.0.1]** Reading needs a read bit, writing or deleting a write bit,
+  and a new value must have the type the access object took. Errors are
+  `AccessError` with 1.0.1's messages: `read access denied`,
+  `write access denied`, `no current value`,
+  `assign value of inappropriate type` and `can't override access` (an
+  `access` statement for a name that already has one).
+- **[1.0.1]** Who asks decides which bits count. The owner (the class
+  whose dictionary holds the access object, or the module or function
+  that made it) and privileged code use all three kinds; a class that is a
+  subclass or a base of the owning class uses the protected and public
+  bits; everyone else the public bits. A class or instance attribute is
+  asked for by the class whose method is running, which is the class the
+  method was found in (an unbound `Base.__init__(self)` counts too), and
+  by nobody outside methods. A module variable read as `m.x`, with
+  `getattr` or after `from m import x` is asked for by the running code's
+  module. Code is privileged when its class has a `__privileged__`
+  attribute or its module a `__privileged__` variable (even one whose
+  access object has lost its value, as 1.0.1 looks up the name).
+- **[1.0.1]** Names in their own scope are the owner's, with two of 1.0.1's
+  details: a class body reads its own names as the module does
+  (`LOAD_NAME`), so a private class variable cannot be read in the body
+  that made it; and `global x` in a function, then `x = v` or `del x`,
+  replaces or removes the module's access object (`STORE_GLOBAL` and
+  `DELETE_GLOBAL` look in the function's locals). `del` of a function's
+  local also removes its access object (`DELETE_FAST`).
+- **[1.0.1]** An instance gets its own copy of every access object of its
+  class and its bases that has no value (the bases' first); two of the
+  same name are `ConflictError: name`. An access object with a value stays
+  in the class: assigning the name on an instance makes an ordinary
+  instance attribute.
+- **[1.0.1]** An access object is a value of type `access`, seen in
+  `__dict__`: it has `ac_value`, `ac_owner`, `ac_type` and `ac_mode`, and
+  prints as `<access object, value 0x..., owner C, type -, mode 0600>`.
+  `hasattr` gives 0 where reading would fail. A private `__init__` is not
+  run when an instance is made, as in 1.0.1.
+- **[profile]** `from m import *` makes each public name stand for `m`'s
+  variable, as for every import, instead of copying the values anyone may
+  read: a name that only `m` may read raises `AccessError` instead of
+  `NameError`.
+- **[1.0.1]** An error inside a class body passes out of a frame at the
+  `class` line, as 1.0.1's call of the body does (0.13.0, for every
+  program).
+
+## Not in 0.13.0
+
+`exec`, `execfile` and `compile`, `__del__`,
 frame objects, process control in `os`, and the C modules of 1.0.1's
 standard library. The [roadmap](../project/roadmap.md) says when each
 arrives. (Keyword arguments are not missing: Python 1.0.1 has none; its

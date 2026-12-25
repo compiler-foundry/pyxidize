@@ -51,9 +51,17 @@ w._file -> w._file -> AccessError read access denied
 w._read() -> w._read() -> AccessError read access denied
 Init() -> <type 'instance'>
 Init(1) -> Init(1) -> TypeError this classobject() takes no arguments
+s.get() -> 3
+s.both() -> 3
+Base.get(s) -> 3
+map -> [3, 4]
+repr -> 'Base(3)'
+add -> 8
+s.v -> s.v -> AccessError read access denied
+g() -> 3
 Traceback (innermost last):
-  File "classes.py", line 181
+  File "classes.py", line 202
     class Bad:
-  File "classes.py", line 183
+  File "classes.py", line 204
     def m(self): return 'm'
 AccessError: write access denied

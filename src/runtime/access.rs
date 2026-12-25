@@ -372,3 +372,12 @@ pub fn getattr(a: &AccessObj, name: &str, line: u32) -> PyResult<Value> {
         _ => Err(PyErr::new(crate::ErrorKind::AttributeError, name, line)),
     }
 }
+
+/// A variable as `eval()` sees it: the value of an access object the
+/// running module may read, or the access object itself.
+pub fn for_eval(slot: &Option<Value>) -> Option<Value> {
+    match slot {
+        Some(Value::Access(a)) => get(a, Caller::Module, 0).ok().or_else(|| slot.clone()),
+        other => other.clone(),
+    }
+}

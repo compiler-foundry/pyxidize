@@ -70,6 +70,7 @@ Ranges:
 | W308 | Warning: a name or function is not defined; reading or calling it raises `NameError` when the line runs, as in 1.0.1. Inside a `lambda`, it may be the enclosing function's variable (no nested scopes). |
 | W309 | Warning: a module-level call runs before the function's `def`; the call raises `NameError`. |
 | E310 | A variable may be read before it is assigned on some path. |
+| W310 | Warning: a word in an `access` statement's type is not `public`, `protected`, `private`, `read` or `write`; it counts as nothing, as in 1.0.1, which prints "bad access type" when it compiles (0.13.0). |
 
 ## E4xx: types
 
@@ -108,7 +109,7 @@ never reused.
 | E504 | *Retired in 0.2.0* (non-ASCII characters in strings; strings are byte strings now) |
 | E510 | *Retired in 0.5.0* (`class`, `try` and `for` are accepted) |
 | E511 | *Retired in 0.6.0* (unpacking is accepted in dynamic mode) |
-| E512 | `exec` (D39), `access` (`raise` was accepted in 0.4.0, `import` in 0.5.0, `del` in 0.6.0) |
+| E512 | `exec` (D39) (`raise` was accepted in 0.4.0, `import` in 0.5.0, `del` in 0.6.0, `access` in 0.13.0) |
 | E513 | *Retired in 0.6.0* (`*args` and tuple parameters are accepted in dynamic mode) |
 | E514 | *Retired in 0.6.0* (`lambda` is accepted in dynamic mode) |
 | E515 | *Retired in 0.10.0* (`is` and `is not` are accepted in dynamic mode) |

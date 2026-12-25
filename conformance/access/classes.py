@@ -178,6 +178,27 @@ class Init:
 show('Init()', lambda: type(Init()), ())
 show('Init(1)', Init, (1,))
 
+class Base:
+	access v: private
+	def __init__(self, v): self.v = v
+	def get(self): return self.v
+	def __repr__(self): return 'Base(%d)' % self.v
+	def __add__(self, o): return self.v + o.v
+class Sub(Base):
+	def __init__(self, v):
+		Base.__init__(self, v)
+	def both(self): return Base.get(self)
+s = Sub(3)
+show('s.get()', s.get, ())
+show('s.both()', s.both, ())
+show('Base.get(s)', Base.get, (s,))
+show('map', map, (Base.get, [s, Sub(4)]))
+show('repr', repr, (s,))
+show('add', lambda a, b: a + b, (s, Sub(5)))
+show('s.v', lambda s: s.v, (s,))
+g = s.get
+show('g()', g, ())
+
 class Bad:
 	access m: public read
 	def m(self): return 'm'

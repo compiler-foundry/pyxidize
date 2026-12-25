@@ -1307,7 +1307,10 @@ impl<'a> Gen<'a> {
                 }
                 let mut vars = Vec::new();
                 for (n, place, option) in self.scope_vars.iter().chain(self.global_vars.iter()) {
-                    if *option {
+                    if *option && self.module.uses_access {
+                        // eval reads names as the module (LOAD_NAME).
+                        vars.push(format!("({n:?}, pyxidize_rt::access::for_eval(&{place}))"));
+                    } else if *option {
                         vars.push(format!("({n:?}, {place}.clone())"));
                     } else {
                         vars.push(format!("({n:?}, Some({place}.clone()))"));

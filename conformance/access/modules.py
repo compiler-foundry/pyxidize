@@ -2,6 +2,7 @@
 # bodies (Pyxidize 0.13.0). Expected output: modules.out, from a real
 # Python 1.0.1.
 import sys, accmod
+from accmod import secret, shown
 
 def show(label, f, args):
 	try:
@@ -21,6 +22,8 @@ def g9(): setattr(accmod, 'secret', 1)
 for label, f in [('g1', g1), ('g2', g2), ('g3', g3), ('g4', g4), ('g5', g5),
 		 ('g6', g6), ('g7', g7), ('g8', g8), ('g9', g9)]:
 	show(label, f, ())
+show('secret', lambda: secret, ())
+show('shown', lambda: shown, ())
 accmod.bump()
 accmod.bump()
 print accmod.counter, accmod.peek()
@@ -67,6 +70,7 @@ setlim()
 print lim
 lim = 2.5
 print lim
+show('eval', lambda: eval('lim + 1'), ())
 access ro: public read
 show('ro', lambda: ro, ())
 try:
