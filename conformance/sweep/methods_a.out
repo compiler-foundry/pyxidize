@@ -1,0 +1,78 @@
+string.atoi('12') -> 12
+string.atoi(' -12 ') -> 'non-integer argument to string.atoi' ' -12 '
+string.atoi('x') -> 'non-integer argument to string.atoi' 'x'
+string.atoi('') -> 'non-integer argument to string.atoi' ''
+string.atof('1.5') -> 1.5
+string.atof('1e3') -> 1000.0
+string.atof('x') -> 'non-float argument to string.atof' 'x'
+string.atol('123') -> 123L
+string.atol('12L') -> 'non-integer argument to string.atoi' '12L'
+string.lower('AbC1') -> 'abc1'
+string.upper('aBc1') -> 'ABC1'
+string.swapcase('aBc1') -> 'AbC1'
+string.strip('  a b \t\n') -> 'a b'
+string.split(' a  b\tc\n') -> ['a', 'b', 'c']
+string.split('') -> []
+string.splitfields('a,b,,c', ',') -> ['a', 'b', '', 'c']
+string.splitfields('abc', 'bc') -> ['a', '']
+string.splitfields('abc', '') -> ValueError: 'empty separator'
+string.join(['a', 'b', 'c']) -> 'a b c'
+string.joinfields(['a', 'b'], '-') -> 'a-b'
+string.joinfields([], '-') -> ''
+string.joinfields(('x',), '-') -> 'x'
+string.joinfields(['a', 1], '-') -> TypeError: 'first argument must be list/tuple of strings'
+string.index('abcabc', 'c') -> 2
+string.index('abcabc', 'c', 3) -> 5
+string.index('abc', 'z') -> ValueError: 'substring not found'
+string.rindex('abcabc', 'c') -> 5
+string.rindex('abc', 'z') -> ValueError: 'substring not found'
+string.find('abc', 'c') -> 2
+string.find('abc', 'z') -> -1
+string.find('abcabc', 'b', 2) -> 4
+string.find('abc', '') -> 0
+string.rfind('abcabc', 'b') -> 4
+string.rfind('abc', 'z') -> -1
+string.ljust('ab', 5) -> 'ab   '
+string.ljust('abcdef', 3) -> 'abcdef'
+string.rjust('ab', 5) -> '   ab'
+string.center('ab', 5) -> '  ab '
+string.center('abc', 6) -> ' abc  '
+string.zfill('12', 5) -> '00012'
+string.zfill('-12', 5) -> '-0012'
+string.zfill('+3', 4) -> '+003'
+string.expandtabs('a\tbc\td', 4) -> 'a   bc  d'
+string.expandtabs('\tx', 8) -> '        x'
+string.whitespace -> '\011\012\013\014\015 '
+string.letters -> 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
+string.digits -> '0123456789'
+string.hexdigits -> '0123456789abcdefABCDEF'
+string.octdigits -> '01234567'
+string.lower(1) -> TypeError: "bad argument list (format 's#')"
+string.split(1) -> TypeError: "bad argument list (format 's#')"
+[1, 2, 3].index(2) -> 1
+[1, 2, 3].index(5) -> ValueError: 'list.index(x): x not in list'
+[1, 2, 2, 1].count(2) -> 2
+[1, 2].remove(5) -> ValueError: 'list.remove(x): x not in list'
+[1, 2].insert(0) -> TypeError: "bad argument list (format '(iO)')"
+[1, 2].append() -> TypeError: "bad argument list (format 'O')"
+[1, 2].append(1, 2) -> None
+[1, 2].nosuch -> AttributeError: 'nosuch'
+(lambda l: (l.append(3), l)[1])([1, 2]) -> [1, 2, 3]
+(lambda l: (l.insert(-1, 9), l)[1])([1, 2]) -> [9, 1, 2]
+(lambda l: (l.insert(10, 9), l)[1])([1, 2]) -> [1, 2, 9]
+(lambda l: (l.remove(2), l)[1])([1, 2, 3, 2]) -> [1, 3, 2]
+(lambda l: (l.reverse(), l)[1])([1, 2, 3]) -> [3, 2, 1]
+(lambda l: (l.sort(), l)[1])([3, 1, 2.5, 2L]) -> [1, 2L, 2.5, 3]
+(lambda l: (l.sort(), l)[1])([2, 'a', 1.5, None, (1,), [0], {}]) -> [None, {}, 1.5, 2, [0], 'a', (1,)]
+(lambda l: (l.sort(), l)[1])(['b', 'B', 'a', '']) -> ['', 'B', 'a', 'b']
+(lambda l: (l.sort(lambda a, b: cmp(b, a)), l)[1])([1, 3, 2]) -> [3, 2, 1]
+{'a': 1}.items() -> [('a', 1)]
+{'a': 1}.values() -> [1]
+{'a': 1}.has_key('a') -> 1
+{'a': 1}.has_key() -> TypeError: "bad argument list (format 'O')"
+{'a': 1}.keys(1) -> TypeError: 'no arguments needed'
+{}.items() -> []
+(lambda d: (d.update, 0))({}) -> AttributeError: 'update'
+'abc'.upper -> TypeError: 'attribute-less object'
+[].__methods__ -> ['append', 'count', 'index', 'insert', 'remove', 'reverse', 'sort']
+{}.__methods__ -> ['has_key', 'items', 'keys', 'values']

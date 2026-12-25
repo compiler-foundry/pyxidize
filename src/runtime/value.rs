@@ -1559,47 +1559,51 @@ impl Dict {
 /// as in 1.0.1.
 pub fn call_method(recv: &Value, name: &str, args: &[Value], line: u32) -> PyResult<Value> {
     let attr_error = || PyErr::new(ErrorKind::AttributeError, name, line);
-    let arity = match (recv, name) {
-        (Value::List(_), "insert") => Some(2),
-        (Value::List(_), "append" | "remove" | "index" | "count") => Some(1),
-        (Value::List(_), "reverse" | "sort") => Some(0),
-        (Value::Dict(_), "has_key") => Some(1),
-        (Value::Dict(_), "keys" | "values" | "items") => Some(0),
-        _ => None,
+    // [1.0.1] listobject.c and mappingobject.c: a built-in method gets no
+    // argument object, the one argument, or the tuple of several.
+    let one = match args {
+        [] => None,
+        [a] => Some(a.clone()),
+        _ => Some(Value::tuple(args.to_vec())),
     };
-    if let Some(n) = arity
-        && args.len() != n
-    {
-        return Err(bad_argument(line));
-    }
     match recv {
         Value::List(l) => {
-            let arg = |i: usize| args.get(i).cloned().unwrap_or(Value::None);
-            match name {
-                "append" => l.append(arg(0)),
-                "insert" => match arg(0).as_int() {
-                    Some(i) => l.insert(i, arg(1)),
-                    None => return Err(bad_argument(line)),
+            match (name, one) {
+                ("append", Some(v)) => l.append(v),
+                ("append", None) => return Err(bad_format("O", line)),
+                ("insert", _) => match args {
+                    [i, v] if i.as_int().is_some() => {
+                        l.insert(i.as_int().expect("checked"), v.clone())
+                    }
+                    _ => return Err(bad_format("(iO)", line)),
                 },
-                "remove" => l.remove(&arg(0), line)?,
-                "index" => return Ok(Value::Int(l.index(&arg(0), line)?)),
-                "count" => return Ok(Value::Int(l.count(&arg(0)))),
-                "reverse" => l.reverse(),
-                "sort" => l.sort(),
+                ("remove", Some(v)) => l.remove(&v, line)?,
+                ("index", Some(v)) => return Ok(Value::Int(l.index(&v, line)?)),
+                ("count", Some(v)) => return Ok(Value::Int(l.count(&v))),
+                ("remove" | "index" | "count", None) => return Err(bad_argument(line)),
+                ("reverse", None) => l.reverse(),
+                ("reverse", Some(_)) => return Err(bad_argument(line)),
+                ("sort", None) => l.sort(),
+                ("sort", Some(_)) => return Err(bad_argument(line)),
                 _ => return Err(attr_error()),
             }
             Ok(Value::None)
         }
-        Value::Dict(d) => match name {
-            "keys" => Ok(d.keys()),
-            "values" => Ok(d.values()),
-            "items" => Ok(d.items()),
-            "has_key" => {
-                let k = args.first().cloned().unwrap_or(Value::None);
-                Ok(Value::from(d.has_key(&k, line)?))
+        Value::Dict(d) => {
+            if matches!(name, "keys" | "values" | "items") && !args.is_empty() {
+                return Err(type_error("no arguments needed", line));
             }
-            _ => Err(attr_error()),
-        },
+            match name {
+                "keys" => Ok(d.keys()),
+                "values" => Ok(d.values()),
+                "items" => Ok(d.items()),
+                "has_key" => match one {
+                    Some(k) => Ok(Value::from(d.has_key(&k, line)?)),
+                    None => Err(bad_format("O", line)),
+                },
+                _ => Err(attr_error()),
+            }
+        }
         Value::Module(m) => crate::func::call_builtin(&format!("{m}.{name}"), args.to_vec(), line),
         Value::File(f) => crate::files::call_method(f, name, args, line),
         Value::Regex(r) => crate::regex::call_method(r, name, args, line),

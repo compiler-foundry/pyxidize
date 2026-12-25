@@ -4,7 +4,7 @@
 //!
 //! `conformance/sweep/*.py` and their `.out` files are written by
 //! `tools/sweep/gen.py` and by running them with the 1.0.1 interpreter that
-//! `tools/build-python-1.0.1.sh` builds. Building 53 programs takes a while,
+//! `tools/build-python-1.0.1.sh` builds. Building 55 programs takes a while,
 //! so the test is ignored by default:
 //!
 //! ```text
@@ -59,7 +59,7 @@ fn run(path: &Path) -> Result<String, String> {
 }
 
 #[test]
-#[ignore = "builds 53 programs; run with --ignored"]
+#[ignore = "builds 55 programs; run with --ignored"]
 fn operator_sweep_matches_python_1_0_1() {
     let dir = repo_root().join("conformance/sweep");
     let mut programs: Vec<_> = std::fs::read_dir(&dir)

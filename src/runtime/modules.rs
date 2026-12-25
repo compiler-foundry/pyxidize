@@ -340,7 +340,19 @@ fn math_result(x: f64, args_finite: bool, line: u32) -> PyResult<Value> {
 /// Calls the module function `name` (such as `"string.atoi"`).
 pub fn call(name: &str, args: &[Value], line: u32) -> PyResult<Value> {
     let arg = |i: usize| args.get(i).cloned().unwrap_or(Value::None);
-    let s0 = || text(&arg(0), line);
+    // [1.0.1] stropmodule.c: lower, upper, swapcase, strip and split take
+    // one string (`getargs(args, "s#")`).
+    let s0 = || match (name, args) {
+        (
+            "string.lower" | "string.upper" | "string.swapcase" | "string.strip"
+            | "string.split",
+            [Value::Str(s)],
+        ) => Ok(s.clone()),
+        ("string.lower" | "string.upper" | "string.swapcase" | "string.strip" | "string.split", _) => {
+            Err(value::bad_format("s#", line))
+        }
+        _ => text(&arg(0), line),
+    };
     match name {
         "string.lower" => Ok(Value::from(s0()?.to_ascii_lowercase())),
         "string.upper" => Ok(Value::from(s0()?.to_ascii_uppercase())),
