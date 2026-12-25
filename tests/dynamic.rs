@@ -17,9 +17,13 @@ fn expect_error(name: &str, src: &str, line: u32, last: &str, stdout: &str) {
         r.stderr
     );
     assert_eq!(r.stdout, stdout);
-    let expected =
-        format!("Traceback (innermost last):\n  File \"{name}.py\", line {line}\n{last}\n");
-    assert_eq!(r.stderr, expected);
+    // The innermost frame; callers' frames come before it since 0.12.0.
+    let innermost = format!("  File \"{name}.py\", line {line}\n{last}\n");
+    assert!(
+        r.stderr.starts_with("Traceback (innermost last):\n") && r.stderr.ends_with(&innermost),
+        "{}",
+        r.stderr
+    );
 }
 
 #[test]

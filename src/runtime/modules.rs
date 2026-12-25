@@ -94,6 +94,12 @@ pub fn attr(name: &str, script: &str) -> Value {
         "string.atol_error" => Value::str("non-integer argument to string.atol"),
         // `strop` replaces `index`, and string.py then sets this.
         "string.index_error" => Value::str("ValueError"),
+        "sys.exc_type" => crate::exc_info(0),
+        "sys.exc_value" => crate::exc_info(1),
+        "sys.exc_traceback" => crate::exc_info(2),
+        "sys.last_type" => crate::exc_info(3),
+        "sys.last_value" => crate::exc_info(4),
+        "sys.last_traceback" => crate::exc_info(5),
         "math.pi" => Value::Float(std::f64::consts::PI),
         "math.e" => Value::Float(std::f64::consts::E),
         "sys.stdin" => crate::files::sys_file(0),

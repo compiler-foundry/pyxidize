@@ -1288,14 +1288,20 @@ impl<'a> Gen<'a> {
                         names.push(t);
                     }
                     format!(
-                        "{{ {lets}{}(cx, {})? }}",
+                        "{{ {lets}{}(cx, {}).map_err(|pyx_e| pyx_e.called_from({}))? }}",
                         rust_ident(name),
-                        names.join(", ")
+                        names.join(", "),
+                        e.span.line
                     )
                 } else {
                     let mut all = vec!["cx".to_string()];
                     all.extend(call_args);
-                    format!("{}({})?", rust_ident(name), all.join(", "))
+                    format!(
+                        "{}({}).map_err(|pyx_e| pyx_e.called_from({}))?",
+                        rust_ident(name),
+                        all.join(", "),
+                        e.span.line
+                    )
                 }
             }
             ExprKind::CallBinding {

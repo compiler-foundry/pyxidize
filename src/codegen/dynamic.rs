@@ -398,6 +398,8 @@ impl<'a> Gen<'a> {
     }
 
     fn d_handler(&mut self, h: &tir::Handler, e: &str) {
+        // [1.0.1] ceval.c: entering the handler sets sys.exc_* (0.12.0).
+        self.w.line(&format!("pyxidize_rt::set_exc_info(&{e});"));
         if let Some(target) = &h.target {
             self.d_target(target, format!("pv::exc_value(&{e})"), h.span.line);
         }
@@ -438,7 +440,7 @@ impl<'a> Gen<'a> {
                     .collect();
                 params.push("Value::tuple(a.collect())".to_string());
                 self.w.line(&format!(
-                    "{i} => {{ if a.len() < {fixed} {{ return Err(pv::not_enough_arguments(line)); }} {}(cx, {}) }}",
+                    "{i} => {{ if a.len() < {fixed} {{ return Err(pv::not_enough_arguments(line)); }} {}(cx, {}).map_err(|e| e.called_from(line)) }}",
                     super::fn_ident(f),
                     params.join(", ")
                 ));
@@ -448,7 +450,7 @@ impl<'a> Gen<'a> {
                 .map(|_| "a.next().expect(\"counted\")".to_string())
                 .collect();
             self.w.line(&format!(
-                "{i} => {{ if a.len() != {n} {{ return Err(pv::arg_count_mismatch(line)); }} {}(cx{}{}) }}",
+                "{i} => {{ if a.len() != {n} {{ return Err(pv::arg_count_mismatch(line)); }} {}(cx{}{}).map_err(|e| e.called_from(line)) }}",
                 super::fn_ident(f),
                 if n > 0 { ", " } else { "" },
                 params.join(", ")
@@ -1301,14 +1303,18 @@ impl<'a> Gen<'a> {
                         names.push(t);
                     }
                     format!(
-                        "{{ {lets}{}(cx, {})? }}",
+                        "{{ {lets}{}(cx, {}).map_err(|pyx_e| pyx_e.called_from({line}))? }}",
                         rust_ident(name),
                         names.join(", ")
                     )
                 } else {
                     let mut all = vec!["cx".to_string()];
                     all.extend(call_args);
-                    format!("{}({})?", rust_ident(name), all.join(", "))
+                    format!(
+                        "{}({}).map_err(|pyx_e| pyx_e.called_from({line}))?",
+                        rust_ident(name),
+                        all.join(", ")
+                    )
                 }
             }
             ExprKind::CallBinding {

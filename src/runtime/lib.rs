@@ -72,6 +72,9 @@ pub struct PyErr {
     pub name: Rc<str>,
     pub value: ErrValue,
     pub line: u32,
+    /// The lines of the calls the error passed out of, innermost first
+    /// (0.12.0): with `line`, the frames of 1.0.1's traceback.
+    pub trace: Vec<u32>,
 }
 
 /// The value that goes with an exception.
@@ -87,6 +90,50 @@ pub enum ErrValue {
 
 pub type PyResult<T> = Result<T, PyErr>;
 
+thread_local! {
+    /// `sys.exc_type`, `sys.exc_value` and `sys.exc_traceback`, then
+    /// `sys.last_type`, `sys.last_value` and `sys.last_traceback` (0.12.0).
+    static EXC_INFO: std::cell::RefCell<[value::Value; 6]> = std::cell::RefCell::new(std::array::from_fn(|_| value::Value::None));
+}
+
+/// The traceback object of an error: the frames from where it was
+/// caught (or the outermost) in.
+pub fn traceback_of(e: &PyErr) -> value::Value {
+    let mut tb: Option<Rc<value::TbObj>> = None;
+    for l in std::iter::once(&e.line).chain(e.trace.iter()) {
+        tb = Some(Rc::new(value::TbObj { lineno: *l, next: tb }));
+    }
+    tb.map(value::Value::Traceback).unwrap_or(value::Value::None)
+}
+
+/// [1.0.1] ceval.c: entering an `except` clause sets `sys.exc_type`,
+/// `sys.exc_value` and `sys.exc_traceback`.
+pub fn set_exc_info(e: &PyErr) {
+    let v = [value::Value::str(&e.name), value::exc_value(e), traceback_of(e)];
+    EXC_INFO.with(|x| {
+        let mut x = x.borrow_mut();
+        x[0] = v[0].clone();
+        x[1] = v[1].clone();
+        x[2] = v[2].clone();
+    });
+}
+
+/// [1.0.1] pythonrun.c print_error: `sys.last_*` before printing.
+fn set_last(e: &PyErr) {
+    let v = [value::Value::str(&e.name), value::exc_value(e), traceback_of(e)];
+    EXC_INFO.with(|x| {
+        let mut x = x.borrow_mut();
+        x[3] = v[0].clone();
+        x[4] = v[1].clone();
+        x[5] = v[2].clone();
+    });
+}
+
+/// One of the six `sys.exc_*` and `sys.last_*` values, None until set.
+pub fn exc_info(i: usize) -> value::Value {
+    EXC_INFO.with(|x| x.borrow()[i].clone())
+}
+
 impl PyErr {
     /// A built-in error. An empty message stands for no value.
     pub fn new(kind: ErrorKind, message: &str, line: u32) -> Self {
@@ -98,6 +145,7 @@ impl PyErr {
                 ErrValue::Message(message.to_string())
             },
             line,
+            trace: Vec::new(),
         }
     }
 
@@ -107,7 +155,14 @@ impl PyErr {
             name: Rc::from(kind.name()),
             value: ErrValue::Value(value),
             line,
+            trace: Vec::new(),
         }
+    }
+
+    /// The error passes out of a call made at `line` (0.12.0).
+    pub fn called_from(mut self, line: u32) -> Self {
+        self.trace.push(line);
+        self
     }
 
     pub fn is(&self, kind: ErrorKind) -> bool {
@@ -138,8 +193,18 @@ impl PyErr {
                 }
             };
         }
+        // [1.0.1] traceback.c tb_printinternal: the frames from the
+        // outermost in, each with its line of the source file when the
+        // file can be read (0.12.0).
         eprintln!("Traceback (innermost last):");
-        eprintln!("  File \"{}\", line {}", file, self.line);
+        let source = std::fs::read_to_string(file).ok();
+        for l in self.trace.iter().rev().chain(std::iter::once(&self.line)) {
+            eprintln!("  File \"{}\", line {}", file, l);
+            if let Some(text) = source.as_deref().and_then(|s| s.lines().nth((*l as usize).wrapping_sub(1))) {
+                eprintln!("    {}", text.trim_start_matches([' ', '\t']));
+            }
+        }
+        set_last(self);
         match &self.value {
             ErrValue::None | ErrValue::Value(value::Value::None) => eprintln!("{}", self.name),
             _ => eprintln!("{}: {}", self.name, self.message()),

@@ -190,3 +190,23 @@ fn reload_main_and_builtin() {
         "counter loaded 1\n5 10 3 3\n7\n7 1\ncounter loaded 1\nNone\n1\nNone\nreload() argument must be module\n"
     );
 }
+
+#[test]
+fn tracebacks_and_exc_info() {
+    // [1.0.1] traceback.c: an uncaught exception prints every frame from
+    // the outermost in, with the source line when the file can be read;
+    // ceval.c sets sys.exc_type, sys.exc_value and sys.exc_traceback (whose
+    // tb_lineno and tb_next run from the handler's frame in) in a handler.
+    let src = "import sys\ndef inner(x):\n    return 10 / x\ndef outer(x):\n    return inner(x) + 1\n\
+               try:\n    outer(0)\nexcept ZeroDivisionError:\n    print sys.exc_type, sys.exc_value\n\
+               \x20   tb = sys.exc_traceback\n    while tb:\n        print tb.tb_lineno,\n        tb = tb.tb_next\n    print\n\
+               class C:\n    def m(self): return outer(0)\nprint 'before'\nC().m()\n";
+    let r = build_and_run("names_tb", src, &pyxidize::bindings::BindingSet::new());
+    assert_eq!(r.stdout, "ZeroDivisionError integer division or modulo\n7 5 3\nbefore\n");
+    assert_eq!(
+        r.stderr,
+        "Traceback (innermost last):\n  File \"names_tb.py\", line 18\n  File \"names_tb.py\", line 16\n\
+         \x20 File \"names_tb.py\", line 5\n  File \"names_tb.py\", line 3\n\
+         ZeroDivisionError: integer division or modulo\n"
+    );
+}

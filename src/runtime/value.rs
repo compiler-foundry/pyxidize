@@ -57,6 +57,8 @@ pub enum Value {
     Array(Rc<crate::binary::ArrayObj>),
     /// An `xrange()` object (0.11.0): numbers computed when asked.
     XRange(Rc<XRange>),
+    /// A traceback object (0.12.0): `tb_lineno` and `tb_next`.
+    Traceback(Rc<TbObj>),
 }
 
 /// 1.0.1's range object (`Objects/rangeobject.c`): `len` numbers from
@@ -239,6 +241,7 @@ impl Value {
             Value::Regex(_) => "regex",
             Value::Array(_) => "array",
             Value::XRange(_) => "xrange",
+            Value::Traceback(_) => "traceback",
         }
     }
 
@@ -265,6 +268,7 @@ impl Value {
             Value::Regex(r) => Rc::as_ptr(r) as *const u8 as usize,
             Value::Array(a) => Rc::as_ptr(a) as *const u8 as usize,
             Value::XRange(r) => Rc::as_ptr(r) as *const u8 as usize,
+            Value::Traceback(t) => Rc::as_ptr(t) as *const u8 as usize,
             Value::Func(f) => f.id,
             _ => 0,
         }
@@ -283,6 +287,7 @@ impl Value {
             Value::Dict(d) => !d.is_empty(),
             Value::Array(a) => !a.is_empty(),
             Value::XRange(r) => r.total() != 0,
+            Value::Traceback(_) => true,
             Value::Class(_)
             | Value::Instance(_)
             | Value::Func(_)
@@ -1346,6 +1351,7 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::Module(m) => Key::Builtin(Rc::from(format!("<module {m}>"))),
         Value::File(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
         Value::Regex(r) => Key::Ptr(Rc::as_ptr(r) as *const u8 as usize),
+        Value::Traceback(t) => Key::Ptr(Rc::as_ptr(t) as *const u8 as usize),
         Value::Array(_) | Value::XRange(_) => return Err(type_error("unhashable type", line)),
         Value::Method(_) | Value::BoundBuiltin(_) => {
             return Err(type_error("unhashable type", line));
@@ -1693,6 +1699,19 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
                 v => v,
             })
         }
+        // [1.0.1] traceback.c tb_getattr (0.12.0): no frame objects.
+        Value::Traceback(t) => match name {
+            "tb_lineno" => Ok(Value::Int(t.lineno as i64)),
+            "tb_next" => Ok(t.next.clone().map(Value::Traceback).unwrap_or(Value::None)),
+            "tb_lasti" => Ok(Value::Int(0)),
+            "__members__" => Ok(Value::list(
+                ["tb_frame", "tb_lasti", "tb_lineno", "tb_next"]
+                    .into_iter()
+                    .map(Value::str)
+                    .collect(),
+            )),
+            _ => Err(PyErr::new(ErrorKind::AttributeError, name, line)),
+        },
         Value::List(_) => builtin_method(v, LIST_METHODS, name, line),
         Value::Dict(_) => builtin_method(v, DICT_METHODS, name, line),
         Value::File(_) => builtin_method(v, crate::files::METHODS, name, line),
@@ -2015,6 +2034,13 @@ pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
         }
         _ => Err(read_only(v, line)),
     }
+}
+
+/// [1.0.1] traceback.c: one frame of a traceback, from the frame where
+/// the exception was caught inwards.
+pub struct TbObj {
+    pub lineno: u32,
+    pub next: Option<Rc<TbObj>>,
 }
 
 /// The name 1.0.1 gives a built-in function (modsupport.c `initmodule`:
@@ -2538,6 +2564,9 @@ impl Repr for Value {
                 Rc::as_ptr(r) as *const u8 as usize
             ),
             Value::Array(a) => crate::binary::array_repr(a),
+            Value::Traceback(t) => {
+                format!("<traceback object at {:x}>", Rc::as_ptr(t) as *const u8 as usize)
+            }
             Value::XRange(r) => format!(
                 "(range({}, {}, {}) * {})",
                 r.start,
@@ -2697,6 +2726,7 @@ pub fn raise(exc: &Value, value: Option<Value>, line: u32) -> PyErr {
                 Some(v) => crate::ErrValue::Value(v),
             },
             line,
+            trace: Vec::new(),
         },
         _ => type_error("exceptions must be strings", line),
     }
