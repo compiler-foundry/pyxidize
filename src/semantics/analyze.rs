@@ -2549,14 +2549,16 @@ impl<'m> Analyzer<'m> {
         } else if self.dynamic && id != "True" && id != "False" {
             // True and False stay errors: they mark a program written for
             // a later Python, which 1.0.1 would stop with a NameError.
-            self.diags.push(
-                Diagnostic::warning(
-                    "W308",
-                    format!("name `{id}` is not defined"),
-                    span,
-                )
-                .with_note("reading it raises NameError at run time, as in Python 1.0.1"),
-            );
+            let mut d = Diagnostic::warning("W308", format!("name `{id}` is not defined"), span)
+                .with_note("reading it raises NameError at run time, as in Python 1.0.1");
+            if let Ctx::Function(i) = ctx
+                && self.funcs[i].qual.starts_with("lambda.")
+            {
+                d = d.with_note(
+                    "a `lambda` sees only its parameters, the module's names and the built-ins: Python 1.0.1 has no nested scopes, so pass the value in as an argument",
+                );
+            }
+            self.diags.push(d);
             return self.mk(tir::ExprKind::NameError { name: id.to_string() }, slot, span);
         } else {
             let mut d = Diagnostic::error("E308", format!("name `{id}` is not defined"), span);

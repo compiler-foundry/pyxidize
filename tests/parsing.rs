@@ -180,3 +180,10 @@ fn sequence_syntax_errors() {
     assert_code("for i range(3):\n    pass\n", "E205");
     assert_code("x = [1]\nprint x[1, 2]\n", "E205");
 }
+
+#[test]
+fn backquote_after_a_comma() {
+    // [1.0.1] Grammar: a backquote after a comma starts the next item
+    // (Demo/cwilib/form.py: `(type, `detail`)`).
+    assert!(check_auto("x = 3\nprint '%d %s' % (x, `x`)\nt = 5, `6`\n").is_ok());
+}

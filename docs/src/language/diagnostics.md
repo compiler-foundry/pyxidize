@@ -20,7 +20,9 @@ Ranges:
 - `E3xx`: names and scopes;
 - `E4xx`: types;
 - `E5xx`: valid Python 1.0.1 outside the current profile;
-- `E6xx`: reserved for binding errors.
+- `E6xx`: reserved for binding errors;
+- `Wxxx`: warnings (since 0.11.0): the program compiles, but a line will
+  raise an error when it runs, as it would in 1.0.1.
 
 ## E1xx: lexical
 
@@ -57,14 +59,16 @@ Ranges:
 
 | Code | Meaning |
 |---|---|
-| E301 | A function is defined twice. |
+| E301 | A method is defined twice in a typed-mode class (a module-level function defined twice binds a variable in dynamic mode since 0.11.0). |
 | E302 | A function is named like a binding or an imported name (built-in names can be hidden since 0.10.0). |
 | E303 | A parameter appears twice. |
-| E304 | `global x` comes after a use of `x` in the same function. |
-| E305 | Assignment to a binding, a function, an imported name or `None` (built-in names can be assigned since 0.10.0). |
+| E304 | *Retired in 0.11.0* (`global` applies from where it appears, as in 1.0.1) |
+| E305 | Assignment to a binding, an imported name or `None` (built-in names can be assigned since 0.10.0, function names in dynamic mode since 0.11.0). |
 | E306 | A parameter is also declared `global`. |
-| E308 | A name or function is not defined. `True`/`False` get a note: 1.0.1 has neither. Inside a `lambda`, a note says that it cannot see the function around it (no nested scopes). |
-| E309 | A module-level call runs before the function's `def` (a `NameError` in 1.0.1). |
+| E308 | A name or function is not defined, in typed mode (dynamic mode raises `NameError` when the line runs, with warning `W308`). `True`/`False` are always errors, with a note: 1.0.1 has neither. |
+| E309 | A module-level call runs before the function's `def`, in typed mode (dynamic mode: `W309` and `NameError` at run time). |
+| W308 | Warning: a name or function is not defined; reading or calling it raises `NameError` when the line runs, as in 1.0.1. Inside a `lambda`, it may be the enclosing function's variable (no nested scopes). |
+| W309 | Warning: a module-level call runs before the function's `def`; the call raises `NameError`. |
 | E310 | A variable may be read before it is assigned on some path. |
 
 ## E4xx: types
@@ -114,12 +118,12 @@ never reused.
 | E519 | *Retired in 0.2.0* (indexing and slicing) |
 | E520 | *Retired in 0.3.0* (dictionaries) |
 | E521 | *Retired in 0.2.0* (backquote string conversion) |
-| E522 | Conditional function definitions |
-| E523 | Nested function definitions |
-| E524 | `map`, `filter`, `reduce`, `apply`, `eval`, `input` or a Rust binding used as a value (other built-ins and module functions are values in dynamic mode since 0.6.0), or calling a module constant |
-| E525 | An item, slice or attribute as the target of a `for` loop (`for a[0] in x:`) |
-| E526 | A statement other than `def`, a simple assignment, `pass` or a docstring in a class body |
-| E527 | A class defined inside a function or a block |
+| E522 | *Retired in 0.11.0* (conditional function definitions run in dynamic mode, D50) |
+| E523 | *Retired in 0.11.0* (nested function definitions run in dynamic mode, D50) |
+| E524 | `eval`, `input` or a Rust binding used as a value (other built-ins and module functions are values in dynamic mode since 0.6.0, `map`, `filter`, `reduce` and `apply` since 0.11.0), or calling a module constant |
+| E525 | *Retired in 0.11.0* (any `for` target in dynamic mode) |
+| E526 | *Retired in 0.11.0* (any statement in a class body, D51) |
+| E527 | *Retired in 0.11.0* (classes in blocks and functions, D51) |
 | E528 | A module that is not found (imports inside functions and blocks are accepted since 0.10.0) |
 | E529 | A name a module does not define (`from m import x`, `string.nothere`) |
 | E530 | An import cycle between the program's modules |

@@ -414,7 +414,9 @@ impl Parser {
         let mut items = vec![first];
         while self.eat_op(",") {
             if self.at_line_end()
-                || matches!(self.kind(), TokenKind::Op("=" | ")" | ":" | "`" | "]"))
+                // A backquote after a comma starts an item, as in 1.0.1's
+                // LL(1) parser (so `` `a,` `` is a syntax error there too).
+                || matches!(self.kind(), TokenKind::Op("=" | ")" | ":" | "]"))
             {
                 break;
             }

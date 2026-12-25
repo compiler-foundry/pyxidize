@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.10`, the profile of 0.10.0.
+`pyxidize-0.11`, the profile of 0.11.0 (in development).
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -99,11 +99,11 @@ There are four kinds of type:
 | `print a, b` / `print a,` / `print` | See *Printing* below. |
 | `if`/`elif`/`else` | |
 | `while`/`else` | **[1.0.1]** The `else` suite runs when the loop ends without `break`. |
-| `for x in seq:`/`else` | Over a list, a string or `range(...)`. The target is one name (tuple targets are `E511`, item targets `E525`). See *`for` loops* below. |
+| `for x in seq:`/`else` | Over a list, a string or `range(...)`. In typed mode the target is one name; dynamic mode takes any target (since 0.11.0). See *`for` loops* below. |
 | `break`, `continue` | Inside loops only (`E212`). |
-| `def f(a, b):` | Positional parameters only, at the top level of the module. |
+| `def f(a, b):` | Positional parameters only. In typed mode at the top level of the module; dynamic mode runs `def` anywhere (since 0.11.0, D50). |
 | `return`, `return expr` | Inside functions only (`E211`). |
-| `global a, b` | Must come before any use of the names in the function (`E304`). |
+| `global a, b` | Applies from where it appears, as in 1.0.1 (dynamic mode, since 0.11.0); typed mode wants it before any use of the names. |
 | `pass` | |
 | expression statement | **[1.0.1]** A value that is not None is printed on its own line, using its string conversion (see *Printing*). |
 
@@ -236,10 +236,10 @@ as parameters (`E305`, `E302`).
   must be *definitely assigned* on every path, checked at compile time
   (`E310`). The analysis is conservative: assignments inside a `while` or
   `for` loop do not count after the loop.
-- **[profile]** Functions are defined at the top level only: no nested or
-  conditional `def` (`E523`, `E522`), and no redefinition (`E301`). A
-  module-level call must come after the `def` (`E309`); inside function bodies
-  any function may be called. Functions are not values (`E524`).
+- **[profile]** In typed mode, functions are defined at the top level only,
+  once, and a module-level call must come after the `def`; inside function
+  bodies any function may be called. Functions are not values. Dynamic mode
+  follows 1.0.1 (since 0.11.0): see *Names, definitions and classes*.
 
 ## Printing
 
@@ -456,10 +456,9 @@ program's own modules, which the compiler links before choosing a mode.
 
 ### Classes
 
-- **[1.0.1]** `class Name:` and `class Name(Base1, Base2):` at the top level
-  of a module. The body holds `def` statements (methods), simple
-  assignments (class attributes), `pass` and a docstring; anything else is
-  `E526`. A class inside a function or a block is `E527`.
+- **[1.0.1]** `class Name:` and `class Name(Base1, Base2):`, anywhere, and
+  any statement in the body (since 0.11.0; see *Names, definitions and
+  classes*).
 - **[1.0.1]** Calling a class makes an instance and calls `__init__` with
   the arguments, if the class or a base has one; `__init__` must return
   None (`TypeError: __init__() should return None`), and a class without it
@@ -531,14 +530,16 @@ These compile in dynamic mode; in typed mode each is `E410`.
   `<anonymous function at ...>`.
 - **[1.0.1]** There are no nested scopes: a `lambda` sees its own
   parameters, the module's names and the built-ins, never the variables of
-  the function it is written in. Such a name is `E308`, with a note; pass
-  the value in as an argument, as 1.0.1 programs do.
+  the function it is written in. Reading such a name raises `NameError`
+  when the `lambda` runs (warning `W308`, with a note); pass the value in
+  as an argument, as 1.0.1 programs do.
 - **[1.0.1]** Built-in functions and the functions of `string`, `math` and
   `sys` are values too (`f = len`, `map(string.upper, words)`); they print
   as `<built-in function len>`. As in 1.0.1's `call_builtin`, a built-in
   that takes one argument and is given several gets the tuple of them, so
-  `map(len, a, b)` measures the pairs. `map`, `filter`, `reduce`, `apply`
-  and Rust bindings can only be called (`E524`).
+  `map(len, a, b)` measures the pairs. Since 0.11.0 `map`, `filter`,
+  `reduce` and `apply` are values too; `eval`, `input` and Rust bindings
+  can only be called (`E524`).
 - **[1.0.1]** Any expression can be called: `ops[0](1)`, `f(1)(2)`,
   `(lambda x: x)(3)`.
 
@@ -828,11 +829,15 @@ compile in typed mode too.
   dot: `.5`, `.3e14`.
 - **[1.0.1]** `type(x)` gives a type object, which prints as
   `<type 'int'>` and compares equal to another of the same type. `cmp(a,
-  b)` gives -1, 0 or 1; `min` and `max` take one sequence or several
+  b)` gives 1.0.1's own results (since 0.11.0: for strings the difference
+  of the first differing bytes' sign, for tuples and lists of different
+  lengths the length difference); `min` and `max` take one sequence or several
   arguments; `repr(x)` is `` `x` ``; `hash(x)` uses 1.0.1's own hash
   functions for numbers, strings and tuples; `id(x)` is a number unique to
   a live object; `coerce(a, b)` converts two numbers to one kind.
-  **[profile]** D46: `xrange` gives a list, like `range`.
+  Since 0.11.0 `xrange` gives an xrange object, as in 1.0.1: it prints
+  as a tuple, indexes and repeats, has `tolist()`, and cannot be sliced
+  or concatenated (D46 retired).
 - **[1.0.1]** A built-in module is a value: `if sys:`, `type(sys)`,
   `getattr(string, 'upper')`, `m = string` then `m.lower(s)`. It prints as
   `<module 'string'>`.
@@ -902,9 +907,48 @@ observe changes; integer and float loops run several times faster
 loop). Programs that need no dynamic features still compile entirely to
 plain Rust types, as since 0.1.0.
 
-## Not in 0.10.0
+## Names, definitions and classes (0.11.0)
 
-`exec`, `execfile` and `compile`, `__del__`, assigning to a name that is also a function, `reload`,
+These compile in dynamic mode; typed mode asks for it (`E410`). Each rule
+was checked against a Python 1.0.1 built from its sources.
+
+- **[1.0.1]** A name that is not bound where it is read, or a function
+  called before its `def` has run, raises `NameError` when the line runs,
+  with the name as the value. The compiler warns (`W308`, `W309`).
+  `True` and `False` stay errors (`E308`): they mark a program written
+  for a later Python.
+- **[1.0.1]** `def` is a statement that binds a name (D50): a function can
+  be defined in a block (`if`, `while`, `for`, `try`), defined twice,
+  replaced by an assignment, or defined inside another function. A
+  function defined inside another sees only its own names, the module's
+  and the built-ins (no nested scopes).
+- **[1.0.1]** A class body is code (D51): any statement may appear in it,
+  it reads the names it bound earlier, and the names it binds become the
+  class's attributes. A class can be defined in a block, inside a function
+  or inside another class. A class body sees its own names, the module's
+  and the built-ins, not an enclosing function's locals.
+- **[1.0.1]** A `for` loop's target can be any assignable expression:
+  `for a[i] in x:`, `for obj.attr in x:`, stored each time round.
+- **[1.0.1]** `global` applies from where it appears: a name stored in the
+  function before its `global` statement is local there, and global
+  after it; a name only read before it is the module's.
+- **[1.0.1]** Reading or deleting a function's local before it is bound
+  raises `NameError: undefined local variable` (ceval.c, `LOAD_FAST`).
+- **[1.0.1]** Each module has `__name__`: `'__main__'` for the program,
+  the module's name in an imported module.
+- **[1.0.1]** A backquote may start an item after a comma:
+  `(x, `x`)`. As in 1.0.1, `` `a,` `` is a syntax error.
+- **[1.0.1]** Built-ins called with the wrong number of arguments get
+  1.0.1's messages (a built-in given several arguments gets them as one
+  tuple, as before); a function called with the wrong count raises
+  `TypeError: arg count mismatch` when the call runs.
+- **[profile]** Pyxidize's ints are 64-bit; a 1.0.1 built for 32-bit
+  machines overflows at 2**31. The operator sweep (`conformance/sweep`)
+  leaves those values out.
+
+## Not in 0.11.0
+
+`exec`, `execfile` and `compile`, `__del__`, `reload`,
 module attributes other than `sys.stdin`, `sys.stdout` and `sys.stderr`
 set by the program, process control in `os`, and the C modules of 1.0.1's
 standard library. The [roadmap](../project/roadmap.md) says when each

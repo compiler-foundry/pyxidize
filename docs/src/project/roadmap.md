@@ -134,8 +134,9 @@ the 6 pass (see [conformance](conformance.md)).
 
 ## 0.11.0: the rest of the language, part 1
 
-Approved 2026-12-25. Everything in Python 1.0.1 except `exec` and `access`
-comes first, in two releases.
+Approved 2026-12-25; in development. Everything in Python 1.0.1 except
+`exec` and `access` comes first, in two releases. Done on `wip`: the
+sweep (all 53 programs match 1.0.1) and every rule below.
 
 - A sweep of every operator on every combination of types, every built-in,
   literals and escapes, `%` formatting, comparisons between types and the
