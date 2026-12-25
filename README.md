@@ -93,9 +93,9 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
-## In development: 0.10.0
+## New in 0.10.0
 
-The `wip` branch is building 0.10.0, conformance and speed:
+0.10.0 adds conformance and speed:
 
 - **1.0.1's own regression tests** run through Pyxidize on every build;
   3 of the 6 print exactly what 1.0.1 printed (the others use `exec` or
@@ -334,7 +334,7 @@ script:
   `setattr()`, `hasattr()`, `dir()` and `__dict__`, plus `eval()` and
   `input()` through a small expression evaluator in the binary; `exec` and
   `execfile()` are refused at compile time.
-- **0.10.0, conformance and speed:** run 1.0.1's own `Lib/test` suite and
+- **0.10.0, conformance and speed (released 2026-12-25):** run 1.0.1's own `Lib/test` suite and
   `Demo/` scripts and publish the pass rate, then compile values to plain
   Rust types wherever the compiler can prove them.
 

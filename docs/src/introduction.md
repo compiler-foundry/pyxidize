@@ -60,7 +60,7 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
-## In development: 0.10.0
+## New in 0.10.0
 
 0.10.0 runs 1.0.1's own regression tests on every build (3 of the 6
 pass) and adds what they needed: `is`, the bitwise operators,

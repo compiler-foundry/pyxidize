@@ -1,8 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.10`, the profile of 0.10.0 (in development on the `wip`
-branch).
+`pyxidize-0.10`, the profile of 0.10.0.
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -365,8 +364,9 @@ rules do.
   with its name at run time, instead of the compile-time `E310` of typed
   mode.
 - **[profile]** The program is compiled in one mode as a whole: when any part
-  needs dynamic mode, every value of the program is a `Value`. Using plain
-  Rust types for the parts that could be typed is the 0.10.0 roadmap item.
+  needs dynamic mode, every value of the program is a `Value`, except
+  local variables that only ever hold ints or floats, which are plain
+  Rust numbers since 0.10.0 (D48).
 
 ## Exceptions and numbers (0.4.0)
 

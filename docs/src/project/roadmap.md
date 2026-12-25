@@ -120,8 +120,8 @@ Released on 2026-12-25.
 
 ## 0.10.0: conformance and speed
 
-In development on the `wip` branch. 1.0.1's regression tests run on every
-build, and 3 of the 6 pass (see [conformance](conformance.md)).
+Released on 2026-12-25. 1.0.1's regression tests run on every build, and 3 of
+the 6 pass (see [conformance](conformance.md)).
 
 - Run Python 1.0.1's own `Lib/test` suite and the `Demo/` scripts through
   Pyxidize, and publish the pass rate with each release from then on.
