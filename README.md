@@ -93,9 +93,9 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
-## In development: 0.9.0
+## New in 0.9.0
 
-The `wip` branch is building 0.9.0, dynamic features:
+0.9.0 adds dynamic features:
 
 - **Attributes by name:** `getattr`, `setattr`, `hasattr`, `dir` and
   `__dict__`, and methods of lists, dictionaries and files as values.
@@ -311,7 +311,7 @@ script:
   `glob`.
 - **0.8.0, text and binary data (released 2026-12-25):** the old `regex` and `regsub` modules
   (1.0.1 has no `re`), plus `struct` and `array`.
-- **0.9.0, dynamic features (in development on `wip`):** `getattr()`,
+- **0.9.0, dynamic features (released 2026-12-25):** `getattr()`,
   `setattr()`, `hasattr()`, `dir()` and `__dict__`, plus `eval()` and
   `input()` through a small expression evaluator in the binary; `exec` and
   `execfile()` are refused at compile time.

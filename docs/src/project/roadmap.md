@@ -110,7 +110,7 @@ Released on 2026-12-25.
 
 ## 0.9.0: dynamic features
 
-In development on the `wip` branch; the items below work there.
+Released on 2026-12-25.
 
 - `getattr()`, `setattr()`, `hasattr()`, `dir()` and `__dict__`, and
   methods of built-in types as values.

@@ -60,7 +60,7 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
-## In development: 0.9.0
+## New in 0.9.0
 
 0.9.0 adds `getattr`, `setattr`, `hasattr`, `dir` and
 `__dict__`, methods of built-in types as values, and `eval` and `input`
