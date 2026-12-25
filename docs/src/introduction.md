@@ -67,7 +67,9 @@ pass) and adds what they needed: `is`, the bitwise operators,
 double-quoted strings, `type`, `cmp`, `min`, `max`, `repr`, `hash`,
 modules as values, imports inside functions and built-in names a program
 can reuse. It also calls operator methods (`__add__`, `__cmp__`,
-`__len__`, `__getitem__` and the rest), so 1.0.1's `Demo/classes` run.
+`__len__`, `__getitem__` and the rest), so 1.0.1's `Demo/classes` run,
+and dynamic programs keep int and float variables as plain Rust numbers,
+which makes their loops several times faster.
 
 ## New in 0.9.0
 

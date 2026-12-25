@@ -219,3 +219,82 @@ fn operator_method_errors() {
         "AttributeError: __add__\nTypeError: number coercion failed\nTypeError: unhashable instance\nAttributeError: __len__\n1 1\n"
     );
 }
+
+#[test]
+fn int_variables_keep_python_semantics() {
+    // D48: in dynamic mode, locals that only ever hold ints become Rust
+    // i64s; overflow, division by zero, `try`, module-level counters and
+    // mixed assignments behave as before. `print` writes each item as it
+    // goes, so `100 ` comes before what `g()` prints.
+    let out = run_ok(
+        "int_vars",
+        r#"d = {}
+def f(n):
+    i = 0
+    total = 0
+    while i < n:
+        total = total + i * 2 - -1
+        i = i + 1
+    return total
+def g():
+    big = 1
+    try:
+        while 1:
+            big = big * 1000
+    except OverflowError, msg:
+        print 'OverflowError:', msg
+    z = 0
+    try:
+        print 5 / z
+    except ZeroDivisionError, msg:
+        print 'ZeroDivisionError:', msg
+    return big
+def h():
+    x = 1
+    x = 'one'
+    y = 7
+    del y
+    return x
+k = 0
+for j in range(5):
+    k = k + j % 3
+a = b = 3
+print f(10), g() > 0, h(), k, j, a + b, -7 / 2, -7 % 2
+"#,
+    );
+    assert_eq!(
+        out,
+        "100 OverflowError: integer multiplication\nZeroDivisionError: integer division or modulo\n1 one 4 4 6 -4 1\n"
+    );
+}
+
+#[test]
+fn float_variables_keep_python_semantics() {
+    // D48: locals that only ever hold floats become Rust f64s; mixing in
+    // ints converts them, and float division and modulo by zero raise as
+    // in the runtime.
+    let out = run_ok(
+        "float_vars",
+        r#"d = {}
+def area(r):
+    pi = 3.14159
+    a = pi * 2 * 2
+    half = a / 2
+    m = -7.5 % 2
+    z = 0.0
+    try:
+        q = half / z
+    except ZeroDivisionError, msg:
+        print 'ZeroDivisionError:', msg
+    return a, half, m
+s = 0.0
+for i in range(4):
+    s = s + i * 0.5
+print area(2), s, s > 2, s == 3, 1.0 / 3
+"#,
+    );
+    assert_eq!(
+        out,
+        "ZeroDivisionError: float division\n(12.56636, 6.28318, 0.5) 3.0 1 1 0.333333333333\n"
+    );
+}

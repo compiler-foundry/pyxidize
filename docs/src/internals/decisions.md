@@ -445,6 +445,27 @@ program with no classes compiles exactly as before, so it pays nothing.
 `__del__` is not called: a compiled program frees objects when their last
 reference goes, but 1.0.1's order and timing of `__del__` are not kept.
 
+## D48. Number variables in dynamic code are Rust numbers
+
+Decided 2026-12-25, for 0.10.0 (speed). In dynamic mode every value was a
+`Value`, so `i = i + 1` built and matched an enum on every step. Now a
+local variable that is always assigned before it is read, and that is
+only ever bound by assigning an int expression (an int literal, another
+such variable, `+ - * / %` or unary `-` and `+` of them) or by being the
+counter of a `for` over `range`, is a Rust `i64`; one bound only by float
+expressions is an `f64`. A variable that holds both kinds, or anything
+else, stays a `Value`. Arithmetic on these expressions calls the same
+checked functions as the runtime (`OverflowError: integer addition`,
+`ZeroDivisionError: float division`), an int mixed with a float is
+converted as 1.0.1 converts it, and comparisons of two numbers compare
+the numbers. The value is boxed again only where it leaves (printing,
+calls, containers), so behaviour is unchanged. Parameters stay `Value`,
+because a caller may pass anything. The runtime also got int fast paths
+for arithmetic, comparisons and list indexing, and borrowed variables
+are no longer copied. On a benchmark of integer loops, recursion and a
+list sieve, dynamic code went from 1.09 s to 0.26 s; a float loop went
+from 0.85 s to 0.04 s.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

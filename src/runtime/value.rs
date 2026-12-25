@@ -324,7 +324,11 @@ fn numbers(a: &Value, b: &Value, symbol: &str, line: u32) -> PyResult<Num> {
     coerce(a, b).ok_or_else(|| coercion_failed(line))
 }
 
+#[inline]
 pub fn add(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return Ok(Value::Int(crate::add(*x, *y, line)?));
+    }
     match (a, b) {
         (Value::Str(x), Value::Str(y)) => Ok(Value::from(crate::concat(x, y))),
         (Value::List(x), Value::List(y)) => Ok(Value::List(x.concat(y))),
@@ -343,7 +347,11 @@ pub fn add(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     }
 }
 
+#[inline]
 pub fn sub(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return Ok(Value::Int(crate::sub(*x, *y, line)?));
+    }
     Ok(match numbers(a, b, "-", line)? {
         Num::I(x, y) => Value::Int(crate::sub(x, y, line)?),
         Num::L(x, y) => Value::long(x.sub(&y)),
@@ -362,6 +370,24 @@ fn long_divmod(x: &Long, y: &Long, line: u32) -> PyResult<(Long, Long)> {
 }
 
 /// 1.0.1's `float_rem`: the remainder takes the sign of the divisor.
+/// `x / y` on floats, as 1.0.1 does it.
+#[inline]
+pub fn float_div(x: f64, y: f64, line: u32) -> PyResult<f64> {
+    if y == 0.0 {
+        return Err(float_zero("float division", line));
+    }
+    Ok(x / y)
+}
+
+/// `x % y` on floats, as 1.0.1 does it.
+#[inline]
+pub fn float_rem(x: f64, y: f64, line: u32) -> PyResult<f64> {
+    if y == 0.0 {
+        return Err(float_zero("float modulo", line));
+    }
+    Ok(float_mod(x, y))
+}
+
 fn float_mod(x: f64, y: f64) -> f64 {
     let m = x % y;
     if y * m < 0.0 { m + y } else { m }
@@ -371,32 +397,30 @@ fn float_zero(what: &str, line: u32) -> PyErr {
     PyErr::new(ErrorKind::ZeroDivisionError, what, line)
 }
 
+#[inline]
 pub fn div(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return Ok(Value::Int(crate::div(*x, *y, line)?));
+    }
     Ok(match numbers(a, b, "/", line)? {
         Num::I(x, y) => Value::Int(crate::div(x, y, line)?),
         Num::L(x, y) => Value::long(long_divmod(&x, &y, line)?.0),
-        Num::F(x, y) => {
-            if y == 0.0 {
-                return Err(float_zero("float division", line));
-            }
-            Value::Float(x / y)
-        }
+        Num::F(x, y) => Value::Float(float_div(x, y, line)?),
     })
 }
 
+#[inline]
 pub fn rem(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return Ok(Value::Int(crate::rem(*x, *y, line)?));
+    }
     if let Value::Str(f) = a {
         return format_string(f, b, line);
     }
     Ok(match numbers(a, b, "%", line)? {
         Num::I(x, y) => Value::Int(crate::rem(x, y, line)?),
         Num::L(x, y) => Value::long(long_divmod(&x, &y, line)?.1),
-        Num::F(x, y) => {
-            if y == 0.0 {
-                return Err(float_zero("float modulo", line));
-            }
-            Value::Float(float_mod(x, y))
-        }
+        Num::F(x, y) => Value::Float(float_rem(x, y, line)?),
     })
 }
 
@@ -488,7 +512,11 @@ pub fn pow(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     })
 }
 
+#[inline]
 pub fn mul(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return Ok(Value::Int(crate::mul(*x, *y, line)?));
+    }
     // number * sequence: 1.0.1 swaps the operands.
     let (seq, count) = if a.is_number() && b.is_sequence() {
         (b, a)
@@ -827,27 +855,51 @@ impl Ord for Value {
 }
 
 /// `a < b` and the other ordering tests, by [`compare`].
+#[inline]
 pub fn lt(a: &Value, b: &Value) -> bool {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return x < y;
+    }
     compare(a, b) == Ordering::Less
 }
 
+#[inline]
 pub fn le(a: &Value, b: &Value) -> bool {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return x <= y;
+    }
     compare(a, b) != Ordering::Greater
 }
 
+#[inline]
 pub fn eq(a: &Value, b: &Value) -> bool {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return x == y;
+    }
     compare(a, b) == Ordering::Equal
 }
 
+#[inline]
 pub fn ne(a: &Value, b: &Value) -> bool {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return x != y;
+    }
     compare(a, b) != Ordering::Equal
 }
 
+#[inline]
 pub fn gt(a: &Value, b: &Value) -> bool {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return x > y;
+    }
     compare(a, b) == Ordering::Greater
 }
 
+#[inline]
 pub fn ge(a: &Value, b: &Value) -> bool {
+    if let (Value::Int(x), Value::Int(y)) = (a, b) {
+        return x >= y;
+    }
     compare(a, b) != Ordering::Less
 }
 
@@ -901,7 +953,11 @@ fn index_in(n: usize, i: i64) -> Option<usize> {
 }
 
 /// `v[key]` (ceval.c apply_subscript).
+#[inline]
 pub fn getitem(v: &Value, key: &Value, line: u32) -> PyResult<Value> {
+    if let (Value::List(l), Value::Int(i)) = (v, key) {
+        return l.get(*i, line);
+    }
     if let Value::Dict(d) = v {
         return d.get(key, line);
     }
@@ -928,7 +984,11 @@ pub fn getitem(v: &Value, key: &Value, line: u32) -> PyResult<Value> {
 }
 
 /// `v[key] = value` (ceval.c assign_subscript).
+#[inline]
 pub fn setitem(v: &Value, key: &Value, value: Value, line: u32) -> PyResult<()> {
+    if let (Value::List(l), Value::Int(i)) = (v, key) {
+        return l.set(*i, value, line);
+    }
     match v {
         Value::Dict(d) => d.set(key.clone(), value, line),
         Value::List(l) => match key.as_int() {

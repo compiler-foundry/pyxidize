@@ -24,6 +24,11 @@ Conformance and speed. Profile `pyxidize-0.10`.
   `list.sort()` and the number built-ins call an instance's special
   methods (`__add__`, `__coerce__`, `__cmp__`, `__len__`, `__getitem__`,
   `__nonzero__` and the rest), as 1.0.1 does. 1.0.1's `Demo/classes` run.
+- Speed (D48): in dynamic programs, locals that only ever hold ints or
+  floats are Rust `i64` or `f64`, with the same checks; the runtime has
+  fast paths for int arithmetic, comparisons and list indexing, and
+  borrowed variables are no longer copied. About 4 times faster on an
+  integer benchmark and about 20 times on a float loop.
 - `--path DIR` to find imported modules in more directories.
 - Fixed: a method that assigned one of its parameters did not build.
 

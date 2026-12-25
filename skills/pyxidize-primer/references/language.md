@@ -88,6 +88,10 @@ ASCII strings.
   (no coercion), `__coerce__` then `__sub__` etc., `__cmp__`, `__nonzero__`,
   `__len__`, `__getitem__`, `__getslice__`, `__hash__`, `__neg__` ... as
   1.0.1 does (D47). `__del__` is never called.
+- Speed (0.10.0, D48): in dynamic mode, definitely-assigned locals bound
+  only to int (or only float) expressions or range counters compile to
+  i64 (f64) with the same checks. Keep a variable to one number kind in a
+  hot loop to get this; parameters stay boxed.
 - Functions are values in dynamic mode (`f = obj.m; f()`); since 0.6.0
   any expression can be called (`ops[0](1)`).
 - `import m` / `from m import f` loads `m.py` next to the program (top level

@@ -5,6 +5,7 @@
 //! deterministic: the same input always gives byte-identical files.
 
 mod dynamic;
+mod numvars;
 mod writer;
 
 use std::collections::HashSet;
@@ -154,6 +155,7 @@ pub fn generate<O: Observer>(
         map: Vec::new(),
         dynamic: module.mode == tir::Mode::Dynamic,
         checked: HashSet::new(),
+        num_vars: std::collections::HashMap::new(),
         scope_vars: Vec::new(),
         global_vars: Vec::new(),
         try_frames: Vec::new(),
@@ -166,7 +168,11 @@ pub fn generate<O: Observer>(
     OPERATOR_HOOKS.with(|h| h.set(g.has_classes));
     g.emit_main();
     OPERATOR_HOOKS.with(|h| h.set(false));
-    let main_rs = g.w.finish();
+    let main_rs = if g.dynamic {
+        borrow_locals(&g.w.finish())
+    } else {
+        g.w.finish()
+    };
     let cargo = cargo_manifest(&package, module);
     let files = vec![
         GeneratedFile {
@@ -264,6 +270,14 @@ fn runtime_manifest() -> String {
     s.push_str("name = \"pyxidize_runtime\"\n");
     s.push_str("path = \"src/lib.rs\"\n");
     s
+}
+
+/// A number variable's declaration (D48).
+fn num_decl(name: &str, num: numvars::Num) -> String {
+    match num {
+        numvars::Num::Int => format!("let mut {}: i64 = 0;", rust_ident(name)),
+        numvars::Num::Float => format!("let mut {}: f64 = 0.0;", rust_ident(name)),
+    }
 }
 
 /// A local variable's declaration; a checked one (dynamic mode) starts as
@@ -425,6 +439,8 @@ struct Gen<'a> {
     /// Dynamic mode: variables of the current scope stored as checked
     /// `Option`s.
     checked: HashSet<String>,
+    /// Dynamic-mode locals kept as `i64` or `f64` (D48).
+    num_vars: std::collections::HashMap<String, numvars::Num>,
     /// Dynamic mode: the current scope's variables for `dir()` and
     /// `eval()`: each name, the Rust place that holds it, and whether that
     /// place is an `Option` (checked or shared).
@@ -445,6 +461,37 @@ struct Gen<'a> {
 /// `os.path.walk` (or `posixpath.walk`), which calls a function value.
 pub fn is_walk(name: &str) -> bool {
     name == "os.path.walk" || name == "posixpath.walk"
+}
+
+/// Rewrites `&name.clone()` to `&name`: in dynamic code a variable read is
+/// `name.clone()`, and where the value is only borrowed the copy (and its
+/// reference count update) is not needed.
+fn borrow_locals(src: &str) -> String {
+    let mut out: Vec<u8> = Vec::with_capacity(src.len());
+    let b = src.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'&' && !(i > 0 && b[i - 1] == b'&') {
+            let start = i + 1;
+            let mut j = start;
+            while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'_') {
+                j += 1;
+            }
+            let ident_ok = j > start && !b[start].is_ascii_digit();
+            if ident_ok && src[j..].starts_with(".clone()") {
+                let before_ok = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
+                if before_ok {
+                    out.push(b'&');
+                    out.extend_from_slice(&b[start..j]);
+                    i = j + ".clone()".len();
+                    continue;
+                }
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8(out).expect("only ASCII was rewritten")
 }
 
 thread_local! {
@@ -685,8 +732,23 @@ impl<'a> Gen<'a> {
             self.w
                 .line(&format!("let mut {id}: Option<Value> = Some({id});"));
         }
+        self.num_vars = if self.dynamic {
+            let candidates = f
+                .locals
+                .iter()
+                .filter(|l| !l.checked)
+                .map(|l| l.name.clone())
+                .collect();
+            numvars::number_vars(&f.body, &candidates)
+        } else {
+            std::collections::HashMap::new()
+        };
         for l in &f.locals {
-            let decl = local_decl(&l.name, &l.ty, l.mutable, l.checked, self.dynamic);
+            let decl = if let Some(num) = self.num_vars.get(&l.name) {
+                num_decl(&l.name, *num)
+            } else {
+                local_decl(&l.name, &l.ty, l.mutable, l.checked, self.dynamic)
+            };
             self.w.line(&decl);
         }
         self.emit_block(&f.body);
@@ -718,9 +780,25 @@ impl<'a> Gen<'a> {
             .filter(|g| g.checked)
             .map(|g| g.name.clone())
             .collect();
+        self.num_vars = if self.dynamic {
+            let candidates = module_locals
+                .iter()
+                .filter(|g| !g.checked)
+                .map(|g| g.name.clone())
+                .collect();
+            numvars::number_vars(&self.module.body, &candidates)
+        } else {
+            std::collections::HashMap::new()
+        };
         let locals: Vec<String> = module_locals
             .iter()
-            .map(|g| local_decl(&g.name, &g.ty, g.mutable, g.checked, self.dynamic))
+            .map(|g| {
+                if let Some(num) = self.num_vars.get(&g.name) {
+                    num_decl(&g.name, *num)
+                } else {
+                    local_decl(&g.name, &g.ty, g.mutable, g.checked, self.dynamic)
+                }
+            })
             .collect();
         self.scope_vars = self
             .module

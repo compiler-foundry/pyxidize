@@ -9,6 +9,7 @@ use crate::semantics::tir::{
 };
 use crate::syntax::ast::{BinOp, BoolOp, CmpOp, UnaryOp};
 
+use super::numvars::{Num, num_of};
 use super::{Gen, paren, rust_ident, uses_cx};
 
 impl<'a> Gen<'a> {
@@ -31,6 +32,25 @@ impl<'a> Gen<'a> {
                     ));
                 } else {
                     self.w.line(&format!("cx.out.expr_value(&{v});"));
+                }
+            }
+            StmtKind::Assign { targets, value }
+                if targets.iter().any(|t| self.is_num_target(t)) =>
+            {
+                let num = num_of(value, &self.num_vars).expect("a number variable gets a number");
+                let v = self.d_num(value).expect("a number expression");
+                if let [target] = targets.as_slice() {
+                    self.d_target(target, v, line);
+                } else {
+                    let t = self.tmp("i");
+                    self.w.line(&format!("let {t} = {v};"));
+                    for target in targets {
+                        if self.is_num_target(target) {
+                            self.d_target(target, t.clone(), line);
+                        } else {
+                            self.d_target(target, num_value(num, &t), line);
+                        }
+                    }
                 }
             }
             StmtKind::Assign { targets, value } => {
@@ -212,7 +232,11 @@ impl<'a> Gen<'a> {
                         self.w.open(&format!(
                             "for {x} in pv::range_iter(&[{a}, {b}, {c}], {line})? {{"
                         ));
-                        format!("Value::Int({x})")
+                        if self.is_num_target(target) {
+                            x.clone()
+                        } else {
+                            format!("Value::Int({x})")
+                        }
                     }
                     ForIter::Seq { seq } => {
                         let st = self.tmp("s");
@@ -509,6 +533,98 @@ impl<'a> Gen<'a> {
             VarRef::Local { name } | VarRef::ModuleLocal { name } => self.checked.contains(name),
             VarRef::Shared { .. } => false,
         }
+    }
+
+    /// A target that is a number variable (D48); its value is `i64` or
+    /// `f64` code of the variable's kind.
+    fn is_num_target(&self, t: &Target) -> bool {
+        match t {
+            Target::Var {
+                var: VarRef::Local { name } | VarRef::ModuleLocal { name },
+            } => self.num_vars.contains_key(name),
+            _ => false,
+        }
+    }
+
+    /// `f64` code for a number expression (D48).
+    fn d_float(&mut self, e: &tir::Expr) -> Option<String> {
+        match num_of(e, &self.num_vars)? {
+            Num::Int => Some(format!("({} as f64)", self.d_int(e)?)),
+            Num::Float => self.d_num(e),
+        }
+    }
+
+    /// Code for a number expression in its own kind: `i64` for an int,
+    /// `f64` for a float.
+    fn d_num(&mut self, e: &tir::Expr) -> Option<String> {
+        let num = num_of(e, &self.num_vars)?;
+        if num == Num::Int {
+            return self.d_int(e);
+        }
+        let line = e.span.line;
+        Some(match &e.kind {
+            ExprKind::Float { text } => {
+                let x: f64 = text.parse().expect("the lexer checked the literal");
+                format!("{x:?}f64")
+            }
+            ExprKind::Var {
+                var: VarRef::Local { name } | VarRef::ModuleLocal { name },
+            } => rust_ident(name),
+            ExprKind::Binary { op, left, right } => {
+                let l = self.d_float(left)?;
+                let r = self.d_float(right)?;
+                match op {
+                    BinOp::Add => format!("({l} + {r})"),
+                    BinOp::Sub => format!("({l} - {r})"),
+                    BinOp::Mul => format!("({l} * {r})"),
+                    BinOp::Div => format!("pv::float_div({l}, {r}, {line})?"),
+                    _ => format!("pv::float_rem({l}, {r}, {line})?"),
+                }
+            }
+            ExprKind::Unary { op, operand } => {
+                let v = self.d_num(operand)?;
+                match op {
+                    UnaryOp::Neg => format!("(-{v})"),
+                    _ => v,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// `i64` code for an int expression (D48), with the runtime's own
+    /// checked operations, or None when the expression may not be an int.
+    fn d_int(&mut self, e: &tir::Expr) -> Option<String> {
+        if num_of(e, &self.num_vars) != Some(Num::Int) {
+            return None;
+        }
+        let line = e.span.line;
+        Some(match &e.kind {
+            ExprKind::Int { value } => format!("{value}i64"),
+            ExprKind::Var {
+                var: VarRef::Local { name } | VarRef::ModuleLocal { name },
+            } => rust_ident(name),
+            ExprKind::Binary { op, left, right } => {
+                let f = match op {
+                    BinOp::Add => "add",
+                    BinOp::Sub => "sub",
+                    BinOp::Mul => "mul",
+                    BinOp::Div => "div",
+                    _ => "rem",
+                };
+                let l = self.d_int(left)?;
+                let r = self.d_int(right)?;
+                format!("pyxidize_rt::{f}({l}, {r}, {line})?")
+            }
+            ExprKind::Unary { op, operand } => {
+                let v = self.d_int(operand)?;
+                match op {
+                    UnaryOp::Neg => format!("pyxidize_rt::neg({v}, {line})?"),
+                    _ => v,
+                }
+            }
+            _ => return None,
+        })
     }
 
     fn d_assign_var(&self, var: &VarRef, value: String) -> String {
@@ -815,6 +931,18 @@ impl<'a> Gen<'a> {
                     format!("pyxidize_rt::eval::eval_in(&{arg}, &pyx_scope, {host}, {line})?")
                 };
                 format!("{{ {lets}{call} }}")
+            }
+            ExprKind::Var {
+                var: VarRef::Local { name } | VarRef::ModuleLocal { name },
+            } if self.num_vars.contains_key(name) => {
+                num_value(self.num_vars[name], &rust_ident(name))
+            }
+            ExprKind::Binary { .. } | ExprKind::Unary { .. }
+                if num_of(e, &self.num_vars).is_some() =>
+            {
+                let num = num_of(e, &self.num_vars).expect("checked");
+                let v = self.d_num(e).expect("a number expression");
+                num_value(num, &v)
             }
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
@@ -1241,6 +1369,28 @@ impl<'a> Gen<'a> {
     fn d_compare(&mut self, first: &tir::Expr, rest: &[(CmpOp, tir::Expr)]) -> String {
         let line = first.span.line;
         if let [(op, right)] = rest {
+            let sym = match op {
+                CmpOp::Lt => Some("<"),
+                CmpOp::Le => Some("<="),
+                CmpOp::Eq => Some("=="),
+                CmpOp::Ne => Some("!="),
+                CmpOp::Gt => Some(">"),
+                CmpOp::Ge => Some(">="),
+                _ => None,
+            };
+            if let Some(sym) = sym
+                && let (Some(a), Some(b)) =
+                    (num_of(first, &self.num_vars), num_of(right, &self.num_vars))
+            {
+                let (l, r) = if a == Num::Int && b == Num::Int {
+                    (self.d_int(first), self.d_int(right))
+                } else {
+                    (self.d_float(first), self.d_float(right))
+                };
+                let l = l.expect("a number expression");
+                let r = r.expect("a number expression");
+                return format!("({l} {sym} {r})");
+            }
             let l = self.d_value(first);
             let r = self.d_value(right);
             if self.has_classes {
@@ -1280,6 +1430,14 @@ impl<'a> Gen<'a> {
         out.push_str(&closers);
         out.push_str(" }");
         out
+    }
+}
+
+/// A number variable's or expression's code as a `Value`.
+fn num_value(num: Num, code: &str) -> String {
+    match num {
+        Num::Int => format!("Value::Int({code})"),
+        Num::Float => format!("Value::Float({code})"),
     }
 }
 

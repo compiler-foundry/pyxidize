@@ -172,16 +172,19 @@ fn zero_division(line: u32) -> PyErr {
     )
 }
 
+#[inline]
 pub fn add(a: i64, b: i64, line: u32) -> PyResult<i64> {
     a.checked_add(b)
         .ok_or_else(|| overflow("integer addition", line))
 }
 
+#[inline]
 pub fn sub(a: i64, b: i64, line: u32) -> PyResult<i64> {
     a.checked_sub(b)
         .ok_or_else(|| overflow("integer subtraction", line))
 }
 
+#[inline]
 pub fn mul(a: i64, b: i64, line: u32) -> PyResult<i64> {
     a.checked_mul(b)
         .ok_or_else(|| overflow("integer multiplication", line))
@@ -221,6 +224,7 @@ pub fn bitop(op: &str, a: i64, b: i64, line: u32) -> PyResult<i64> {
 }
 
 /// Floor division, as 1.0.1's `i_divmod`.
+#[inline]
 pub fn div(a: i64, b: i64, line: u32) -> PyResult<i64> {
     if b == 0 {
         return Err(zero_division(line));
@@ -237,6 +241,7 @@ pub fn div(a: i64, b: i64, line: u32) -> PyResult<i64> {
 }
 
 /// Remainder with the sign of the divisor, as 1.0.1's `i_divmod`.
+#[inline]
 pub fn rem(a: i64, b: i64, line: u32) -> PyResult<i64> {
     if b == 0 {
         return Err(zero_division(line));

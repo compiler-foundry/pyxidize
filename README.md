@@ -108,6 +108,9 @@ The `wip` branch is building 0.10.0, conformance and speed:
   `__getitem__`, `__coerce__` and the rest work with operators,
   comparisons, indexing, `for` loops and the built-ins, so 1.0.1's
   `Demo/classes` (complex numbers, rationals, vectors) run.
+- **Speed:** in dynamic programs, variables that only hold ints or floats
+  become plain Rust numbers, with the same overflow and division checks.
+  Integer loops run about 4 times faster and float loops about 20 times.
 
 ## New in 0.9.0
 

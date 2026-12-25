@@ -891,6 +891,17 @@ and `ceval.c` do (D47).
 - **[1.0.1]** A method that the operation needs and the class lacks is
   `AttributeError` with the method's name.
 
+### Speed
+
+**[profile]** D48: in a program compiled in dynamic mode, a local
+variable that only ever holds ints (or only floats) and is always
+assigned before it is read is compiled to a Rust `i64` (or `f64`), with
+the same overflow and division checks as before. Nothing a program can
+observe changes; integer and float loops run several times faster
+(about 4 times on an integer benchmark and about 20 times on a float
+loop). Programs that need no dynamic features still compile entirely to
+plain Rust types, as since 0.1.0.
+
 ## Not in 0.10.0
 
 `exec`, `execfile` and `compile`, keyword arguments, `__del__`, assigning to a name that is also a function, `reload`,
