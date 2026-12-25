@@ -93,6 +93,21 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
+## New in 0.11.0
+
+0.11.0 checks every operator against a real Python 1.0.1 and follows its
+rules for names and definitions:
+
+- **Operator sweep:** about 12,000 cases of every operator and many
+  built-ins, compared with a 1.0.1 built from its sources; all match.
+- **NameError at run time:** an undefined name, or a call to a function
+  before its `def` runs, raises `NameError` when the line runs, with a
+  warning from the compiler.
+- **`def` and `class` anywhere:** functions and classes can be defined in
+  blocks, inside functions and twice; a class body can hold any statement.
+- **Smaller rules:** any `for` target, `map` and its friends as values,
+  `global` from where it appears, and `__name__`.
+
 ## New in 0.10.0
 
 0.10.0 adds conformance and speed:
@@ -338,19 +353,36 @@ script:
   `Demo/` scripts and publish the pass rate, then compile values to plain
   Rust types wherever the compiler can prove them.
 
-Sockets, threads and the GUI modules (`stdwin`) come after 0.10.0.
+- **0.11.0, operators and names (released 2026-12-25):** every operator and
+  lesser-known feature checked against 1.0.1, and its rules for names,
+  definitions and classes.
+- **0.12.0, modules and exceptions:** imports that run when reached,
+  modules as objects, `reload`, `__main__` and `__builtin__`, module
+  attributes, and `sys.exc_type` and tracebacks.
+- **0.13.0, the `access` statement:** 1.0.1's experimental access control.
+- **0.14.0, `exec`, `execfile` and `compile`:** code from strings and files
+  at run time.
+
+- **After 0.14.0, 1.0.1's C modules in waves (proposed):** first the
+  portable ones (`socket`, `select`, `pwd`, `fcntl`, `dbm`, `md5`, `mpz`,
+  `rotor`, `marshal`, `strop`), then `thread`, then `parser`, `audioop`,
+  `imageop` and `rgbimg`. The SGI and Sun hardware modules, `mac` and the
+  `stdwin` GUI are likely left out or stubbed.
+
+The roadmap chapter has a module-by-module table of 1.0.1's standard
+library and the release each module needs.
 
 Details are in the [roadmap chapter](docs/src/project/roadmap.md).
 This is a plan, not a schedule; as a solo project, the order may change.
 
 ## Limitations
 
-Pyxidize compiles a subset, on purpose. Not supported yet: unpacking,
-`del`, `eval`/`exec`, `lambda`, bitwise operators, `is` and most of the
-standard library. In typed mode every variable
-has a single type; programs that need more are compiled in dynamic mode,
-as a whole.
-Tracebacks show only the innermost line.
+Not supported yet: `exec`, `execfile` and `compile`, the `access`
+statement, imports that run when reached and module objects of the
+program's own modules, `reload`, and the C modules of 1.0.1's standard
+library (see the roadmap). In typed mode every variable has a single type;
+programs that need more are compiled in dynamic mode, as a whole. Ints are
+64-bit. Tracebacks show only the innermost line.
 
 The Python 1.0.1 reference was read from CPython's `v1.0.1` git tag because
 python.org was unreachable from the build environment; the official tarball

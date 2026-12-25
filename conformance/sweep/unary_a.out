@@ -1,0 +1,250 @@
+-0 -> 0
+-1 -> -1
+--7 -> 7
+-7 -> -7
+-3 -> -3
+-0L -> 0L
+-7L -> -7L
+--3L -> 3L
+-12345678901234567890L -> -12345678901234567890L
+-0.0 -> -0.0
+-2.5 -> -2.5
+--0.5 -> 0.5
+-'' -> TypeError: 'bad operand type(s) for unary -'
+-'ab' -> TypeError: 'bad operand type(s) for unary -'
+-'x' -> TypeError: 'bad operand type(s) for unary -'
+-() -> TypeError: 'bad operand type(s) for unary -'
+-(1, 2) -> TypeError: 'bad operand type(s) for unary -'
+-[] -> TypeError: 'bad operand type(s) for unary -'
+-[1, 2] -> TypeError: 'bad operand type(s) for unary -'
+-{} -> TypeError: 'bad operand type(s) for unary -'
+-{'a': 1} -> TypeError: 'bad operand type(s) for unary -'
+-None -> TypeError: 'bad operand type(s) for unary -'
++0 -> 0
++1 -> 1
++-7 -> -7
++7 -> 7
++3 -> 3
++0L -> 0L
++7L -> 7L
++-3L -> -3L
++12345678901234567890L -> 12345678901234567890L
++0.0 -> 0.0
++2.5 -> 2.5
++-0.5 -> -0.5
++'' -> TypeError: 'bad operand type(s) for unary +'
++'ab' -> TypeError: 'bad operand type(s) for unary +'
++'x' -> TypeError: 'bad operand type(s) for unary +'
++() -> TypeError: 'bad operand type(s) for unary +'
++(1, 2) -> TypeError: 'bad operand type(s) for unary +'
++[] -> TypeError: 'bad operand type(s) for unary +'
++[1, 2] -> TypeError: 'bad operand type(s) for unary +'
++{} -> TypeError: 'bad operand type(s) for unary +'
++{'a': 1} -> TypeError: 'bad operand type(s) for unary +'
++None -> TypeError: 'bad operand type(s) for unary +'
+~0 -> -1
+~1 -> -2
+~-7 -> 6
+~7 -> -8
+~3 -> -4
+~0L -> -1L
+~7L -> -8L
+~-3L -> 2L
+~12345678901234567890L -> -12345678901234567891L
+~0.0 -> TypeError: 'bad operand type(s) for unary ~'
+~2.5 -> TypeError: 'bad operand type(s) for unary ~'
+~-0.5 -> TypeError: 'bad operand type(s) for unary ~'
+~'' -> TypeError: 'bad operand type(s) for unary ~'
+~'ab' -> TypeError: 'bad operand type(s) for unary ~'
+~'x' -> TypeError: 'bad operand type(s) for unary ~'
+~() -> TypeError: 'bad operand type(s) for unary ~'
+~(1, 2) -> TypeError: 'bad operand type(s) for unary ~'
+~[] -> TypeError: 'bad operand type(s) for unary ~'
+~[1, 2] -> TypeError: 'bad operand type(s) for unary ~'
+~{} -> TypeError: 'bad operand type(s) for unary ~'
+~{'a': 1} -> TypeError: 'bad operand type(s) for unary ~'
+~None -> TypeError: 'bad operand type(s) for unary ~'
+not 0 -> 1
+not 1 -> 0
+not -7 -> 0
+not 7 -> 0
+not 3 -> 0
+not 0L -> 1
+not 7L -> 0
+not -3L -> 0
+not 12345678901234567890L -> 0
+not 0.0 -> 1
+not 2.5 -> 0
+not -0.5 -> 0
+not '' -> 1
+not 'ab' -> 0
+not 'x' -> 0
+not () -> 1
+not (1, 2) -> 0
+not [] -> 1
+not [1, 2] -> 0
+not {} -> 1
+not {'a': 1} -> 0
+not None -> 1
+abs(0) -> 0
+abs(1) -> 1
+abs(-7) -> 7
+abs(7) -> 7
+abs(3) -> 3
+abs(0L) -> 0L
+abs(7L) -> 7L
+abs(-3L) -> 3L
+abs(12345678901234567890L) -> 12345678901234567890L
+abs(0.0) -> 0.0
+abs(2.5) -> 2.5
+abs(-0.5) -> 0.5
+abs('') -> TypeError: 'abs() requires numeric argument'
+abs('ab') -> TypeError: 'abs() requires numeric argument'
+abs('x') -> TypeError: 'abs() requires numeric argument'
+abs(()) -> TypeError: 'abs() requires numeric argument'
+abs((1, 2)) -> TypeError: 'abs() requires numeric argument'
+abs([]) -> TypeError: 'abs() requires numeric argument'
+abs([1, 2]) -> TypeError: 'abs() requires numeric argument'
+abs({}) -> TypeError: 'abs() requires numeric argument'
+abs({'a': 1}) -> TypeError: 'abs() requires numeric argument'
+abs(None) -> TypeError: 'abs() requires numeric argument'
+int(0) -> 0
+int(1) -> 1
+int(-7) -> -7
+int(7) -> 7
+int(3) -> 3
+int(0L) -> 0
+int(7L) -> 7
+int(-3L) -> -3
+int(12345678901234567890L) -> ValueError: 'long int too long to convert'
+int(0.0) -> 0
+int(2.5) -> 2
+int(-0.5) -> 0
+int('') -> TypeError: "int() argument can't be converted to int"
+int('ab') -> TypeError: "int() argument can't be converted to int"
+int('x') -> TypeError: "int() argument can't be converted to int"
+int(()) -> TypeError: "int() argument can't be converted to int"
+int((1, 2)) -> TypeError: "int() argument can't be converted to int"
+int([]) -> TypeError: "int() argument can't be converted to int"
+int([1, 2]) -> TypeError: "int() argument can't be converted to int"
+int({}) -> TypeError: "int() argument can't be converted to int"
+int({'a': 1}) -> TypeError: "int() argument can't be converted to int"
+int(None) -> TypeError: "int() argument can't be converted to int"
+long(0) -> 0L
+long(1) -> 1L
+long(-7) -> -7L
+long(7) -> 7L
+long(3) -> 3L
+long(0L) -> 0L
+long(7L) -> 7L
+long(-3L) -> -3L
+long(12345678901234567890L) -> 12345678901234567890L
+long(0.0) -> 0L
+long(2.5) -> 2L
+long(-0.5) -> 0L
+long('') -> TypeError: "long() argument can't be converted to long"
+long('ab') -> TypeError: "long() argument can't be converted to long"
+long('x') -> TypeError: "long() argument can't be converted to long"
+long(()) -> TypeError: "long() argument can't be converted to long"
+long((1, 2)) -> TypeError: "long() argument can't be converted to long"
+long([]) -> TypeError: "long() argument can't be converted to long"
+long([1, 2]) -> TypeError: "long() argument can't be converted to long"
+long({}) -> TypeError: "long() argument can't be converted to long"
+long({'a': 1}) -> TypeError: "long() argument can't be converted to long"
+long(None) -> TypeError: "long() argument can't be converted to long"
+float(0) -> 0.0
+float(1) -> 1.0
+float(-7) -> -7.0
+float(7) -> 7.0
+float(3) -> 3.0
+float(0L) -> 0.0
+float(7L) -> 7.0
+float(-3L) -> -3.0
+float(12345678901234567890L) -> 1.23456789012e+19
+float(0.0) -> 0.0
+float(2.5) -> 2.5
+float(-0.5) -> -0.5
+float('') -> TypeError: "float() argument can't be converted to float"
+float('ab') -> TypeError: "float() argument can't be converted to float"
+float('x') -> TypeError: "float() argument can't be converted to float"
+float(()) -> TypeError: "float() argument can't be converted to float"
+float((1, 2)) -> TypeError: "float() argument can't be converted to float"
+float([]) -> TypeError: "float() argument can't be converted to float"
+float([1, 2]) -> TypeError: "float() argument can't be converted to float"
+float({}) -> TypeError: "float() argument can't be converted to float"
+float({'a': 1}) -> TypeError: "float() argument can't be converted to float"
+float(None) -> TypeError: "float() argument can't be converted to float"
+hex(0) -> '0x0'
+hex(1) -> '0x1'
+hex(-7) -> '-0x7'
+hex(7) -> '0x7'
+hex(3) -> '0x3'
+hex(0L) -> '0x0L'
+hex(7L) -> '0x7L'
+hex(-3L) -> '-0x3L'
+hex(12345678901234567890L) -> '0xAB54A98CEB1F0AD2L'
+hex(0.0) -> TypeError: "hex() argument can't be converted to hex"
+hex(2.5) -> TypeError: "hex() argument can't be converted to hex"
+hex(-0.5) -> TypeError: "hex() argument can't be converted to hex"
+hex('') -> TypeError: "hex() argument can't be converted to hex"
+hex('ab') -> TypeError: "hex() argument can't be converted to hex"
+hex('x') -> TypeError: "hex() argument can't be converted to hex"
+hex(()) -> TypeError: "hex() argument can't be converted to hex"
+hex((1, 2)) -> TypeError: "hex() argument can't be converted to hex"
+hex([]) -> TypeError: "hex() argument can't be converted to hex"
+hex([1, 2]) -> TypeError: "hex() argument can't be converted to hex"
+hex({}) -> TypeError: "hex() argument can't be converted to hex"
+hex({'a': 1}) -> TypeError: "hex() argument can't be converted to hex"
+hex(None) -> TypeError: "hex() argument can't be converted to hex"
+oct(0) -> '0'
+oct(1) -> '01'
+oct(-7) -> '-07'
+oct(7) -> '07'
+oct(3) -> '03'
+oct(0L) -> '0L'
+oct(7L) -> '07L'
+oct(-3L) -> '-03L'
+oct(12345678901234567890L) -> '01255245230635307605322L'
+oct(0.0) -> TypeError: "oct() argument can't be converted to oct"
+oct(2.5) -> TypeError: "oct() argument can't be converted to oct"
+oct(-0.5) -> TypeError: "oct() argument can't be converted to oct"
+oct('') -> TypeError: "oct() argument can't be converted to oct"
+oct('ab') -> TypeError: "oct() argument can't be converted to oct"
+oct('x') -> TypeError: "oct() argument can't be converted to oct"
+oct(()) -> TypeError: "oct() argument can't be converted to oct"
+oct((1, 2)) -> TypeError: "oct() argument can't be converted to oct"
+oct([]) -> TypeError: "oct() argument can't be converted to oct"
+oct([1, 2]) -> TypeError: "oct() argument can't be converted to oct"
+oct({}) -> TypeError: "oct() argument can't be converted to oct"
+oct({'a': 1}) -> TypeError: "oct() argument can't be converted to oct"
+oct(None) -> TypeError: "oct() argument can't be converted to oct"
+str(0) -> '0'
+str(1) -> '1'
+str(-7) -> '-7'
+str(7) -> '7'
+str(3) -> '3'
+str(0L) -> '0L'
+str(7L) -> '7L'
+str(-3L) -> '-3L'
+str(12345678901234567890L) -> '12345678901234567890L'
+str(0.0) -> '0.0'
+str(2.5) -> '2.5'
+str(-0.5) -> '-0.5'
+str('') -> ''
+str('ab') -> 'ab'
+str('x') -> 'x'
+str(()) -> '()'
+str((1, 2)) -> '(1, 2)'
+str([]) -> '[]'
+str([1, 2]) -> '[1, 2]'
+str({}) -> '{}'
+str({'a': 1}) -> "{'a': 1}"
+str(None) -> 'None'
+len(0) -> TypeError: 'len() of unsized object'
+len(1) -> TypeError: 'len() of unsized object'
+len(-7) -> TypeError: 'len() of unsized object'
+len(7) -> TypeError: 'len() of unsized object'
+len(3) -> TypeError: 'len() of unsized object'
+len(0L) -> TypeError: 'len() of unsized object'
+len(7L) -> TypeError: 'len() of unsized object'
+len(-3L) -> TypeError: 'len() of unsized object'

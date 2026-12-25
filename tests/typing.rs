@@ -144,7 +144,8 @@ fn globals_used_by_functions_are_shared() {
 #[test]
 fn global_statement() {
     ok("c = 0\ndef inc():\n    global c\n    c = c + 1\ninc()\nprint c\n");
-    assert_code("c = 0\ndef inc():\n    c = 1\n    global c\n", "E304");
+    // `global` after a use: dynamic mode follows 1.0.1's rule (0.11.0).
+    assert_code("c = 0\ndef inc():\n    c = 1\n    global c\n", "E410");
     assert_code("def f(c):\n    global c\n    return 1\n", "E306");
 }
 
@@ -168,8 +169,10 @@ fn reserved_names() {
     // D44: a program's own names hide the built-ins, as in 1.0.1.
     ok("len = 3\nprint len\n");
     ok("def len(x):\n    return 1\nprint len('abc')\n");
-    assert_code("def f():\n    return 1\nf = 2\n", "E305");
-    assert_code("def f():\n    return 1\ndef f():\n    return 2\n", "E301");
+    // A function's name assigned again, or a function defined twice, binds
+    // a variable in dynamic mode (D50).
+    assert_code("def f():\n    return 1\nf = 2\n", "E410");
+    assert_code("def f():\n    return 1\ndef f():\n    return 2\n", "E410");
     assert_code("def f(a, a):\n    return a\n", "E303");
 }
 
@@ -180,11 +183,12 @@ fn functions_as_values_need_dynamic_mode() {
 
 #[test]
 fn nested_and_conditional_defs() {
+    // Dynamic mode runs them as statements that bind a variable (D50).
     assert_code(
         "def f():\n    def g():\n        return 1\n    return 1\n",
-        "E523",
+        "E410",
     );
-    assert_code("if 1:\n    def g():\n        return 1\n", "E522");
+    assert_code("if 1:\n    def g():\n        return 1\n", "E410");
 }
 
 #[test]

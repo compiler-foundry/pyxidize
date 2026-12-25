@@ -749,10 +749,14 @@ pub fn global<T: Clone>(slot: &Option<T>, name: &str, line: u32) -> PyResult<T> 
 }
 
 /// The string conversion of a string (1.0.1's `string_repr`): single
-/// quotes unless the text has a single quote and no double quote;
+/// quotes unless the text (up to its first NUL byte) has a single quote
+/// and no double quote;
 /// non-printable bytes as three-digit octal escapes.
 pub fn repr_str(s: &str) -> String {
-    let quote = if s.contains('\'') && !s.contains('"') {
+    // 1.0.1 looks for the quotes with C's strchr, which stops at the first
+    // NUL byte.
+    let head = s.split('\0').next().unwrap_or("");
+    let quote = if head.contains('\'') && !head.contains('"') {
         '"'
     } else {
         '\''

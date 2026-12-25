@@ -39,6 +39,8 @@ pub struct TypedModule {
     pub bindings: Vec<Binding>,
     /// Crates providing the bindings that are used.
     pub crates: Vec<ExternalCrate>,
+    /// Warnings about a program that compiled (W308, W309).
+    pub warnings: Vec<crate::diagnostics::Diagnostic>,
 }
 
 /// How a module-level variable is stored in the generated program.
@@ -176,10 +178,12 @@ pub enum StmtKind {
         target: VarRef,
         name: String,
         bases: Vec<Expr>,
-        /// Method name and the index of its function in the module.
-        methods: Vec<(String, usize)>,
-        /// Class attributes assigned in the body, in order.
-        attrs: Vec<(String, Expr)>,
+        /// The class body, run in the enclosing scope with each name it
+        /// binds kept in a hidden variable (0.11.0).
+        body: Vec<Stmt>,
+        /// The names the body may bind and their hidden variables, in
+        /// order: the bound ones become the class's attributes.
+        namespace: Vec<(String, VarRef)>,
     },
     /// `try` with handlers, or with a `finally` suite (dynamic mode).
     Try {
@@ -696,6 +700,12 @@ pub enum ExprKind {
     BuiltinRef {
         name: String,
     },
+    /// Dynamic mode: a name that is never bound where it is read, or a
+    /// function called before its `def` runs; evaluating it raises
+    /// `NameError`, as in 1.0.1.
+    NameError {
+        name: String,
+    },
     /// A built-in module's function, by qualified name (`string.atoi`).
     ModuleCall {
         name: String,
@@ -733,6 +743,7 @@ impl Expr {
             | ExprKind::Long { .. }
             | ExprKind::FuncRef { .. }
             | ExprKind::BuiltinRef { .. }
+            | ExprKind::NameError { .. }
             | ExprKind::ModuleAttr { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue
@@ -798,6 +809,7 @@ impl Expr {
             | ExprKind::Long { .. }
             | ExprKind::FuncRef { .. }
             | ExprKind::BuiltinRef { .. }
+            | ExprKind::NameError { .. }
             | ExprKind::ModuleAttr { .. }
             | ExprKind::Str { .. }
             | ExprKind::NoneValue

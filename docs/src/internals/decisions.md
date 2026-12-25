@@ -423,9 +423,10 @@ the binary, not objects loaded at run time, so `sys.modules` is an empty
 dictionary that a program can still change. `sys.path` lists the
 directories of `PYTHONPATH`, then `.`, and is not used to load anything.
 
-## D46. `xrange` gives a list
+## D46. `xrange` gives a list (retired in 0.11.0)
 
-Decided 2026-12-25, for 0.10.0. 1.0.1's `xrange` makes a range object that
+Retired 2026-12-25: since 0.11.0 `xrange` makes an xrange object as in
+1.0.1, found by the operator sweep. Decided 2026-12-25, for 0.10.0. 1.0.1's `xrange` makes a range object that
 computes its items when asked. Pyxidize gives the same list as `range`:
 loops, indexing and `len` behave the same, and only `type()` and printing
 the object differ.
@@ -465,6 +466,41 @@ for arithmetic, comparisons and list indexing, and borrowed variables
 are no longer copied. On a benchmark of integer loops, recursion and a
 list sieve, dynamic code went from 1.09 s to 0.26 s; a float loop went
 from 0.85 s to 0.04 s.
+
+## D49. The whole standard library stays in the one runtime crate
+
+Decided 2026-12-25 by the maintainer ("Keep one crate"). Pyxidize aims to
+support all of 1.0.1's standard library: its C modules ported to Rust and
+its Python-written modules. They all go into `pyxidize-runtime`, the crate
+the compiler copies into every program it builds (D26), not into a
+separate `pyxidize-stdlib` crate. Built programs keep building offline
+from the copied runtime, with nothing to publish in order.
+
+## D50. In dynamic mode, `def` binds a variable when the function's name needs one
+
+Decided 2026-12-25, for 0.11.0. A module-level function defined once, at
+the top level, whose name is never assigned or declared `global`, stays a
+plain Rust function called directly, as before. Every other `def` (defined
+twice, inside a block, inside a function, or with its name assigned) is
+compiled to a function of its own named `name.defN` and the statement
+becomes an assignment of a function value to the name, in the scope where
+it appears. The behaviour is 1.0.1's; only calls through the variable go
+through the run-time call.
+
+## D51. A class body runs in the enclosing scope, with hidden variables
+
+Decided 2026-12-25, for 0.11.0. 1.0.1 runs a class body as code with a
+dictionary of its own. Pyxidize compiles it inline in the scope where the
+`class` statement appears: each name the body binds is kept in a hidden
+variable of that scope (`N:name`, which no Python name can clash with),
+cleared before the body runs; afterwards the bound ones become the class's
+attributes, in the order the body first binds them. Every `def` in the
+body becomes a function of its own (`Class.method`). Reads of a name the
+body binds use the hidden variable; other names are the module's or the
+built-ins, never an enclosing function's locals, as in 1.0.1. One
+difference remains: 1.0.1 falls back to the module's value when a class
+body reads one of its own names before binding it (`x = x`); Pyxidize
+raises `NameError`.
 
 ## Open questions for the maintainer
 

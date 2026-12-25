@@ -28,7 +28,7 @@ impl<'a> Gen<'a> {
                 let v = self.d_hoisted(value);
                 if self.has_classes {
                     self.w.line(&format!(
-                        "if !matches!({v}, Value::None) {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.expr_repr_text(&r); }}"
+                        "if pv::has_xrange(&{v}) {{ cx.out.expr_value(&{v}); }} else if !matches!({v}, Value::None) {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.expr_repr_text(&r); }}"
                     ));
                 } else {
                     self.w.line(&format!("cx.out.expr_value(&{v});"));
@@ -85,7 +85,7 @@ impl<'a> Gen<'a> {
                     let v = self.d_hoisted(item);
                     if self.has_classes {
                         self.w.line(&format!(
-                            "if let Value::Str(s) = &{v} {{ cx.out.item_str(s); }} else {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.item_repr_text(&r); }}"
+                            "if let Value::Str(s) = &{v} {{ cx.out.item_str(s); }} else if pv::has_xrange(&{v}) {{ cx.out.item_value(&{v}); }} else {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.item_repr_text(&r); }}"
                         ));
                     } else {
                         self.w.line(&format!("cx.out.item_value(&{v});"));
@@ -134,25 +134,39 @@ impl<'a> Gen<'a> {
                 target,
                 name,
                 bases,
-                methods,
-                attrs,
+                body,
+                namespace,
             } => {
-                let bases: Vec<String> = bases.iter().map(|b| self.d_value(b)).collect();
-                let mut entries = Vec::new();
-                for (m, index) in methods {
-                    entries.push(format!(
-                        "({m:?}, Value::Func(pv::FuncObj::new({index}, {m:?})))"
-                    ));
+                // [1.0.1] compile.c com_classdef: the bases are evaluated,
+                // then the body runs in a fresh namespace, whose names
+                // become the class's attributes.
+                let bases: Vec<String> = bases.iter().map(|b| self.d_hoisted(b)).collect();
+                let b = self.tmp("bases");
+                self.w.line(&format!("let {b}: Vec<Value> = vec![{}];", bases.join(", ")));
+                for (_, var) in namespace {
+                    let clear = match var {
+                        VarRef::Shared { name } => format!("cx.g.{} = None;", rust_ident(name)),
+                        VarRef::Local { name } | VarRef::ModuleLocal { name } => {
+                            format!("{} = None;", rust_ident(name))
+                        }
+                    };
+                    self.w.line(&clear);
                 }
-                for (a, e) in attrs {
-                    let v = self.d_hoisted(e);
-                    entries.push(format!("({a:?}, {v})"));
+                self.d_block(body);
+                let e = self.tmp("ns");
+                self.w.line(&format!("let mut {e}: Vec<(&str, Value)> = Vec::new();"));
+                for (a, var) in namespace {
+                    let slot = match var {
+                        VarRef::Shared { name } => format!("cx.g.{}", rust_ident(name)),
+                        VarRef::Local { name } | VarRef::ModuleLocal { name } => rust_ident(name),
+                    };
+                    self.w.line(&format!(
+                        "if let Some(pyx_a) = &{slot} {{ {e}.push(({a:?}, pyx_a.clone())); }}"
+                    ));
                 }
                 let t = self.tmp("class");
                 self.w.line(&format!(
-                    "let {t} = pv::new_class({name:?}, vec![{}], vec![{}], {line})?;",
-                    bases.join(", "),
-                    entries.join(", ")
+                    "let {t} = pv::new_class({name:?}, {b}, {e}, {line})?;"
                 ));
                 let assign = self.d_assign_var(target, t);
                 self.w.line(&assign);
@@ -459,6 +473,17 @@ impl<'a> Gen<'a> {
                 "pv::Callee::Builtin(name, args) if (&*name == \"str\" || &*name == \"repr\") && args.len() == 1 && matches!(args[0], Value::Instance(_)) => Ok(Value::from(pyx_repr(cx, &args[0], line)?)),",
             );
         }
+        // map, filter, reduce and apply as values (0.11.0) call back into
+        // the program.
+        self.w.line(
+            "pv::Callee::Builtin(name, args) if &*name == \"map\" => pyxidize_rt::func::map(&args, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line),",
+        );
+        self.w.line(
+            "pv::Callee::Builtin(name, args) if &*name == \"reduce\" => pyxidize_rt::func::reduce(&args, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line),",
+        );
+        self.w.line(
+            "pv::Callee::Builtin(name, args) if &*name == \"filter\" || &*name == \"apply\" => match args.as_slice() { [a, b] => if &*name == \"filter\" { pyxidize_rt::func::filter(a, b, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line) } else { pyxidize_rt::func::apply(a, b, &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line) }, _ => Err(pv::bad_format(\"(OO)\", line)) },",
+        );
         self.w.line(
             "pv::Callee::Builtin(name, args) => pyxidize_rt::func::call_builtin(&name, args, line),",
         );
@@ -708,13 +733,21 @@ impl<'a> Gen<'a> {
         match target {
             Target::Var { var } => match var {
                 VarRef::Shared { name } => self.w.line(&format!(
-                    "pv::del_checked(&mut cx.g.{}, {name:?}, {line})?;",
-                    rust_ident(name)
+                    "pv::del_checked(&mut cx.g.{}, {:?}, {line})?;",
+                    rust_ident(name),
+                    super::py_name(name)
                 )),
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
                     if self.is_checked(var) {
+                        // [1.0.1] ceval.c DELETE_FAST, as for LOAD_FAST.
+                        let py = match var {
+                            VarRef::Local { .. } if !name.contains(':') => {
+                                "undefined local variable"
+                            }
+                            _ => super::py_name(name),
+                        };
                         self.w.line(&format!(
-                            "pv::del_checked(&mut {}, {name:?}, {line})?;",
+                            "pv::del_checked(&mut {}, {py:?}, {line})?;",
                             rust_ident(name)
                         ));
                     } else {
@@ -870,7 +903,7 @@ impl<'a> Gen<'a> {
                 let mut items: Vec<String> =
                     fixed.iter().map(|n| format!("({n:?}, true)")).collect();
                 for (n, place, option) in &self.scope_vars {
-                    if !fixed.contains(n) {
+                    if !fixed.contains(n) && !n.contains(':') {
                         let test = if *option {
                             format!("{place}.is_some()")
                         } else {
@@ -947,14 +980,24 @@ impl<'a> Gen<'a> {
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
                     if self.is_checked(var) {
-                        format!("pv::local(&{}, {name:?}, {line})?", rust_ident(name))
+                        // [1.0.1] ceval.c LOAD_FAST: a function's unbound
+                        // local is "undefined local variable"; elsewhere
+                        // the message is the name.
+                        let py = match var {
+                            VarRef::Local { .. } if !name.contains(':') => {
+                                "undefined local variable"
+                            }
+                            _ => super::py_name(name),
+                        };
+                        format!("pv::local(&{}, {py:?}, {line})?", rust_ident(name))
                     } else {
                         format!("{}.clone()", rust_ident(name))
                     }
                 }
                 VarRef::Shared { name } => format!(
-                    "pyxidize_rt::global(&cx.g.{}, {name:?}, {line})?",
-                    rust_ident(name)
+                    "pyxidize_rt::global(&cx.g.{}, {:?}, {line})?",
+                    rust_ident(name),
+                    super::py_name(name)
                 ),
             },
             ExprKind::Unary { op, operand } => {
@@ -1145,7 +1188,7 @@ impl<'a> Gen<'a> {
                         let sign = if *builtin == Builtin::Min { -1 } else { 1 };
                         format!("pv::min_max(&{arg}, {sign}, {line})?")
                     }
-                    Builtin::Xrange => format!("pv::range(&[{}], {line})?", vals.join(", ")),
+                    Builtin::Xrange => format!("pv::xrange(&[{}], {line})?", vals.join(", ")),
                     Builtin::Hash => format!("pv::hash(&{}, {line})?", vals[0]),
                     Builtin::Id => format!("pv::id(&{}, {line})?", vals[0]),
                     Builtin::Coerce => {
@@ -1297,6 +1340,9 @@ impl<'a> Gen<'a> {
                 format!("Value::Func(pv::FuncObj::new({index}, {name:?}))")
             }
             ExprKind::BuiltinRef { name } => format!("Value::builtin({name:?})"),
+            ExprKind::NameError { name } => {
+                format!("pv::name_error({name:?}, {})?", e.span.line)
+            }
             ExprKind::CallValue { callee, args } => {
                 let f = self.d_value(callee);
                 let mut lets = format!("let pyx_f = {f}; ");

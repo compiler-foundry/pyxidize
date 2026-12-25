@@ -74,8 +74,9 @@ fn modern_syntax_is_not_python_1() {
 #[test]
 fn unsupported_constructs_are_named() {
     assert_code("class C:\n    pass\n", "E410");
-    assert_code("class C:\n    print 1\n", "E526");
-    assert_code("def f():\n    class C:\n        pass\n", "E527");
+    // Classes need dynamic mode, which runs any class body anywhere (0.11.0).
+    assert_code("class C:\n    print 1\n", "E410");
+    assert_code("def f():\n    class C:\n        pass\n", "E410");
     assert_code("try:\n    pass\nexcept:\n    pass\n", "E410");
     assert_code("import sys\n", "E410");
     assert_code("import mymodule\n", "E528");
@@ -94,14 +95,17 @@ fn unsupported_constructs_are_named() {
     assert_code("x = 1\ny = x.real\n", "E410");
     assert_code("if 1 is 2: pass\n", "E410");
     assert_code("x = []\nfor i, j in x:\n    pass\n", "E410");
-    assert_code("for x[0] in y:\n    pass\n", "E525");
+    // Any `for` target since 0.11.0; typed mode asks for dynamic mode.
+    assert_code("x = [0]\ny = [1]\nfor x[0] in y:\n    pass\n", "E410");
     assert_code("x = 1\ndel x\n", "E410");
     assert_code("exec 'x = 1'\n", "E512");
     assert_code("def f(*args):\n    pass\n", "E410");
     assert_code("def f((a, b)):\n    pass\n", "E410");
     assert_code("f = len\n", "E410");
     assert_code("x = map(len, [])\n", "E410");
-    assert_code("y = map\n", "E524");
+    // map is a value since 0.11.0 (dynamic mode); eval still is not.
+    assert_code("y = map\n", "E410");
+    assert_code("y = input\n", "E524");
 }
 
 #[test]
@@ -175,4 +179,11 @@ fn sequence_syntax_errors() {
     assert_code("for i in range(3) print i\n", "E205");
     assert_code("for i range(3):\n    pass\n", "E205");
     assert_code("x = [1]\nprint x[1, 2]\n", "E205");
+}
+
+#[test]
+fn backquote_after_a_comma() {
+    // [1.0.1] Grammar: a backquote after a comma starts the next item
+    // (Demo/cwilib/form.py: `(type, `detail`)`).
+    assert!(check_auto("x = 3\nprint '%d %s' % (x, `x`)\nt = 5, `6`\n").is_ok());
 }

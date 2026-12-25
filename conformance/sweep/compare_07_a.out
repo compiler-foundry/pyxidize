@@ -1,0 +1,250 @@
+0 in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in '' -> TypeError: 'string member test needs char left operand'
+0 in 'ab' -> TypeError: 'string member test needs char left operand'
+0 in 'x' -> TypeError: 'string member test needs char left operand'
+0 in () -> 0
+0 in (1, 2) -> 0
+0 in [] -> 0
+0 in [1, 2] -> 0
+0 in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+0 in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in '' -> TypeError: 'string member test needs char left operand'
+1 in 'ab' -> TypeError: 'string member test needs char left operand'
+1 in 'x' -> TypeError: 'string member test needs char left operand'
+1 in () -> 0
+1 in (1, 2) -> 1
+1 in [] -> 0
+1 in [1, 2] -> 1
+1 in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+1 in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in '' -> TypeError: 'string member test needs char left operand'
+-7 in 'ab' -> TypeError: 'string member test needs char left operand'
+-7 in 'x' -> TypeError: 'string member test needs char left operand'
+-7 in () -> 0
+-7 in (1, 2) -> 0
+-7 in [] -> 0
+-7 in [1, 2] -> 0
+-7 in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+-7 in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in '' -> TypeError: 'string member test needs char left operand'
+7 in 'ab' -> TypeError: 'string member test needs char left operand'
+7 in 'x' -> TypeError: 'string member test needs char left operand'
+7 in () -> 0
+7 in (1, 2) -> 0
+7 in [] -> 0
+7 in [1, 2] -> 0
+7 in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+7 in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in '' -> TypeError: 'string member test needs char left operand'
+3 in 'ab' -> TypeError: 'string member test needs char left operand'
+3 in 'x' -> TypeError: 'string member test needs char left operand'
+3 in () -> 0
+3 in (1, 2) -> 0
+3 in [] -> 0
+3 in [1, 2] -> 0
+3 in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+3 in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in '' -> TypeError: 'string member test needs char left operand'
+0L in 'ab' -> TypeError: 'string member test needs char left operand'
+0L in 'x' -> TypeError: 'string member test needs char left operand'
+0L in () -> 0
+0L in (1, 2) -> 0
+0L in [] -> 0
+0L in [1, 2] -> 0
+0L in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+0L in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in '' -> TypeError: 'string member test needs char left operand'
+7L in 'ab' -> TypeError: 'string member test needs char left operand'
+7L in 'x' -> TypeError: 'string member test needs char left operand'
+7L in () -> 0
+7L in (1, 2) -> 0
+7L in [] -> 0
+7L in [1, 2] -> 0
+7L in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+7L in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in '' -> TypeError: 'string member test needs char left operand'
+-3L in 'ab' -> TypeError: 'string member test needs char left operand'
+-3L in 'x' -> TypeError: 'string member test needs char left operand'
+-3L in () -> 0
+-3L in (1, 2) -> 0
+-3L in [] -> 0
+-3L in [1, 2] -> 0
+-3L in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+-3L in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in '' -> TypeError: 'string member test needs char left operand'
+12345678901234567890L in 'ab' -> TypeError: 'string member test needs char left operand'
+12345678901234567890L in 'x' -> TypeError: 'string member test needs char left operand'
+12345678901234567890L in () -> 0
+12345678901234567890L in (1, 2) -> 0
+12345678901234567890L in [] -> 0
+12345678901234567890L in [1, 2] -> 0
+12345678901234567890L in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+12345678901234567890L in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in '' -> TypeError: 'string member test needs char left operand'
+0.0 in 'ab' -> TypeError: 'string member test needs char left operand'
+0.0 in 'x' -> TypeError: 'string member test needs char left operand'
+0.0 in () -> 0
+0.0 in (1, 2) -> 0
+0.0 in [] -> 0
+0.0 in [1, 2] -> 0
+0.0 in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+0.0 in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in 12345678901234567890L -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in 0.0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in 2.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in -0.5 -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in '' -> TypeError: 'string member test needs char left operand'
+2.5 in 'ab' -> TypeError: 'string member test needs char left operand'
+2.5 in 'x' -> TypeError: 'string member test needs char left operand'
+2.5 in () -> 0
+2.5 in (1, 2) -> 0
+2.5 in [] -> 0
+2.5 in [1, 2] -> 0
+2.5 in {} -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in {'a': 1} -> TypeError: "'in' or 'not in' needs sequence right argument"
+2.5 in None -> TypeError: "'in' or 'not in' needs sequence right argument"
+-0.5 in 0 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-0.5 in 1 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-0.5 in -7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-0.5 in 7 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-0.5 in 3 -> TypeError: "'in' or 'not in' needs sequence right argument"
+-0.5 in 0L -> TypeError: "'in' or 'not in' needs sequence right argument"
+-0.5 in 7L -> TypeError: "'in' or 'not in' needs sequence right argument"
+-0.5 in -3L -> TypeError: "'in' or 'not in' needs sequence right argument"

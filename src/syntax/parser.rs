@@ -414,7 +414,9 @@ impl Parser {
         let mut items = vec![first];
         while self.eat_op(",") {
             if self.at_line_end()
-                || matches!(self.kind(), TokenKind::Op("=" | ")" | ":" | "`" | "]"))
+                // A backquote after a comma starts an item, as in 1.0.1's
+                // LL(1) parser (so `` `a,` `` is a syntax error there too).
+                || matches!(self.kind(), TokenKind::Op("=" | ")" | ":" | "]"))
             {
                 break;
             }
@@ -670,15 +672,9 @@ impl Parser {
     fn for_stmt(&mut self) -> PResult<Stmt> {
         let start = self.advance().span;
         let target = self.exprlist()?;
+        // Any target: a name, a tuple, an item, a slice or an attribute,
+        // assigned each time round (0.11.0).
         let target = self.target_of(target)?;
-        if let Some(span) = loop_target_problem(&target) {
-            return Err(self.unsupported(
-                "item, slice or attribute targets in `for` loops",
-                "E525",
-                span,
-                "loop over a name (or a tuple of names) and assign the item in the body",
-            ));
-        }
         if !self.eat_kw("in") {
             return Err(self.syntax_error("expected `in`".into()));
         }
@@ -1332,16 +1328,6 @@ impl Parser {
 
 /// The first part of a `for` target that is not a name (1.0.1 allows
 /// `for a[i] in ...`, the profile does not).
-fn loop_target_problem(t: &Target) -> Option<Span> {
-    match t {
-        Target::Name { .. } => None,
-        Target::Tuple { items, .. } | Target::List { items, .. } => {
-            items.iter().find_map(loop_target_problem)
-        }
-        other => Some(other.span()),
-    }
-}
-
 /// Puts the unpacking of tuple parameters at the top of a body.
 fn prepend_unpacking(body: &mut Vec<Stmt>, unpack: Vec<(Name, Target)>, header: Span) {
     let stmts: Vec<Stmt> = unpack

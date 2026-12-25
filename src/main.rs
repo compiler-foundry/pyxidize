@@ -11,7 +11,7 @@ use pyxidize::host::{BuildProfile, CargoBuildHost, FsProjectWriter, ProjectSink,
 use pyxidize::{GenOptions, SourceFile};
 
 const USAGE: &str = "\
-pyxidize 0.10.0: compile a restricted subset of Python 1.0.1 to Rust
+pyxidize 0.11.0: compile a restricted subset of Python 1.0.1 to Rust
 
 USAGE:
     pyxidize check SOURCE [OPTIONS]
@@ -239,6 +239,9 @@ fn run(args: Args) -> Result<(), CliError> {
         finish_events(observer)?;
         return match result {
             Ok(typed) => {
+                for w in &typed.warnings {
+                    eprint!("{}", w.render(&source));
+                }
                 let mode = match typed.mode {
                     pyxidize::semantics::Mode::Dynamic => "dynamic",
                     _ => "typed",
@@ -271,7 +274,12 @@ fn run(args: Args) -> Result<(), CliError> {
         &options,
         &mut observer,
     ) {
-        Ok(p) => p,
+        Ok(p) => {
+            for w in &p.warnings {
+                eprint!("{}", w.render(&source));
+            }
+            p
+        }
         Err(d) => {
             finish_events(observer)?;
             eprint!("{}", d.render(&source));

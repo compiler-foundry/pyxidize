@@ -48,7 +48,7 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
 /// (kept equal to `runtime/Cargo.toml` by a test).
-pub const RUNTIME_VERSION: &str = "0.10.0";
+pub const RUNTIME_VERSION: &str = "0.11.0";
 
 /// Where generated projects keep their copy of the runtime crate.
 pub const RUNTIME_DIR: &str = "pyxidize-runtime";
@@ -92,6 +92,8 @@ pub struct SourceMap {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct GeneratedProject {
     pub package: String,
+    /// The analyzer's warnings, for the caller to show.
+    pub warnings: Vec<crate::diagnostics::Diagnostic>,
     pub files: Vec<GeneratedFile>,
     pub source_map: SourceMap,
 }
@@ -160,10 +162,8 @@ pub fn generate<O: Observer>(
         global_vars: Vec::new(),
         try_frames: Vec::new(),
         in_function: false,
-        has_classes: module
-            .body
-            .iter()
-            .any(|s| matches!(s.kind, StmtKind::ClassDef { .. })),
+        has_classes: has_class(&module.body)
+            || module.functions.iter().any(|f| has_class(&f.body)),
     };
     OPERATOR_HOOKS.with(|h| h.set(g.has_classes));
     g.emit_main();
@@ -225,6 +225,7 @@ pub fn generate<O: Observer>(
     });
     GeneratedProject {
         package,
+        warnings: module.warnings.clone(),
         files,
         source_map,
     }
@@ -408,10 +409,43 @@ const RESERVED: &[&str] = &[
 
 /// The Rust name for a Python name. Reserved names, and names that already
 /// end in `_py`, get a `_py` suffix, which keeps the mapping one-to-one.
+/// Whether a block defines a class, in blocks inside it too.
+fn has_class(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|s| match &s.kind {
+        StmtKind::ClassDef { .. } => true,
+        StmtKind::If { branches, orelse } => {
+            branches.iter().any(|(_, b)| has_class(b)) || orelse.as_deref().is_some_and(has_class)
+        }
+        StmtKind::While { body, orelse, .. } | StmtKind::For { body, orelse, .. } => {
+            has_class(body) || orelse.as_deref().is_some_and(has_class)
+        }
+        StmtKind::Try {
+            body,
+            handlers,
+            finally,
+        } => {
+            has_class(body)
+                || handlers.iter().any(|h| has_class(&h.body))
+                || finally.as_deref().is_some_and(has_class)
+        }
+        _ => false,
+    })
+}
+
+/// The Python name of a variable: a class namespace's hidden variable
+/// `N:name` (0.11.0) is `name`.
+pub fn py_name(name: &str) -> &str {
+    name.rsplit(':').next().unwrap_or(name)
+}
+
 pub fn rust_ident(name: &str) -> String {
     if name.contains('.') {
         // A name from a module of the program (`m.x`, see the linker).
-        return format!("pyx_v_{}", name.replace('.', "_dot_"));
+        return format!("pyx_v_{}", name.replace('.', "_dot_").replace(':', "_k_"));
+    }
+    if name.contains(':') {
+        // A class namespace's hidden variable, `N:name`.
+        return format!("pyx_k{}", name.replace(':', "_"));
     }
     if RESERVED.contains(&name) || name.ends_with("_py") || name.starts_with("pyx_") {
         format!("{name}_py")
@@ -1152,7 +1186,8 @@ impl<'a> Gen<'a> {
             | ExprKind::CallValue { .. }
             | ExprKind::CallMethod { .. }
             | ExprKind::FuncRef { .. }
-            | ExprKind::BuiltinRef { .. } => {
+            | ExprKind::BuiltinRef { .. }
+            | ExprKind::NameError { .. } => {
                 unreachable!("objects and function values compile in dynamic mode only (D27)")
             }
             ExprKind::Float { .. } | ExprKind::Long { .. } => {

@@ -1,0 +1,250 @@
+pow(0, []) -> TypeError: 'pow() requires numeric arguments'
+pow(0, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(0, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(0, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(0, None) -> TypeError: 'pow() requires numeric arguments'
+pow(1, 0) -> 1
+pow(1, 1) -> 1
+pow(1, -7) -> ValueError: 'integer to the negative power'
+pow(1, 7) -> 1
+pow(1, 3) -> 1
+pow(1, 0L) -> 1L
+pow(1, 7L) -> 1L
+pow(1, -3L) -> ValueError: 'long integer to the negative power'
+pow(1, 0.0) -> 1.0
+pow(1, 2.5) -> 1.0
+pow(1, -0.5) -> 1.0
+pow(1, '') -> TypeError: 'pow() requires numeric arguments'
+pow(1, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(1, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(1, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(1, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(1, []) -> TypeError: 'pow() requires numeric arguments'
+pow(1, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(1, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(1, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(1, None) -> TypeError: 'pow() requires numeric arguments'
+pow(-7, 0) -> 1
+pow(-7, 1) -> -7
+pow(-7, -7) -> ValueError: 'integer to the negative power'
+pow(-7, 7) -> -823543
+pow(-7, 3) -> -343
+pow(-7, 0L) -> 1L
+pow(-7, 7L) -> -823543L
+pow(-7, -3L) -> ValueError: 'long integer to the negative power'
+pow(-7, 0.0) -> 1.0
+pow(-7, 2.5) -> ValueError: 'negative float to float power'
+pow(-7, -0.5) -> ValueError: 'negative float to float power'
+pow(-7, '') -> TypeError: 'pow() requires numeric arguments'
+pow(-7, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(-7, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(-7, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(-7, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(-7, []) -> TypeError: 'pow() requires numeric arguments'
+pow(-7, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(-7, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(-7, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(-7, None) -> TypeError: 'pow() requires numeric arguments'
+pow(7, 0) -> 1
+pow(7, 1) -> 7
+pow(7, -7) -> ValueError: 'integer to the negative power'
+pow(7, 7) -> 823543
+pow(7, 3) -> 343
+pow(7, 0L) -> 1L
+pow(7, 7L) -> 823543L
+pow(7, -3L) -> ValueError: 'long integer to the negative power'
+pow(7, 0.0) -> 1.0
+pow(7, 2.5) -> 129.641814242
+pow(7, -0.5) -> 0.377964473009
+pow(7, '') -> TypeError: 'pow() requires numeric arguments'
+pow(7, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(7, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(7, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(7, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(7, []) -> TypeError: 'pow() requires numeric arguments'
+pow(7, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(7, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(7, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(7, None) -> TypeError: 'pow() requires numeric arguments'
+pow(3, 0) -> 1
+pow(3, 1) -> 3
+pow(3, -7) -> ValueError: 'integer to the negative power'
+pow(3, 7) -> 2187
+pow(3, 3) -> 27
+pow(3, 0L) -> 1L
+pow(3, 7L) -> 2187L
+pow(3, -3L) -> ValueError: 'long integer to the negative power'
+pow(3, 0.0) -> 1.0
+pow(3, 2.5) -> 15.5884572681
+pow(3, -0.5) -> 0.57735026919
+pow(3, '') -> TypeError: 'pow() requires numeric arguments'
+pow(3, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(3, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(3, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(3, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(3, []) -> TypeError: 'pow() requires numeric arguments'
+pow(3, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(3, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(3, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(3, None) -> TypeError: 'pow() requires numeric arguments'
+pow(0L, 0) -> 1L
+pow(0L, 1) -> 0L
+pow(0L, -7) -> ValueError: 'long integer to the negative power'
+pow(0L, 7) -> 0L
+pow(0L, 3) -> 0L
+pow(0L, 0L) -> 1L
+pow(0L, 7L) -> 0L
+pow(0L, -3L) -> ValueError: 'long integer to the negative power'
+pow(0L, 0.0) -> 1.0
+pow(0L, 2.5) -> 0.0
+pow(0L, -0.5) -> ValueError: '0.0 to the negative power'
+pow(0L, '') -> TypeError: 'pow() requires numeric arguments'
+pow(0L, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(0L, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(0L, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(0L, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(0L, []) -> TypeError: 'pow() requires numeric arguments'
+pow(0L, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(0L, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(0L, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(0L, None) -> TypeError: 'pow() requires numeric arguments'
+pow(7L, 0) -> 1L
+pow(7L, 1) -> 7L
+pow(7L, -7) -> ValueError: 'long integer to the negative power'
+pow(7L, 7) -> 823543L
+pow(7L, 3) -> 343L
+pow(7L, 0L) -> 1L
+pow(7L, 7L) -> 823543L
+pow(7L, -3L) -> ValueError: 'long integer to the negative power'
+pow(7L, 0.0) -> 1.0
+pow(7L, 2.5) -> 129.641814242
+pow(7L, -0.5) -> 0.377964473009
+pow(7L, '') -> TypeError: 'pow() requires numeric arguments'
+pow(7L, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(7L, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(7L, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(7L, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(7L, []) -> TypeError: 'pow() requires numeric arguments'
+pow(7L, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(7L, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(7L, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(7L, None) -> TypeError: 'pow() requires numeric arguments'
+pow(-3L, 0) -> 1L
+pow(-3L, 1) -> -3L
+pow(-3L, -7) -> ValueError: 'long integer to the negative power'
+pow(-3L, 7) -> -2187L
+pow(-3L, 3) -> -27L
+pow(-3L, 0L) -> 1L
+pow(-3L, 7L) -> -2187L
+pow(-3L, -3L) -> ValueError: 'long integer to the negative power'
+pow(-3L, 0.0) -> 1.0
+pow(-3L, 2.5) -> ValueError: 'negative float to float power'
+pow(-3L, -0.5) -> ValueError: 'negative float to float power'
+pow(-3L, '') -> TypeError: 'pow() requires numeric arguments'
+pow(-3L, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(-3L, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(-3L, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(-3L, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(-3L, []) -> TypeError: 'pow() requires numeric arguments'
+pow(-3L, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(-3L, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(-3L, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(-3L, None) -> TypeError: 'pow() requires numeric arguments'
+pow(12345678901234567890L, 0) -> 1L
+pow(12345678901234567890L, 1) -> 12345678901234567890L
+pow(12345678901234567890L, -7) -> ValueError: 'long integer to the negative power'
+pow(12345678901234567890L, 7) -> 43712418992687254283642082895195105885392125535989504869128588251535476185264260945494363846823211566041055188105106868819264290000000L
+pow(12345678901234567890L, 3) -> 1881676372353657772490265749424677022198701224860897069000L
+pow(12345678901234567890L, 0L) -> 1L
+pow(12345678901234567890L, 7L) -> 43712418992687254283642082895195105885392125535989504869128588251535476185264260945494363846823211566041055188105106868819264290000000L
+pow(12345678901234567890L, -3L) -> ValueError: 'long integer to the negative power'
+pow(12345678901234567890L, 0.0) -> 1.0
+pow(12345678901234567890L, 2.5) -> 5.35534486446e+47
+pow(12345678901234567890L, -0.5) -> 2.84604990696e-10
+pow(12345678901234567890L, '') -> TypeError: 'pow() requires numeric arguments'
+pow(12345678901234567890L, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(12345678901234567890L, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(12345678901234567890L, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(12345678901234567890L, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(12345678901234567890L, []) -> TypeError: 'pow() requires numeric arguments'
+pow(12345678901234567890L, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(12345678901234567890L, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(12345678901234567890L, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(12345678901234567890L, None) -> TypeError: 'pow() requires numeric arguments'
+pow(0.0, 0) -> 1.0
+pow(0.0, 1) -> 0.0
+pow(0.0, -7) -> ValueError: '0.0 to the negative power'
+pow(0.0, 7) -> 0.0
+pow(0.0, 3) -> 0.0
+pow(0.0, 0L) -> 1.0
+pow(0.0, 7L) -> 0.0
+pow(0.0, -3L) -> ValueError: '0.0 to the negative power'
+pow(0.0, 0.0) -> 1.0
+pow(0.0, 2.5) -> 0.0
+pow(0.0, -0.5) -> ValueError: '0.0 to the negative power'
+pow(0.0, '') -> TypeError: 'pow() requires numeric arguments'
+pow(0.0, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(0.0, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(0.0, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(0.0, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(0.0, []) -> TypeError: 'pow() requires numeric arguments'
+pow(0.0, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(0.0, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(0.0, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(0.0, None) -> TypeError: 'pow() requires numeric arguments'
+pow(2.5, 0) -> 1.0
+pow(2.5, 1) -> 2.5
+pow(2.5, -7) -> 0.0016384
+pow(2.5, 7) -> 610.3515625
+pow(2.5, 3) -> 15.625
+pow(2.5, 0L) -> 1.0
+pow(2.5, 7L) -> 610.3515625
+pow(2.5, -3L) -> 0.064
+pow(2.5, 0.0) -> 1.0
+pow(2.5, 2.5) -> 9.88211768803
+pow(2.5, -0.5) -> 0.632455532034
+pow(2.5, '') -> TypeError: 'pow() requires numeric arguments'
+pow(2.5, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(2.5, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(2.5, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(2.5, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(2.5, []) -> TypeError: 'pow() requires numeric arguments'
+pow(2.5, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(2.5, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(2.5, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(2.5, None) -> TypeError: 'pow() requires numeric arguments'
+pow(-0.5, 0) -> 1.0
+pow(-0.5, 1) -> ValueError: 'negative float to float power'
+pow(-0.5, -7) -> ValueError: 'negative float to float power'
+pow(-0.5, 7) -> ValueError: 'negative float to float power'
+pow(-0.5, 3) -> ValueError: 'negative float to float power'
+pow(-0.5, 0L) -> 1.0
+pow(-0.5, 7L) -> ValueError: 'negative float to float power'
+pow(-0.5, -3L) -> ValueError: 'negative float to float power'
+pow(-0.5, 0.0) -> 1.0
+pow(-0.5, 2.5) -> ValueError: 'negative float to float power'
+pow(-0.5, -0.5) -> ValueError: 'negative float to float power'
+pow(-0.5, '') -> TypeError: 'pow() requires numeric arguments'
+pow(-0.5, 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow(-0.5, 'x') -> TypeError: 'pow() requires numeric arguments'
+pow(-0.5, ()) -> TypeError: 'pow() requires numeric arguments'
+pow(-0.5, (1, 2)) -> TypeError: 'pow() requires numeric arguments'
+pow(-0.5, []) -> TypeError: 'pow() requires numeric arguments'
+pow(-0.5, [1, 2]) -> TypeError: 'pow() requires numeric arguments'
+pow(-0.5, {}) -> TypeError: 'pow() requires numeric arguments'
+pow(-0.5, {'a': 1}) -> TypeError: 'pow() requires numeric arguments'
+pow(-0.5, None) -> TypeError: 'pow() requires numeric arguments'
+pow('', 0) -> TypeError: 'pow() requires numeric arguments'
+pow('', 1) -> TypeError: 'pow() requires numeric arguments'
+pow('', -7) -> TypeError: 'pow() requires numeric arguments'
+pow('', 7) -> TypeError: 'pow() requires numeric arguments'
+pow('', 3) -> TypeError: 'pow() requires numeric arguments'
+pow('', 0L) -> TypeError: 'pow() requires numeric arguments'
+pow('', 7L) -> TypeError: 'pow() requires numeric arguments'
+pow('', -3L) -> TypeError: 'pow() requires numeric arguments'
+pow('', 0.0) -> TypeError: 'pow() requires numeric arguments'
+pow('', 2.5) -> TypeError: 'pow() requires numeric arguments'
+pow('', -0.5) -> TypeError: 'pow() requires numeric arguments'
+pow('', '') -> TypeError: 'pow() requires numeric arguments'
+pow('', 'ab') -> TypeError: 'pow() requires numeric arguments'
+pow('', 'x') -> TypeError: 'pow() requires numeric arguments'

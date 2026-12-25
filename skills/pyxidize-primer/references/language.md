@@ -1,4 +1,4 @@
-# Language (0.10.0 profile, `pyxidize-0.10`)
+# Language (0.11.0 profile, `pyxidize-0.11`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -80,8 +80,8 @@ ASCII strings.
 
 ## Classes and modules (0.5.0)
 
-- `class C(Base):` at module top level: `def` methods, `x = value` class
-  attributes. `__init__` on `C(args)`, `__repr__` for print/backquotes.
+- `class C(Base):` (anywhere since 0.11.0; the body is code: any
+  statement, `def` methods, `x = value` class attributes). `__init__` on `C(args)`, `__repr__` for print/backquotes.
   `obj.x`, `obj.x = v`, `C.method(obj, ...)`. Since 0.10.0 operators,
   comparisons, truth, `len`, indexing, slices, `for`, `in`, `hash`,
   `min`/`max`/`cmp`/`sort` and number built-ins call `__add__`, `__mul__`
@@ -102,12 +102,13 @@ ASCII strings.
 ## Functions (0.6.0; dynamic mode)
 
 - `lambda params: expr` sees only its params, module names and built-ins (no
-  nested scopes): pass outer values in as arguments, or E308.
+  nested scopes): pass outer values in as arguments (otherwise a NameError
+  when it runs, warning W308).
 - `map(f, s1, ...)` pads with None, `map(None, a, b)` zips; `filter` keeps
   the sequence's type for strings and tuples; `reduce(f, s[, init])`;
   `apply(f, tuple)`; `list.sort(cmpfunc)`.
 - Built-ins and `string`/`math` functions are values (`map(len, l)`);
-  `map`/`filter`/`reduce`/`apply` themselves are not (E524).
+  since 0.11.0 `map`/`filter`/`reduce`/`apply` are too.
 - `def f(a, *rest)`, `def f((x, y))`, `a, b = b, a`, `[a, b] = list`,
   `for k, v in d.items():`, `del x, l[i], l[i:j], obj.a`.
 - Tuple targets need tuples, list targets lists (1.0.1: `a, b = [1, 2]` is
@@ -162,8 +163,8 @@ ASCII strings.
 
 - `is`, `is not`; `| ^ & << >> ~` on ints and longs; `"double quotes"`;
   `.5` floats.
-- `type(x)` (`<type 'int'>`), `cmp`, `min`, `max`, `repr`, `xrange` (a
-  list), `hash`, `id`, `coerce`; modules as values (`if sys:`,
+- `type(x)` (`<type 'int'>`), `cmp`, `min`, `max`, `repr`, `xrange` (an
+  object since 0.11.0), `hash`, `id`, `coerce`; modules as values (`if sys:`,
   `getattr(string, 'upper')`); `sys.path`, `sys.modules`.
 - `import` inside functions and blocks; your own `range`, `len` or `min`
   hide the built-ins; `--path DIR` for more module directories.
@@ -173,3 +174,18 @@ ASCII strings.
 `exec` (`E512`), `execfile()` and `compile()` (`E533`), `access`, nested
 or conditional `def`, `**` (1.0.1 has none; use `pow`), `reload`.
 `__del__` is never called.
+
+## Added in 0.11.0 (dynamic mode)
+
+- An undefined name, or a call before its `def` runs, raises `NameError`
+  when the line runs (warnings W308, W309); `True`/`False` stay E308.
+- `def` anywhere: in `if`/`while`/`for`/`try`, twice, inside functions (no
+  nested scopes), or with the name reassigned (D50).
+- `class` anywhere, any statement in its body; the body reads its own
+  earlier names, not an enclosing function's (D51).
+- Any `for` target (`for a[i] in x:`, `for o.attr in x:`).
+- `global x` applies from where it appears: stored before it, `x` is local.
+- An unbound local: `NameError: undefined local variable`.
+- `__name__` is `'__main__'` in the program, the module name in imports.
+- `cmp` gives 1.0.1's raw results; ints are 64-bit (1.0.1 on 32-bit
+  machines overflows at 2**31).

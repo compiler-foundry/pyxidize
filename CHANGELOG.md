@@ -3,6 +3,39 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 0.11.0 (2026-12-25)
+
+The operator sweep and 1.0.1's rules for names and definitions. Profile
+`pyxidize-0.11`.
+
+- A Python 1.0.1 built from its sources (`tools/build-python-1.0.1.sh`,
+  32-bit) prints its own `testall.out` exactly, and is the reference for
+  an operator sweep: about 12,000 cases of every operator and many
+  built-ins over 22 sample values, plus rarer features, in
+  `conformance/sweep` with 1.0.1's output (`tests/sweep.rs`, run with
+  `--ignored`). All 53 programs print exactly what 1.0.1 prints.
+- Fixes the sweep found: `cmp` gives 1.0.1's raw results; `coerce` of two
+  values of one type; long shift counts; `hex` of a long in upper case;
+  the quote `repr` picks for a string with a NUL; 1.0.1's messages for
+  `abs`, `chr`, `ord`, `round`, `pow` and for built-ins called with the
+  wrong number of arguments; a function called with the wrong count
+  raises `TypeError: arg count mismatch` at run time; `xrange` is an
+  object of its own (D46 retired).
+- An undefined name, or a call before the `def` has run, raises
+  `NameError` when the line runs (warnings `W308`, `W309`).
+- `def` binds a variable (D50): functions defined in blocks, defined twice,
+  replaced by an assignment or defined inside other functions.
+- Class bodies are code (D51): any statement, classes in blocks, inside
+  functions and inside other classes.
+- `for` loops take any target; `map`, `filter`, `reduce` and `apply` are
+  values; `global` applies from where it appears; an unbound local raises
+  `NameError: undefined local variable`; each module has `__name__`.
+- A backquote can start an item after a comma (`Demo/cwilib/form.py`).
+- Retired: `E304`, `E522`, `E523`, `E525`, `E526`, `E527`; typed mode asks
+  for dynamic mode instead.
+- The roadmap now covers 1.0.1's whole standard library, module by
+  module, all in the one runtime crate (D49).
+
 ## 0.10.0 (2026-12-25)
 
 Conformance and speed. Profile `pyxidize-0.10`.

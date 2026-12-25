@@ -1,0 +1,234 @@
+-0.5 * 12345678901234567890L -> -6.17283945062e+18
+-0.5 * 0.0 -> -0.0
+-0.5 * 2.5 -> -1.25
+-0.5 * -0.5 -> 0.25
+-0.5 * '' -> TypeError: "can't multiply sequence with non-int"
+-0.5 * 'ab' -> TypeError: "can't multiply sequence with non-int"
+-0.5 * 'x' -> TypeError: "can't multiply sequence with non-int"
+-0.5 * () -> TypeError: "can't multiply sequence with non-int"
+-0.5 * (1, 2) -> TypeError: "can't multiply sequence with non-int"
+-0.5 * [] -> TypeError: "can't multiply sequence with non-int"
+-0.5 * [1, 2] -> TypeError: "can't multiply sequence with non-int"
+-0.5 * {} -> TypeError: 'number coercion failed'
+-0.5 * {'a': 1} -> TypeError: 'number coercion failed'
+-0.5 * None -> TypeError: 'number coercion failed'
+'' * 0 -> ''
+'' * 1 -> ''
+'' * -7 -> ''
+'' * 7 -> ''
+'' * 3 -> ''
+'' * 0L -> TypeError: "can't multiply sequence with non-int"
+'' * 7L -> TypeError: "can't multiply sequence with non-int"
+'' * -3L -> TypeError: "can't multiply sequence with non-int"
+'' * 12345678901234567890L -> TypeError: "can't multiply sequence with non-int"
+'' * 0.0 -> TypeError: "can't multiply sequence with non-int"
+'' * 2.5 -> TypeError: "can't multiply sequence with non-int"
+'' * -0.5 -> TypeError: "can't multiply sequence with non-int"
+'' * '' -> TypeError: "can't multiply sequence with non-int"
+'' * 'ab' -> TypeError: "can't multiply sequence with non-int"
+'' * 'x' -> TypeError: "can't multiply sequence with non-int"
+'' * () -> TypeError: "can't multiply sequence with non-int"
+'' * (1, 2) -> TypeError: "can't multiply sequence with non-int"
+'' * [] -> TypeError: "can't multiply sequence with non-int"
+'' * [1, 2] -> TypeError: "can't multiply sequence with non-int"
+'' * {} -> TypeError: "can't multiply sequence with non-int"
+'' * {'a': 1} -> TypeError: "can't multiply sequence with non-int"
+'' * None -> TypeError: "can't multiply sequence with non-int"
+'ab' * 0 -> ''
+'ab' * 1 -> 'ab'
+'ab' * -7 -> ''
+'ab' * 7 -> 'ababababababab'
+'ab' * 3 -> 'ababab'
+'ab' * 0L -> TypeError: "can't multiply sequence with non-int"
+'ab' * 7L -> TypeError: "can't multiply sequence with non-int"
+'ab' * -3L -> TypeError: "can't multiply sequence with non-int"
+'ab' * 12345678901234567890L -> TypeError: "can't multiply sequence with non-int"
+'ab' * 0.0 -> TypeError: "can't multiply sequence with non-int"
+'ab' * 2.5 -> TypeError: "can't multiply sequence with non-int"
+'ab' * -0.5 -> TypeError: "can't multiply sequence with non-int"
+'ab' * '' -> TypeError: "can't multiply sequence with non-int"
+'ab' * 'ab' -> TypeError: "can't multiply sequence with non-int"
+'ab' * 'x' -> TypeError: "can't multiply sequence with non-int"
+'ab' * () -> TypeError: "can't multiply sequence with non-int"
+'ab' * (1, 2) -> TypeError: "can't multiply sequence with non-int"
+'ab' * [] -> TypeError: "can't multiply sequence with non-int"
+'ab' * [1, 2] -> TypeError: "can't multiply sequence with non-int"
+'ab' * {} -> TypeError: "can't multiply sequence with non-int"
+'ab' * {'a': 1} -> TypeError: "can't multiply sequence with non-int"
+'ab' * None -> TypeError: "can't multiply sequence with non-int"
+'x' * 0 -> ''
+'x' * 1 -> 'x'
+'x' * -7 -> ''
+'x' * 7 -> 'xxxxxxx'
+'x' * 3 -> 'xxx'
+'x' * 0L -> TypeError: "can't multiply sequence with non-int"
+'x' * 7L -> TypeError: "can't multiply sequence with non-int"
+'x' * -3L -> TypeError: "can't multiply sequence with non-int"
+'x' * 12345678901234567890L -> TypeError: "can't multiply sequence with non-int"
+'x' * 0.0 -> TypeError: "can't multiply sequence with non-int"
+'x' * 2.5 -> TypeError: "can't multiply sequence with non-int"
+'x' * -0.5 -> TypeError: "can't multiply sequence with non-int"
+'x' * '' -> TypeError: "can't multiply sequence with non-int"
+'x' * 'ab' -> TypeError: "can't multiply sequence with non-int"
+'x' * 'x' -> TypeError: "can't multiply sequence with non-int"
+'x' * () -> TypeError: "can't multiply sequence with non-int"
+'x' * (1, 2) -> TypeError: "can't multiply sequence with non-int"
+'x' * [] -> TypeError: "can't multiply sequence with non-int"
+'x' * [1, 2] -> TypeError: "can't multiply sequence with non-int"
+'x' * {} -> TypeError: "can't multiply sequence with non-int"
+'x' * {'a': 1} -> TypeError: "can't multiply sequence with non-int"
+'x' * None -> TypeError: "can't multiply sequence with non-int"
+() * 0 -> ()
+() * 1 -> ()
+() * -7 -> ()
+() * 7 -> ()
+() * 3 -> ()
+() * 0L -> TypeError: "can't multiply sequence with non-int"
+() * 7L -> TypeError: "can't multiply sequence with non-int"
+() * -3L -> TypeError: "can't multiply sequence with non-int"
+() * 12345678901234567890L -> TypeError: "can't multiply sequence with non-int"
+() * 0.0 -> TypeError: "can't multiply sequence with non-int"
+() * 2.5 -> TypeError: "can't multiply sequence with non-int"
+() * -0.5 -> TypeError: "can't multiply sequence with non-int"
+() * '' -> TypeError: "can't multiply sequence with non-int"
+() * 'ab' -> TypeError: "can't multiply sequence with non-int"
+() * 'x' -> TypeError: "can't multiply sequence with non-int"
+() * () -> TypeError: "can't multiply sequence with non-int"
+() * (1, 2) -> TypeError: "can't multiply sequence with non-int"
+() * [] -> TypeError: "can't multiply sequence with non-int"
+() * [1, 2] -> TypeError: "can't multiply sequence with non-int"
+() * {} -> TypeError: "can't multiply sequence with non-int"
+() * {'a': 1} -> TypeError: "can't multiply sequence with non-int"
+() * None -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * 0 -> ()
+(1, 2) * 1 -> (1, 2)
+(1, 2) * -7 -> ()
+(1, 2) * 7 -> (1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2)
+(1, 2) * 3 -> (1, 2, 1, 2, 1, 2)
+(1, 2) * 0L -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * 7L -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * -3L -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * 12345678901234567890L -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * 0.0 -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * 2.5 -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * -0.5 -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * '' -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * 'ab' -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * 'x' -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * () -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * (1, 2) -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * [] -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * [1, 2] -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * {} -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * {'a': 1} -> TypeError: "can't multiply sequence with non-int"
+(1, 2) * None -> TypeError: "can't multiply sequence with non-int"
+[] * 0 -> []
+[] * 1 -> []
+[] * -7 -> []
+[] * 7 -> []
+[] * 3 -> []
+[] * 0L -> TypeError: "can't multiply sequence with non-int"
+[] * 7L -> TypeError: "can't multiply sequence with non-int"
+[] * -3L -> TypeError: "can't multiply sequence with non-int"
+[] * 12345678901234567890L -> TypeError: "can't multiply sequence with non-int"
+[] * 0.0 -> TypeError: "can't multiply sequence with non-int"
+[] * 2.5 -> TypeError: "can't multiply sequence with non-int"
+[] * -0.5 -> TypeError: "can't multiply sequence with non-int"
+[] * '' -> TypeError: "can't multiply sequence with non-int"
+[] * 'ab' -> TypeError: "can't multiply sequence with non-int"
+[] * 'x' -> TypeError: "can't multiply sequence with non-int"
+[] * () -> TypeError: "can't multiply sequence with non-int"
+[] * (1, 2) -> TypeError: "can't multiply sequence with non-int"
+[] * [] -> TypeError: "can't multiply sequence with non-int"
+[] * [1, 2] -> TypeError: "can't multiply sequence with non-int"
+[] * {} -> TypeError: "can't multiply sequence with non-int"
+[] * {'a': 1} -> TypeError: "can't multiply sequence with non-int"
+[] * None -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * 0 -> []
+[1, 2] * 1 -> [1, 2]
+[1, 2] * -7 -> []
+[1, 2] * 7 -> [1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2]
+[1, 2] * 3 -> [1, 2, 1, 2, 1, 2]
+[1, 2] * 0L -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * 7L -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * -3L -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * 12345678901234567890L -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * 0.0 -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * 2.5 -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * -0.5 -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * '' -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * 'ab' -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * 'x' -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * () -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * (1, 2) -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * [] -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * [1, 2] -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * {} -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * {'a': 1} -> TypeError: "can't multiply sequence with non-int"
+[1, 2] * None -> TypeError: "can't multiply sequence with non-int"
+{} * 0 -> TypeError: 'bad operand type(s) for *'
+{} * 1 -> TypeError: 'bad operand type(s) for *'
+{} * -7 -> TypeError: 'bad operand type(s) for *'
+{} * 7 -> TypeError: 'bad operand type(s) for *'
+{} * 3 -> TypeError: 'bad operand type(s) for *'
+{} * 0L -> TypeError: 'bad operand type(s) for *'
+{} * 7L -> TypeError: 'bad operand type(s) for *'
+{} * -3L -> TypeError: 'bad operand type(s) for *'
+{} * 12345678901234567890L -> TypeError: 'bad operand type(s) for *'
+{} * 0.0 -> TypeError: 'bad operand type(s) for *'
+{} * 2.5 -> TypeError: 'bad operand type(s) for *'
+{} * -0.5 -> TypeError: 'bad operand type(s) for *'
+{} * '' -> TypeError: 'bad operand type(s) for *'
+{} * 'ab' -> TypeError: 'bad operand type(s) for *'
+{} * 'x' -> TypeError: 'bad operand type(s) for *'
+{} * () -> TypeError: 'bad operand type(s) for *'
+{} * (1, 2) -> TypeError: 'bad operand type(s) for *'
+{} * [] -> TypeError: 'bad operand type(s) for *'
+{} * [1, 2] -> TypeError: 'bad operand type(s) for *'
+{} * {} -> TypeError: 'bad operand type(s) for *'
+{} * {'a': 1} -> TypeError: 'bad operand type(s) for *'
+{} * None -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 0 -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 1 -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * -7 -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 7 -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 3 -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 0L -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 7L -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * -3L -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 12345678901234567890L -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 0.0 -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 2.5 -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * -0.5 -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * '' -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 'ab' -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * 'x' -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * () -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * (1, 2) -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * [] -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * [1, 2] -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * {} -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * {'a': 1} -> TypeError: 'bad operand type(s) for *'
+{'a': 1} * None -> TypeError: 'bad operand type(s) for *'
+None * 0 -> TypeError: 'bad operand type(s) for *'
+None * 1 -> TypeError: 'bad operand type(s) for *'
+None * -7 -> TypeError: 'bad operand type(s) for *'
+None * 7 -> TypeError: 'bad operand type(s) for *'
+None * 3 -> TypeError: 'bad operand type(s) for *'
+None * 0L -> TypeError: 'bad operand type(s) for *'
+None * 7L -> TypeError: 'bad operand type(s) for *'
+None * -3L -> TypeError: 'bad operand type(s) for *'
+None * 12345678901234567890L -> TypeError: 'bad operand type(s) for *'
+None * 0.0 -> TypeError: 'bad operand type(s) for *'
+None * 2.5 -> TypeError: 'bad operand type(s) for *'
+None * -0.5 -> TypeError: 'bad operand type(s) for *'
+None * '' -> TypeError: 'bad operand type(s) for *'
+None * 'ab' -> TypeError: 'bad operand type(s) for *'
+None * 'x' -> TypeError: 'bad operand type(s) for *'
+None * () -> TypeError: 'bad operand type(s) for *'
+None * (1, 2) -> TypeError: 'bad operand type(s) for *'
+None * [] -> TypeError: 'bad operand type(s) for *'
+None * [1, 2] -> TypeError: 'bad operand type(s) for *'
+None * {} -> TypeError: 'bad operand type(s) for *'
+None * {'a': 1} -> TypeError: 'bad operand type(s) for *'
+None * None -> TypeError: 'bad operand type(s) for *'
