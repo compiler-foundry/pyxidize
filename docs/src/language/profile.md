@@ -904,8 +904,9 @@ plain Rust types, as since 0.1.0.
 
 ## Not in 0.10.0
 
-`exec`, `execfile` and `compile`, keyword arguments, `__del__`, assigning to a name that is also a function, `reload`,
+`exec`, `execfile` and `compile`, `__del__`, assigning to a name that is also a function, `reload`,
 module attributes other than `sys.stdin`, `sys.stdout` and `sys.stderr`
 set by the program, process control in `os`, and the C modules of 1.0.1's
 standard library. The [roadmap](../project/roadmap.md) says when each
-arrives.
+arrives. (Keyword arguments are not missing: Python 1.0.1 has none; its
+grammar allows only positional arguments in a call.)
