@@ -78,7 +78,7 @@ Ranges:
 | E405 | Indexing, slicing, `len()`, `in` or a `for` loop on a value that is neither a string nor a list. |
 | E406 | Wrong number of arguments. For `open(name)`, a note says that 1.0.1 needs the mode too. |
 | E407 | In typed mode, a method that neither lists, dictionaries, files, regex objects nor arrays have (strings have no methods in 1.0.1). |
-| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins; since 0.5.0 classes, attributes, function values and the built-in modules; since 0.6.0 `lambda`, `map`, `filter`, `reduce`, `apply`, `*args`, tuple parameters, unpacking, `del` and built-ins as values; since 0.7.0 `open`, `raw_input`, file methods and the modules os, posix, posixpath, stat, time, getopt, glob and fnmatch; since 0.8.0 regex, regsub, regex_syntax, struct and array), when typed mode was requested. |
+| E410 | A construct that only dynamic mode compiles (tuples, dictionaries, dictionary methods; since 0.4.0 `try`, `raise`, floats, long integers, `%` formatting and the number built-ins; since 0.5.0 classes, attributes, function values and the built-in modules; since 0.6.0 `lambda`, `map`, `filter`, `reduce`, `apply`, `*args`, tuple parameters, unpacking, `del` and built-ins as values; since 0.7.0 `open`, `raw_input`, file methods and the modules os, posix, posixpath, stat, time, getopt, glob and fnmatch; since 0.8.0 regex, regsub, regex_syntax, struct and array; since 0.9.0 `getattr`, `setattr`, `hasattr`, `dir`, `eval` and `input`), when typed mode was requested. |
 
 In auto mode (the default), `E310`, `E401` to `E405` and `E410` do not stop
 the program: it is compiled in dynamic mode instead, where these problems
@@ -104,7 +104,7 @@ never reused.
 | E504 | *Retired in 0.2.0* (non-ASCII characters in strings; strings are byte strings now) |
 | E510 | *Retired in 0.5.0* (`class`, `try` and `for` are accepted) |
 | E511 | *Retired in 0.6.0* (unpacking is accepted in dynamic mode) |
-| E512 | `exec`, `access` (`raise` was accepted in 0.4.0, `import` in 0.5.0, `del` in 0.6.0) |
+| E512 | `exec` (D39), `access` (`raise` was accepted in 0.4.0, `import` in 0.5.0, `del` in 0.6.0) |
 | E513 | *Retired in 0.6.0* (`*args` and tuple parameters are accepted in dynamic mode) |
 | E514 | *Retired in 0.6.0* (`lambda` is accepted in dynamic mode) |
 | E515 | `is` and `is not` (`in` and `not in` were accepted in 0.2.0) |
@@ -116,7 +116,7 @@ never reused.
 | E521 | *Retired in 0.2.0* (backquote string conversion) |
 | E522 | Conditional function definitions |
 | E523 | Nested function definitions |
-| E524 | `map`, `filter`, `reduce`, `apply` or a Rust binding used as a value (other built-ins and module functions are values in dynamic mode since 0.6.0), or calling a module constant |
+| E524 | `map`, `filter`, `reduce`, `apply`, `eval`, `input` or a Rust binding used as a value (other built-ins and module functions are values in dynamic mode since 0.6.0), or calling a module constant |
 | E525 | An item, slice or attribute as the target of a `for` loop (`for a[0] in x:`) |
 | E526 | A statement other than `def`, a simple assignment, `pass` or a docstring in a class body |
 | E527 | A class defined inside a function or a block |
@@ -125,5 +125,6 @@ never reused.
 | E530 | An import cycle between the program's modules |
 | E531 | Errors inside an imported module (its own messages follow as notes) |
 | E532 | Assigning a built-in module's attribute other than `sys.stdin`, `sys.stdout` and `sys.stderr` (`sys.argv = []`), or deleting one |
+| E533 | `execfile()` and `compile()`: running statements from a string needs a full interpreter (D39) |
 
 Each `E5xx` also produces an `unsupported_construct` event.

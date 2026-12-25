@@ -110,11 +110,13 @@ Released on 2026-12-25.
 
 ## 0.9.0: dynamic features
 
-- `getattr()`, `setattr()`, `hasattr()`, `dir()` and `__dict__`.
-- A decision on `eval`, `exec` and `execfile()`. They need a small
-  interpreter built into each binary. The alternative is to refuse them at
-  compile time with a clear diagnostic. This release picks one and records
-  why.
+In development on the `wip` branch; the items below work there.
+
+- `getattr()`, `setattr()`, `hasattr()`, `dir()` and `__dict__`, and
+  methods of built-in types as values.
+- `eval()` and `input()`, with a small expression evaluator inside the
+  binaries that use them. `exec`, `execfile()` and `compile()` are refused
+  at compile time with a clear diagnostic (D39).
 
 ## 0.10.0: conformance and speed
 

@@ -24,7 +24,9 @@ and `= note:` lines with reasons.
 | E406 | Wrong argument count; `open(name)` without a mode | Match the definition; write `open(name, 'r')` |
 | E410 | A tuple, dict or dict method with `--mode typed` | Use auto mode (the default), or rewrite with lists |
 | E407 | Not a list method (`x.push`, `s.upper()`) | Use 1.0.1's list methods; string functions come with `import string` in 0.5.0 |
-| E524 | `x = map` (map, filter, reduce, apply or a Rust binding as a value) | Call it directly, or wrap it: `lambda f, s: map(f, s)` |
+| E524 | `x = map` (map, filter, reduce, apply, eval, input or a Rust binding as a value) | Call it directly, or wrap it: `lambda f, s: map(f, s)` |
+| E512 | `exec 'x = 1'` | Use `eval` for expressions, or a dictionary: `d[name] = eval(expr)` |
+| E533 | `execfile('f.py')`, `compile(...)` | Import the file as a module, or `eval` an expression |
 | E205 | `def f(x=1):` | 1.0.1 has no default values: pass every argument, or take `*rest` |
 | E532 | `sys.argv = []` (assigning a module attribute) | Only sys.stdin, sys.stdout and sys.stderr can be assigned; copy `sys.argv[:]` into your own name |
 | E407 | `p.search(s)` in typed mode | Use auto mode (regex objects need dynamic mode) |

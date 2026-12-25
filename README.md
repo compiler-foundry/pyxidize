@@ -93,9 +93,19 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
+## In development: 0.9.0
+
+The `wip` branch is building 0.9.0, dynamic features:
+
+- **Attributes by name:** `getattr`, `setattr`, `hasattr`, `dir` and
+  `__dict__`, and methods of lists, dictionaries and files as values.
+- **`eval` and `input`:** expressions read at run time, evaluated in the
+  caller's names by a small evaluator inside the binary. `exec` and
+  `execfile` stay compile-time errors.
+
 ## New in 0.8.0
 
-0.8.0 adds text and binary data:
+0.8.0 added text and binary data:
 
 - **`regex`:** 1.0.1's Emacs-style regular expressions, ported from its C
   code, with `match`, `search`, groups and `regs`; `regsub` for `sub`,
@@ -301,10 +311,10 @@ script:
   `glob`.
 - **0.8.0, text and binary data (released 2026-12-25):** the old `regex` and `regsub` modules
   (1.0.1 has no `re`), plus `struct` and `array`.
-- **0.9.0, dynamic features:** `getattr()`, `setattr()`, `hasattr()`,
-  `dir()` and `__dict__`. This release also decides whether `eval`, `exec`
-  and `execfile()` get a small interpreter inside the binary or are refused
-  at compile time.
+- **0.9.0, dynamic features (in development on `wip`):** `getattr()`,
+  `setattr()`, `hasattr()`, `dir()` and `__dict__`, plus `eval()` and
+  `input()` through a small expression evaluator in the binary; `exec` and
+  `execfile()` are refused at compile time.
 - **0.10.0, conformance and speed:** run 1.0.1's own `Lib/test` suite and
   `Demo/` scripts and publish the pass rate, then compile values to plain
   Rust types wherever the compiler can prove them.

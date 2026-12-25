@@ -426,6 +426,23 @@ pub fn array_method(a: &ArrayObj, name: &str, args: &[Value], line: u32) -> PyRe
 }
 
 /// `a.typecode`.
+/// `array_methods`, in its table's order (1.0.1 leaves count, index,
+/// remove and sort commented out).
+pub const ARRAY_METHODS: &[&str] = &[
+    "append",
+    "byteswap",
+    "fromfile",
+    "fromlist",
+    "fromstring",
+    "insert",
+    "read",
+    "reverse",
+    "tofile",
+    "tolist",
+    "tostring",
+    "write",
+];
+
 pub fn array_getattr(a: &ArrayObj, name: &str, line: u32) -> PyResult<Value> {
     match name {
         "typecode" => Ok(from_bytes(&[a.typecode])),

@@ -422,6 +422,9 @@ impl<'a> Gen<'a> {
         self.w.line(
             "pv::Callee::Builtin(name, args) => pyxidize_rt::func::call_builtin(&name, args, line),",
         );
+        self.w.line(
+            "pv::Callee::BoundBuiltin(recv, name, args) => pyx_call_method(cx, &recv, &name, args, line),",
+        );
         self.w.open("pv::Callee::Class(class, args) => {");
         self.w.line("let inst = pv::new_instance(&class);");
         self.w.open("match class.lookup(\"__init__\") {");
@@ -628,6 +631,72 @@ impl<'a> Gen<'a> {
             ExprKind::Long { text } => format!("pv::long_lit({text:?})"),
             ExprKind::Str { value } => format!("Value::str({value:?})"),
             ExprKind::NoneValue => "Value::None".to_string(),
+            ExprKind::DirScope { fixed } => {
+                let mut items: Vec<String> =
+                    fixed.iter().map(|n| format!("({n:?}, true)")).collect();
+                for (n, place, option) in &self.scope_vars {
+                    if !fixed.contains(n) {
+                        let test = if *option {
+                            format!("{place}.is_some()")
+                        } else {
+                            "true".to_string()
+                        };
+                        items.push(format!("({n:?}, {test})"));
+                    }
+                }
+                format!("pv::dir_scope(&[{}])", items.join(", "))
+            }
+            ExprKind::Eval {
+                input,
+                args,
+                names,
+                modules,
+            } => {
+                let mut lets = String::new();
+                let mut vals = Vec::new();
+                for a in args {
+                    let v = self.d_value(a);
+                    let t = self.tmp("e");
+                    lets.push_str(&format!("let {t} = {v}; "));
+                    vals.push(t);
+                }
+                let mut vars = Vec::new();
+                for (n, place, option) in self.scope_vars.iter().chain(self.global_vars.iter()) {
+                    if *option {
+                        vars.push(format!("({n:?}, {place}.clone())"));
+                    } else {
+                        vars.push(format!("({n:?}, Some({place}.clone()))"));
+                    }
+                }
+                for (n, e) in names {
+                    let v = self.d_value(e);
+                    vars.push(format!("({n:?}, Some({v}))"));
+                }
+                let mods: Vec<String> = modules.iter().map(|m| format!("{m:?}")).collect();
+                lets.push_str(&format!(
+                    "let pyx_vars: Vec<(&str, Option<Value>)> = vec![{}]; let pyx_scope = pyxidize_rt::eval::Scope {{ vars: &pyx_vars, modules: &[{}], script: SOURCE_FILE }}; ",
+                    vars.join(", "),
+                    mods.join(", ")
+                ));
+                let host = format!(
+                    "&mut |h: pyxidize_rt::eval::HostCall<'_>| match h {{ pyxidize_rt::eval::HostCall::Call(f, a) => pyx_call_value(cx, f, a, {line}), pyxidize_rt::eval::HostCall::Method(r, n, a) => pyx_call_method(cx, r, n, a, {line}), pyxidize_rt::eval::HostCall::Repr(v) => pyx_repr(cx, v, {line}).map(Value::from) }}"
+                );
+                let call = if *input {
+                    let prompt = match vals.first() {
+                        Some(p) => format!("Some(&{p})"),
+                        None => "None".to_string(),
+                    };
+                    format!("pyxidize_rt::eval::input({prompt}, &pyx_scope, {host}, {line})?")
+                } else {
+                    let arg = if vals.len() == 1 {
+                        vals[0].clone()
+                    } else {
+                        format!("Value::tuple(vec![{}])", vals.join(", "))
+                    };
+                    format!("pyxidize_rt::eval::eval_in(&{arg}, &pyx_scope, {host}, {line})?")
+                };
+                format!("{{ {lets}{call} }}")
+            }
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
                     if self.is_checked(var) {
@@ -771,6 +840,19 @@ impl<'a> Gen<'a> {
                     Builtin::Oct => format!("pv::hex_oct(&{}, 8, {line})?", vals[0]),
                     Builtin::Open => {
                         format!("pyxidize_rt::os::open(&{}, &{}, {line})?", vals[0], vals[1])
+                    }
+                    Builtin::Getattr => {
+                        format!("pv::builtin_getattr(&[{}], {line})?", vals.join(", "))
+                    }
+                    Builtin::Hasattr => {
+                        format!("pv::builtin_hasattr(&[{}], {line})?", vals.join(", "))
+                    }
+                    Builtin::Setattr => {
+                        format!("pv::builtin_setattr(&[{}], {line})?", vals.join(", "))
+                    }
+                    Builtin::Dir => format!("pv::dir(&{}, {line})?", vals[0]),
+                    Builtin::Eval | Builtin::Input => {
+                        unreachable!("eval() and input() lower to ExprKind::Eval")
                     }
                     Builtin::RawInput => match vals.first() {
                         Some(p) => format!("pyxidize_rt::os::raw_input(Some(&{p}), {line})?"),

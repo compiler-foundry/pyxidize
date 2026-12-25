@@ -1,0 +1,11 @@
+new setting: title
+new setting: margins
+new setting: columns
+skipped 'oops': unexpected EOF while parsing
+columns    6
+margins    (2, 2)
+title      'Report'
+verbose    1
+width      72
+5 settings
+methods: ['__init__', 'show']

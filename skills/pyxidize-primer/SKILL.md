@@ -4,13 +4,13 @@ description: >
   Primer for working with Pyxidize, the compiler from a restricted subset of
   Python 1.0.1 to Rust. Use when writing, checking, compiling or debugging
   Python 1.0.1 programs with Pyxidize; when reading its diagnostics (codes
-  E101-E525); when declaring Rust bindings (bindings.json); when reading its
+  E101-E533); when declaring Rust bindings (bindings.json); when reading its
   compiler events; or when changing the Pyxidize code base itself. Triggers
   on: "pyxidize", "compile Python 1.0.1 to Rust", "Python 1 to Rust",
   "pyxidize check/emit/build", an error like "error[E401]".
 license: MIT
 metadata:
-  version: 0.8.0
+  version: 0.9.0
   repository: https://github.com/compiler-foundry/pyxidize
 ---
 
@@ -24,7 +24,8 @@ long integers and `%` formatting (0.4.0), and classes, your own modules,
 `string`, `math` and `sys` (0.5.0), and `lambda`, `map`, `filter`, `reduce`, `apply`,
 `*args`, unpacking and `del` (0.6.0), and files, `sys.stdout`, `os`,
 `time`, `getopt` and `glob` (0.7.0), and `regex`, `regsub`, `struct` and
-`array` (0.8.0). Everything since 0.3.0 needs
+`array` (0.8.0), and `getattr`, `setattr`, `hasattr`, `dir`, `__dict__`,
+`eval` and `input` (0.9.0). Everything since 0.3.0 needs
 **dynamic mode**: a program that does not fit the typed rules is
 compiled with run-time checked values instead
 (`--mode auto`, the default; `--mode typed` keeps 0.2.0's strictness).

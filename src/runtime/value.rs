@@ -41,6 +41,9 @@ pub enum Value {
     /// A built-in function used as a value (0.6.0): `len`, or a built-in
     /// module's function by its qualified name, `string.upper`.
     Builtin(Rc<str>),
+    /// A built-in type's method bound to its object (0.9.0): `l.append`
+    /// or `getattr(f, 'write')` without a call.
+    BoundBuiltin(Rc<(Value, Rc<str>)>),
     /// A file object (0.7.0): `open()`, `sys.stdout`, `posix.popen()`.
     File(Rc<crate::files::FileObj>),
     /// A compiled regular expression (0.8.0): `regex.compile()`.
@@ -73,22 +76,22 @@ impl FuncObj {
 }
 
 /// Attributes in definition order.
-type Attrs = RefCell<Vec<(Rc<str>, Value)>>;
+/// A class's or an instance's attributes: a real dictionary, so that
+/// `__dict__` hands out the same object (`cl_dict`, `in_dict`).
+type Attrs = Dict;
 
 fn attr_get(attrs: &Attrs, name: &str) -> Option<Value> {
-    attrs
-        .borrow()
-        .iter()
-        .find(|(k, _)| &**k == name)
-        .map(|(_, v)| v.clone())
+    attrs.get_str(name)
 }
 
 fn attr_set(attrs: &Attrs, name: &str, value: Value) {
-    let mut a = attrs.borrow_mut();
-    match a.iter_mut().find(|(k, _)| &**k == name) {
-        Some(slot) => slot.1 = value,
-        None => a.push((Rc::from(name), value)),
-    }
+    attrs.set_str(name, value);
+}
+
+/// Names that `class_setattr` and `instance_setattr` refuse: any
+/// `__name__`-shaped name.
+fn is_special(name: &str) -> bool {
+    name.starts_with("__") && name.ends_with("__")
 }
 
 /// A class (`Objects/classobject.c`): a name, base classes and a
@@ -158,10 +161,27 @@ impl Value {
             Value::Instance(_) => "instance",
             Value::Func(_) => "function",
             Value::Method(_) => "instance method",
-            Value::Builtin(_) => "builtin_function_or_method",
+            Value::Builtin(_) | Value::BoundBuiltin(_) => "builtin_function_or_method",
             Value::File(_) => "file",
             Value::Regex(_) => "regex",
             Value::Array(_) => "array",
+        }
+    }
+
+    /// The object's address, as `repr` shows it for objects that have one.
+    pub fn address(&self) -> usize {
+        match self {
+            Value::List(l) => Rc::as_ptr(&l.0) as *const u8 as usize,
+            Value::Dict(d) => Rc::as_ptr(&d.0) as *const u8 as usize,
+            Value::Str(s) => s.as_ptr() as usize,
+            Value::Tuple(t) => t.as_ptr() as usize,
+            Value::Instance(i) => Rc::as_ptr(i) as *const u8 as usize,
+            Value::Class(c) => Rc::as_ptr(c) as *const u8 as usize,
+            Value::File(f) => Rc::as_ptr(f) as *const u8 as usize,
+            Value::Regex(r) => Rc::as_ptr(r) as *const u8 as usize,
+            Value::Array(a) => Rc::as_ptr(a) as *const u8 as usize,
+            Value::Func(f) => f.id,
+            _ => 0,
         }
     }
 
@@ -182,6 +202,7 @@ impl Value {
             | Value::Func(_)
             | Value::Method(_)
             | Value::Builtin(_)
+            | Value::BoundBuiltin(_)
             | Value::File(_)
             | Value::Regex(_) => true,
         }
@@ -819,7 +840,9 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::File(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
         Value::Regex(r) => Key::Ptr(Rc::as_ptr(r) as *const u8 as usize),
         Value::Array(_) => return Err(type_error("unhashable type", line)),
-        Value::Method(_) => return Err(type_error("unhashable type", line)),
+        Value::Method(_) | Value::BoundBuiltin(_) => {
+            return Err(type_error("unhashable type", line));
+        }
     })
 }
 
@@ -863,6 +886,42 @@ impl Dict {
             Some(&i) => Ok(inner.entries[i].1.clone()),
             None => Err(PyErr::with_value(ErrorKind::KeyError, key.clone(), line)),
         }
+    }
+
+    /// The value under a string key, for attribute lookups. Small
+    /// dictionaries are scanned, which needs no allocation.
+    pub fn get_str(&self, name: &str) -> Option<Value> {
+        let inner = self.0.borrow();
+        if inner.entries.len() <= 8 {
+            return inner.entries.iter().find_map(|(k, v)| match k {
+                Value::Str(s) if &**s == name => Some(v.clone()),
+                _ => None,
+            });
+        }
+        let i = *inner.index.get(&Key::Str(Rc::from(name)))?;
+        Some(inner.entries[i].1.clone())
+    }
+
+    /// `d[name] = value` with a string key.
+    pub fn set_str(&self, name: &str, value: Value) {
+        let mut inner = self.0.borrow_mut();
+        if let Some(e) = inner
+            .entries
+            .iter_mut()
+            .find(|(k, _)| matches!(k, Value::Str(s) if &**s == name))
+        {
+            e.1 = value;
+            return;
+        }
+        let key: Rc<str> = Rc::from(name);
+        let i = inner.entries.len();
+        inner.entries.push((Value::Str(key.clone()), value));
+        inner.index.insert(Key::Str(key), i);
+    }
+
+    /// Removes a string key; false when it was not there.
+    pub fn remove_str(&self, name: &str) -> bool {
+        self.remove(&Value::str(name), 0).is_ok()
     }
 
     /// `d[key] = value`.
@@ -1050,7 +1109,7 @@ pub fn new_class(
     let class = ClassObj {
         name: Rc::from(name),
         bases: bs,
-        attrs: RefCell::new(Vec::new()),
+        attrs: Dict::new(),
     };
     for (k, v) in attrs {
         attr_set(&class.attrs, k, v);
@@ -1063,7 +1122,7 @@ pub fn new_class(
 pub fn new_instance(class: &Rc<ClassObj>) -> Value {
     Value::Instance(Rc::new(InstanceObj {
         class: class.clone(),
-        attrs: RefCell::new(Vec::new()),
+        attrs: Dict::new(),
     }))
 }
 
@@ -1076,6 +1135,9 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
         Value::Instance(inst) => {
             if name == "__class__" {
                 return Ok(Value::Class(inst.class.clone()));
+            }
+            if name == "__dict__" {
+                return Ok(Value::Dict(inst.attrs.clone()));
             }
             if let Some(x) = attr_get(&inst.attrs, name) {
                 return Ok(x);
@@ -1091,34 +1153,147 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
             "__bases__" => Ok(Value::tuple(
                 c.bases.iter().map(|b| Value::Class(b.clone())).collect(),
             )),
+            "__dict__" => Ok(Value::Dict(c.attrs.clone())),
             _ => c.lookup(name).ok_or_else(missing),
         },
-        Value::List(_) | Value::Dict(_) => Err(missing()),
-        Value::Regex(r) => r.getattr(name, line),
-        Value::Array(a) => crate::binary::array_getattr(a, name, line),
+        Value::List(_) => builtin_method(v, LIST_METHODS, name, line),
+        Value::Dict(_) => builtin_method(v, DICT_METHODS, name, line),
+        Value::File(_) => builtin_method(v, crate::files::METHODS, name, line),
+        Value::Regex(r) => r
+            .getattr(name, line)
+            .or_else(|_| builtin_method(v, crate::regex::METHODS, name, line)),
+        Value::Array(a) => crate::binary::array_getattr(a, name, line)
+            .or_else(|_| builtin_method(v, crate::binary::ARRAY_METHODS, name, line)),
+        // `func_memberlist`: only the name is kept at run time.
+        Value::Func(f) if name == "func_name" => Ok(Value::str(&f.name)),
+        Value::Func(_) => Err(missing()),
+        // `instancemethod_memberlist`.
+        Value::Method(m) => match name {
+            "im_func" => Ok(Value::Func(m.1.clone())),
+            "im_self" => Ok(m.0.clone()),
+            "im_class" => match &m.0 {
+                Value::Instance(i) => Ok(Value::Class(i.class.clone())),
+                _ => Ok(Value::None),
+            },
+            _ => Err(missing()),
+        },
         _ => Err(type_error("attribute-less object", line)),
     }
+}
+
+/// `setattr` in `Objects/object.c` for a type without `tp_setattr`.
+fn read_only(v: &Value, line: u32) -> PyErr {
+    if matches!(
+        v,
+        Value::List(_)
+            | Value::Dict(_)
+            | Value::File(_)
+            | Value::Regex(_)
+            | Value::Array(_)
+            | Value::Func(_)
+            | Value::Method(_)
+    ) {
+        type_error("object has read-only attributes", line)
+    } else {
+        type_error("attribute-less object (assign or del)", line)
+    }
+}
+
+/// `getattr(object, name)` (`builtin_getattr`).
+pub fn builtin_getattr(args: &[Value], line: u32) -> PyResult<Value> {
+    match args {
+        [o, Value::Str(n)] => getattr(o, n, line),
+        _ => Err(type_error("bad argument list (format '(OS)')", line)),
+    }
+}
+
+/// `hasattr(object, name)`: 1 when `getattr` succeeds, whatever the error
+/// otherwise.
+pub fn builtin_hasattr(args: &[Value], line: u32) -> PyResult<Value> {
+    match args {
+        [o, Value::Str(n)] => Ok(Value::Int(getattr(o, n, line).is_ok() as i64)),
+        _ => Err(type_error("bad argument list (format '(OS)')", line)),
+    }
+}
+
+/// `setattr(object, name, value)`.
+pub fn builtin_setattr(args: &[Value], line: u32) -> PyResult<Value> {
+    match args {
+        [o, Value::Str(n), v] => {
+            setattr(o, n, v.clone(), line)?;
+            Ok(Value::None)
+        }
+        _ => Err(type_error("bad argument list (format '(OSO)')", line)),
+    }
+}
+
+/// `dir(object)`: the sorted keys of its `__dict__`.
+pub fn dir(v: &Value, line: u32) -> PyResult<Value> {
+    match getattr(v, "__dict__", line) {
+        Ok(Value::Dict(d)) => Ok(sorted_keys(&d)),
+        Ok(_) => Ok(Value::list(Vec::new())),
+        Err(_) => Err(type_error(
+            "dir() argument must have __dict__ attribute",
+            line,
+        )),
+    }
+}
+
+fn sorted_keys(d: &Dict) -> Value {
+    let keys = d.keys();
+    if let Value::List(l) = &keys {
+        l.0.borrow_mut().sort_by(compare);
+    }
+    keys
+}
+
+/// `dir()` with no argument: the names bound in the current scope, sorted
+/// (`getlocals`). `names` pairs each variable with whether it is bound.
+pub fn dir_scope(names: &[(&str, bool)]) -> Value {
+    let mut bound: Vec<&str> = names.iter().filter(|(_, b)| *b).map(|(n, _)| *n).collect();
+    bound.sort_unstable();
+    Value::list(bound.into_iter().map(Value::str).collect())
+}
+
+/// The methods of lists (`list_methods`) and dictionaries
+/// (`mapp_methods`), in their tables' order.
+pub const LIST_METHODS: &[&str] = &[
+    "append", "count", "index", "insert", "sort", "remove", "reverse",
+];
+pub const DICT_METHODS: &[&str] = &["has_key", "items", "keys", "values"];
+
+/// `findmethod`: `name` from a built-in type's method table as a bound
+/// method, or `__methods__` for the sorted table.
+fn builtin_method(v: &Value, table: &[&str], name: &str, line: u32) -> PyResult<Value> {
+    if name == "__methods__" {
+        let mut names: Vec<&str> = table.to_vec();
+        names.sort_unstable();
+        return Ok(Value::list(names.into_iter().map(Value::str).collect()));
+    }
+    if table.contains(&name) {
+        return Ok(Value::BoundBuiltin(Rc::new((v.clone(), Rc::from(name)))));
+    }
+    Err(PyErr::new(ErrorKind::AttributeError, name, line))
 }
 
 /// `object.name = value` on an instance or a class.
 pub fn setattr(v: &Value, name: &str, value: Value, line: u32) -> PyResult<()> {
     match v {
         Value::Instance(inst) => {
-            if name == "__class__" || name == "__dict__" {
+            if is_special(name) {
                 return Err(type_error("read-only special attribute", line));
             }
             attr_set(&inst.attrs, name, value);
             Ok(())
         }
         Value::Class(c) => {
-            if matches!(name, "__name__" | "__bases__" | "__dict__") {
+            if is_special(name) {
                 return Err(type_error("read-only special attribute", line));
             }
             attr_set(&c.attrs, name, value);
             Ok(())
         }
-        Value::List(_) | Value::Dict(_) => Err(PyErr::new(ErrorKind::AttributeError, name, line)),
-        _ => Err(type_error("attribute-less object", line)),
+        _ => Err(read_only(v, line)),
     }
 }
 
@@ -1131,6 +1306,8 @@ pub enum Callee {
     Class(Rc<ClassObj>, Vec<Value>),
     /// A built-in function value.
     Builtin(Rc<str>, Vec<Value>),
+    /// A built-in type's bound method: call it as `receiver.name(args)`.
+    BoundBuiltin(Value, Rc<str>, Vec<Value>),
 }
 
 /// Sorts out a call of `f` (`call_object`).
@@ -1145,6 +1322,7 @@ pub fn callee(f: &Value, args: Vec<Value>, line: u32) -> PyResult<Callee> {
         }
         Value::Class(c) => Ok(Callee::Class(c.clone(), args)),
         Value::Builtin(b) => Ok(Callee::Builtin(b.clone(), args)),
+        Value::BoundBuiltin(m) => Ok(Callee::BoundBuiltin(m.0.clone(), m.1.clone(), args)),
         _ => Err(type_error("call of non-function", line)),
     }
 }
@@ -1249,19 +1427,10 @@ pub fn delslice(
 
 /// `del object.name` on an instance or a class.
 pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
-    let remove = |attrs: &Attrs| {
-        let mut a = attrs.borrow_mut();
-        match a.iter().position(|(k, _)| &**k == name) {
-            Some(i) => {
-                a.remove(i);
-                true
-            }
-            None => false,
-        }
-    };
+    let remove = |attrs: &Attrs| attrs.remove_str(name);
     match v {
         Value::Instance(inst) => {
-            if name == "__class__" || name == "__dict__" {
+            if is_special(name) {
                 return Err(type_error("read-only special attribute", line));
             }
             if remove(&inst.attrs) {
@@ -1275,7 +1444,7 @@ pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
             }
         }
         Value::Class(c) => {
-            if matches!(name, "__name__" | "__bases__" | "__dict__") {
+            if is_special(name) {
                 return Err(type_error("read-only special attribute", line));
             }
             if remove(&c.attrs) {
@@ -1288,8 +1457,7 @@ pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
                 ))
             }
         }
-        Value::List(_) | Value::Dict(_) => Err(PyErr::new(ErrorKind::AttributeError, name, line)),
-        _ => Err(type_error("attribute-less object", line)),
+        _ => Err(read_only(v, line)),
     }
 }
 
@@ -1756,6 +1924,12 @@ impl Repr for Value {
                 format!("<built-in function {}>", b.rsplit('.').next().unwrap_or(b))
             }
             Value::Method(m) => format!("<method {}>", m.1.name),
+            Value::BoundBuiltin(m) => format!(
+                "<built-in method {} of {} object at {:x}>",
+                m.1,
+                m.0.type_name(),
+                m.0.address()
+            ),
             Value::File(f) => crate::files::repr(f),
             Value::Regex(r) => format!(
                 "<regex object at {:x}>",

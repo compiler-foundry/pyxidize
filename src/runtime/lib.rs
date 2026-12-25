@@ -14,6 +14,7 @@
 #![allow(dead_code)]
 
 pub mod binary;
+pub mod eval;
 pub mod files;
 pub mod fmt;
 pub mod func;
@@ -40,6 +41,7 @@ pub enum ErrorKind {
     KeyError,
     AttributeError,
     EOFError,
+    SyntaxError,
 }
 
 impl ErrorKind {
@@ -55,6 +57,7 @@ impl ErrorKind {
             ErrorKind::KeyError => "KeyError",
             ErrorKind::AttributeError => "AttributeError",
             ErrorKind::EOFError => "EOFError",
+            ErrorKind::SyntaxError => "SyntaxError",
         }
     }
 }
