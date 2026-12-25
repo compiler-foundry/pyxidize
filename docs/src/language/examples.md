@@ -319,7 +319,7 @@ Each of these stops with the diagnostics named, in every mode. Run
 {{#include ../../../examples/rejected/true_false.py}}
 ```
 
-### `not_python_1.py` (E201, E203, E204)
+### `not_python_1.py` (E203, E204, E205)
 
 ```python
 {{#include ../../../examples/rejected/not_python_1.py}}

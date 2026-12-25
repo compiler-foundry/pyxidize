@@ -387,7 +387,7 @@ impl<'m> Analyzer<'m> {
     fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, note: &str) {
         let mut d = Diagnostic::error(
             code,
-            format!("{construct}: valid Python 1.0.1, but outside the 0.9.0 profile"),
+            format!("{construct}: valid Python 1.0.1, but outside the 0.10.0 profile"),
             span,
         );
         if !note.is_empty() {
@@ -415,7 +415,7 @@ impl<'m> Analyzer<'m> {
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.9.0 profile"),
+                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.10.0 profile"),
                 construct,
                 code: code.to_string(),
                 location: span.into(),
@@ -616,54 +616,8 @@ impl<'m> Analyzer<'m> {
             match &stmt.kind {
                 ast::StmtKind::FuncDef(def) => self.register_function(def),
                 ast::StmtKind::ClassDef(class) => self.register_class(class),
-                ast::StmtKind::Import { names } => {
-                    for n in names {
-                        if modules::is_builtin_module(&n.id) {
-                            self.module_aliases.insert(n.id.clone());
-                        } else {
-                            self.unsupported(
-                                &format!("importing your own module `{}`", n.id),
-                                "E528",
-                                n.span,
-                                "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob, fnmatch, regex, regsub, regex_syntax, struct and array; your own modules are found next to the program",
-                            );
-                        }
-                    }
-                }
-                ast::StmtKind::FromImport { module, names } => {
-                    if !modules::is_builtin_module(&module.id) {
-                        self.unsupported(
-                            &format!("importing your own module `{}`", module.id),
-                            "E528",
-                            module.span,
-                            "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob, fnmatch, regex, regsub, regex_syntax, struct and array; your own modules are found next to the program",
-                        );
-                    } else {
-                        match names {
-                            Some(names) => {
-                                for n in names {
-                                    let q = format!("{}.{}", module.id, n.id);
-                                    if modules::member(&q).is_some() {
-                                        self.from_names.insert(n.id.clone(), q);
-                                    } else {
-                                        self.error(
-                                            "E529",
-                                            format!("module `{}` has no `{}`", module.id, n.id),
-                                            n.span,
-                                        );
-                                    }
-                                }
-                            }
-                            None => {
-                                let prefix = format!("{}.", module.id);
-                                for (q, _) in modules::MEMBERS {
-                                    if let Some(rest) = q.strip_prefix(&prefix) {
-                                        self.from_names.insert(rest.to_string(), q.to_string());
-                                    }
-                                }
-                            }
-                        }
-                    }
+                ast::StmtKind::Import { .. } | ast::StmtKind::FromImport { .. } => {
+                    self.register_import(stmt);
                 }
                 ast::StmtKind::If { .. }
                 | ast::StmtKind::While { .. }
@@ -790,19 +744,77 @@ impl<'m> Analyzer<'m> {
         });
     }
 
-    /// Why a name cannot be defined or assigned, if it cannot.
+    /// Why a name cannot be defined or assigned, if it cannot. Built-in
+    /// functions can be: a program's own `range` or `len` hides them, as in
+    /// 1.0.1 (D44).
     fn reserved_reason(&self, name: &str) -> Option<&'static str> {
         if self.module_aliases.contains(name) || self.from_names.contains_key(name) {
             return Some("it is an imported name");
         }
         if name == "None" {
             Some("`None` is the built-in None value")
-        } else if Builtin::from_name(name).is_some() {
-            Some("it is a built-in function")
         } else if self.bindings.get(name).is_some() {
             Some("it is a declared Rust binding")
         } else {
             None
+        }
+    }
+
+    /// `import m` and `from m import ...` of built-in modules: the names
+    /// become visible to the whole module. An import inside a function or
+    /// a block counts too (D43), though 1.0.1 binds it in that scope only.
+    fn register_import(&mut self, stmt: &ast::Stmt) {
+        match &stmt.kind {
+            ast::StmtKind::Import { names } => {
+                for n in names {
+                    if modules::is_builtin_module(&n.id) {
+                        self.module_aliases.insert(n.id.clone());
+                    } else {
+                        self.unsupported(
+                            &format!("importing your own module `{}`", n.id),
+                            "E528",
+                            n.span,
+                            "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob, fnmatch, regex, regsub, regex_syntax, struct and array; your own modules are found next to the program",
+                        );
+                    }
+                }
+            }
+            ast::StmtKind::FromImport { module, names } => {
+                if !modules::is_builtin_module(&module.id) {
+                    self.unsupported(
+                        &format!("importing your own module `{}`", module.id),
+                        "E528",
+                        module.span,
+                        "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob, fnmatch, regex, regsub, regex_syntax, struct and array; your own modules are found next to the program",
+                    );
+                } else {
+                    match names {
+                        Some(names) => {
+                            for n in names {
+                                let q = format!("{}.{}", module.id, n.id);
+                                if modules::member(&q).is_some() {
+                                    self.from_names.insert(n.id.clone(), q);
+                                } else {
+                                    self.error(
+                                        "E529",
+                                        format!("module `{}` has no `{}`", module.id, n.id),
+                                        n.span,
+                                    );
+                                }
+                            }
+                        }
+                        None => {
+                            let prefix = format!("{}.", module.id);
+                            for (q, _) in modules::MEMBERS {
+                                if let Some(rest) = q.strip_prefix(&prefix) {
+                                    self.from_names.insert(rest.to_string(), q.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -826,23 +838,8 @@ impl<'m> Analyzer<'m> {
                         );
                     }
                 }
-                ast::StmtKind::Import { names } => {
-                    if let Some(n) = names.first() {
-                        self.unsupported(
-                            "imports inside functions or blocks",
-                            "E528",
-                            n.span,
-                            "import at the top level of the module",
-                        );
-                    }
-                }
-                ast::StmtKind::FromImport { module, .. } => {
-                    self.unsupported(
-                        "imports inside functions or blocks",
-                        "E528",
-                        module.span,
-                        "import at the top level of the module",
-                    );
+                ast::StmtKind::Import { .. } | ast::StmtKind::FromImport { .. } => {
+                    self.register_import(stmt);
                 }
                 ast::StmtKind::ClassDef(class) => {
                     self.unsupported(
@@ -1782,6 +1779,7 @@ impl<'m> Analyzer<'m> {
                 let sym = match op {
                     ast::UnaryOp::Neg => "-",
                     ast::UnaryOp::Pos => "+",
+                    ast::UnaryOp::Invert => "~",
                 };
                 self.require(
                     operand.slot,
@@ -1865,7 +1863,11 @@ impl<'m> Analyzer<'m> {
                 let mut lowered = Vec::new();
                 for (op, operand) in rest {
                     let operand = self.lower_expr(operand, ctx);
-                    if op.is_membership() {
+                    if matches!(op, ast::CmpOp::Is | ast::CmpOp::IsNot) {
+                        if !self.dynamic {
+                            self.needs_dynamic("the `is` operator", operand.span);
+                        }
+                    } else if op.is_membership() {
                         self.not_none(&operand, "the right side of `in`");
                         self.deferred.push(Deferred::Seq {
                             seq: operand.slot,
@@ -2279,6 +2281,21 @@ impl<'m> Analyzer<'m> {
             }
             return self.mk(tir::ExprKind::BuiltinRef { name: q }, slot, span);
         }
+        if self.module_aliases.contains(id) {
+            // A built-in module used as a value (0.10.0): `if not sys:`,
+            // `type(sys)`, `getattr(string, name)`.
+            if !self.dynamic {
+                self.needs_dynamic("the built-in modules", span);
+            }
+            let slot = self.new_slot();
+            return self.mk(
+                tir::ExprKind::ModuleValue {
+                    name: id.to_string(),
+                },
+                slot,
+                span,
+            );
+        }
         if BUILTIN_EXCEPTIONS.contains(&id) {
             // 1.0.1's built-in exceptions are strings holding their names.
             let slot = self.concrete(ValueType::Str, format!("the built-in exception `{id}`"));
@@ -2602,6 +2619,18 @@ impl<'m> Analyzer<'m> {
                         args: lowered,
                         names,
                         modules,
+                    },
+                    slot,
+                    span,
+                );
+            }
+            if builtin == Builtin::Repr && arity_ok {
+                // `repr(x)` is `` `x` ``.
+                let value = lowered.into_iter().next().expect("one argument");
+                let slot = self.concrete(ValueType::Str, format!("`repr()` gives a str at {at}"));
+                return self.mk(
+                    tir::ExprKind::Repr {
+                        value: Box::new(value),
                     },
                     slot,
                     span,
@@ -3162,7 +3191,7 @@ impl<'m> Analyzer<'m> {
             });
         }
         for (i, f) in functions.iter_mut().enumerate() {
-            let fname = f.name.clone();
+            let fname = f.qual_name.clone();
             let params = self.funcs[i].params.clone();
             f.params = params
                 .iter()

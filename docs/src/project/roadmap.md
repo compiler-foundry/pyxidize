@@ -120,11 +120,17 @@ Released on 2026-12-25.
 
 ## 0.10.0: conformance and speed
 
+Released on 2026-12-25. 1.0.1's regression tests run on every build, and 3 of
+the 6 pass (see [conformance](conformance.md)).
+
 - Run Python 1.0.1's own `Lib/test` suite and the `Demo/` scripts through
   Pyxidize, and publish the pass rate with each release from then on.
 - Compile values to plain Rust types (`i64`, `f64`, `String`, `Vec`)
   wherever the compiler can prove the type, so typed code runs at Rust
-  speed while the rest stays dynamic.
+  speed while the rest stays dynamic. Done for ints and floats in
+  dynamic programs (D48); typed programs already use all four.
+- Added on the maintainer's choice: operator methods such as `__add__`,
+  `__cmp__`, `__len__` and `__getitem__` (D47).
 
 ## After 0.10.0
 

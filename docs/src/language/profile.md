@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.9`, the profile of 0.9.0.
+`pyxidize-0.10`, the profile of 0.10.0.
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -41,10 +41,10 @@ Pyxidize follows 1.0.1.
 - **[1.0.1]** Blank lines and comment-only lines are ignored. Inside `()`,
   line breaks and indentation are ignored. A backslash at the end of a line
   joins it with the next.
-- **[1.0.1]** String literals use single quotes only. Escapes: `\\ \' \" \b
+- **[1.0.1]** String literals use single or double quotes, with the same
+  meaning (D41). Escapes: `\\ \' \" \b
   \f \t \n \r \v \a`, octal `\ooo`, hex `\xhh…` (all following hex digits are
   read; the value is truncated to a byte). Unknown escapes keep the backslash.
-  Double-quoted strings are rejected (`E201`).
 - **[1.0.1]** Integer literals: decimal, octal with a leading `0`, hex with
   `0x`.
 - **[profile]** Integers must fit in a signed 64-bit integer (`E106`). Python
@@ -364,8 +364,9 @@ rules do.
   with its name at run time, instead of the compile-time `E310` of typed
   mode.
 - **[profile]** The program is compiled in one mode as a whole: when any part
-  needs dynamic mode, every value of the program is a `Value`. Using plain
-  Rust types for the parts that could be typed is the 0.10.0 roadmap item.
+  needs dynamic mode, every value of the program is a `Value`, except
+  local variables that only ever hold ints or floats, which are plain
+  Rust numbers since 0.10.0 (D48).
 
 ## Exceptions and numbers (0.4.0)
 
@@ -477,10 +478,9 @@ program's own modules, which the compiler links before choosing a mode.
 - **[1.0.1]** Functions are values: they can be stored, passed and called
   (`f = obj.method`, `twice(inc, 5)`). Calling something that is not a
   function, a method or a class is `TypeError: call of non-function`.
-- **[profile]** Special methods other than `__init__` and `__repr__`
-  (`__cmp__`, `__len__`, `__getitem__`, the number methods) and `__del__`
-  are not called yet. Since 0.6.0 the result of an expression can be
-  called (`ops[0](1)`).
+- **[profile]** `__del__` is not called. Since 0.10.0 the other special
+  methods are (see [operator methods](#operator-methods)); since 0.6.0 the
+  result of an expression can be called (`ops[0](1)`).
 
 ### The program's own modules
 
@@ -762,7 +762,7 @@ These compile in dynamic mode; in typed mode each is `E410`.
   read-only on instances and classes: `p.__foo__ = 1`,
   `C.__init__ = f` and `del p.__dict__` raise
   `TypeError: read-only special attribute`. A class body still defines
-  `__init__` and `__repr__`.
+  `__init__`, `__repr__` and the other special methods.
 - **[1.0.1]** `dir(object)` gives the sorted keys of its `__dict__`;
   for an object without one it is
   `TypeError: dir() argument must have __dict__ attribute`. `dir()` with
@@ -796,18 +796,116 @@ These compile in dynamic mode; in typed mode each is `E410`.
   inside the runtime, which knows the same expressions as the compiler:
   numbers, strings, tuples, lists, dictionaries, backquotes, arithmetic,
   comparisons, `in`, `not`, `and`, `or`, indexing, slicing, attributes and
-  calls. What the profile leaves out, `is`, the bitwise operators and
-  `lambda`, is a `SyntaxError` that names it, such as
-  `the \`is\` operator is outside the 0.9.0 profile`.
+  calls (since 0.10.0 also `is` and the bitwise operators). A `lambda` in
+  the string is a `SyntaxError` that names it:
+  `lambda in eval() is outside the 0.10.0 profile`.
 - **[profile]** D39: `exec` (`E512`), `execfile()` and `compile()`
   (`E533`) are rejected at compile time: running statements from a string
   would need the whole compiler inside every binary. `eval` and `input`
   can only be called, not used as values (`E524`).
 
-## Not in 0.9.0
+## What 1.0.1's own tests need (0.10.0)
 
-`exec`, `execfile` and `compile`, keyword arguments, bitwise operators and
-shifts, `is`, special methods other than `__init__` and `__repr__`, the
-built-ins `max`, `min`, `cmp`, `repr`, `type` and `xrange`, process control
-in `os`, and the rest of the standard library. The
-[roadmap](../project/roadmap.md) says when each arrives.
+Running 1.0.1's regression tests (see
+[conformance](../project/conformance.md)) showed what common programs use.
+These compile in dynamic mode, except the bitwise operators on ints, which
+compile in typed mode too.
+
+- **[1.0.1]** `is` and `is not`. **[profile]** D42: lists, dictionaries,
+  instances, classes, files and other mutable objects are the same object
+  only if they are one object; None, numbers, strings and tuples are
+  compared by type and value, which is what 1.0.1 shows for the values a
+  program usually compares (`x is None`, `type(a) is type(b)`).
+- **[1.0.1]** The bitwise operators `|`, `^`, `&`, `<<`, `>>` and `~` on
+  ints and long ints, with 1.0.1's precedence (`|` lowest, then `^`, `&`
+  and the shifts, all above comparisons and below `+`). Long ints behave
+  as two's complement. `<<` on an int does not check for overflow, as in
+  1.0.1; a shift by 64 or more gives 0 (or -1 for `>>` of a negative int),
+  and a negative count is `ValueError: negative shift count`. Floats and
+  other values are `TypeError: bad operand type(s) for |`.
+- **[1.0.1]** Double-quoted strings, read like single-quoted ones (D41, a
+  correction: earlier releases rejected them). Floats may start with a
+  dot: `.5`, `.3e14`.
+- **[1.0.1]** `type(x)` gives a type object, which prints as
+  `<type 'int'>` and compares equal to another of the same type. `cmp(a,
+  b)` gives -1, 0 or 1; `min` and `max` take one sequence or several
+  arguments; `repr(x)` is `` `x` ``; `hash(x)` uses 1.0.1's own hash
+  functions for numbers, strings and tuples; `id(x)` is a number unique to
+  a live object; `coerce(a, b)` converts two numbers to one kind.
+  **[profile]** D46: `xrange` gives a list, like `range`.
+- **[1.0.1]** A built-in module is a value: `if sys:`, `type(sys)`,
+  `getattr(string, 'upper')`, `m = string` then `m.lower(s)`. It prints as
+  `<module 'string'>`.
+- **[1.0.1]** `sys.path` is a list (the directories of `PYTHONPATH`, then
+  `.`) and `sys.modules` a dictionary. **[profile]** D45: compiled programs
+  load no modules at run time, so `sys.modules` starts empty.
+- **[1.0.1]** `import` and `from ... import` can appear inside functions
+  and blocks. **[profile]** D43: the imported names are seen by the whole
+  module, and a module of the program's own runs when the importing module
+  starts, not when the statement is reached.
+- **[1.0.1]** A program's own function, variable or parameter can have the
+  name of a built-in, such as `range`, `len` or `min`; it hides the
+  built-in (D44).
+- **[profile]** `pyxidize check`, `emit` and `build` take `--path DIR` to
+  look for imported modules in more directories, such as 1.0.1's own `Lib`.
+
+### Operator methods
+
+In a program with classes, operators, truth tests, indexing and some
+built-ins call an instance's special methods, as 1.0.1's `classobject.c`
+and `ceval.c` do (D47).
+
+- **[1.0.1]** `a + b` with an instance on the left calls `a.__add__(b)`,
+  and `a * b` calls `a.__mul__(b)`, with `b` as it is. `n * a`, with a
+  number on the left, also calls `a.__mul__(n)`.
+- **[1.0.1]** The other binary operators (`-`, `/`, `%`, `divmod`, `pow`,
+  `&`, `|`, `^`, `<<`, `>>`) first coerce: the left operand's `__coerce__`,
+  or else the right one's, must give a pair of the same type, and the
+  method is looked up on that pair's first value (`__sub__`, `__div__`,
+  `__mod__`, `__divmod__`, `__pow__`, `__and__`, `__or__`, `__xor__`,
+  `__lshift__`, `__rshift__`). With no `__coerce__` the error is
+  `TypeError: number coercion failed`. `5 - a` coerces too, so it calls
+  the pair's `__sub__`.
+- **[1.0.1]** `-a`, `+a`, `abs(a)` and `~a` call `__neg__`, `__pos__`,
+  `__abs__` and `__invert__`; `int`, `long`, `float`, `hex` and `oct`
+  call `__int__`, `__long__`, `__float__`, `__hex__` and `__oct__`.
+- **[1.0.1]** Comparisons, `cmp`, `min`, `max`, `in` and `list.sort()`
+  call `__cmp__` when both values are instances; its result's sign decides
+  (an error or a result that is not an int counts as equal). An instance
+  and a number are coerced first. Without `__cmp__`, instances compare by
+  address; an instance and a value of another type compare by type name.
+- **[1.0.1]** Truth tests (`if`, `while`, `not`, `and`, `or`) call
+  `__nonzero__`, or else `__len__`; an instance with neither is true.
+- **[1.0.1]** `len(a)` calls `__len__`, which must give an int that is not
+  negative. `a[i]`, `a[i] = v` and `del a[i]` call `__getitem__`,
+  `__setitem__` and `__delitem__`. `a[i:j]` and slice assignment and
+  deletion call `__getslice__`, `__setslice__` and `__delslice__` with
+  ints: a missing bound is 0 or `len(a)`, and a negative one has
+  `len(a)` added.
+- **[1.0.1]** `for x in a` calls `__getitem__(0)`, `__getitem__(1)` and so
+  on until it raises `IndexError`; `x in a` does the same and compares
+  each item with `x`.
+- **[1.0.1]** `hash(a)` and dictionary keys call `__hash__`; an instance
+  whose class has `__cmp__` but no `__hash__` is `TypeError: unhashable
+  instance`, and one with neither hashes by address.
+- **[1.0.1]** A method that the operation needs and the class lacks is
+  `AttributeError` with the method's name.
+
+### Speed
+
+**[profile]** D48: in a program compiled in dynamic mode, a local
+variable that only ever holds ints (or only floats) and is always
+assigned before it is read is compiled to a Rust `i64` (or `f64`), with
+the same overflow and division checks as before. Nothing a program can
+observe changes; integer and float loops run several times faster
+(about 4 times on an integer benchmark and about 20 times on a float
+loop). Programs that need no dynamic features still compile entirely to
+plain Rust types, as since 0.1.0.
+
+## Not in 0.10.0
+
+`exec`, `execfile` and `compile`, keyword arguments, `__del__`, assigning to a name that is also a function, `reload`,
+module attributes other than `sys.stdin`, `sys.stdout` and `sys.stderr`
+set by the program, process control in `os`, and the C modules of 1.0.1's
+standard library. The [roadmap](../project/roadmap.md) says when each
+arrives.

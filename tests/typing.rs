@@ -165,9 +165,10 @@ fn calls_before_def_are_rejected_at_module_level() {
 
 #[test]
 fn reserved_names() {
-    assert_code("len = 3\n", "E305");
+    // D44: a program's own names hide the built-ins, as in 1.0.1.
+    ok("len = 3\nprint len\n");
+    ok("def len(x):\n    return 1\nprint len('abc')\n");
     assert_code("def f():\n    return 1\nf = 2\n", "E305");
-    assert_code("def len(x):\n    return 1\n", "E302");
     assert_code("def f():\n    return 1\ndef f():\n    return 2\n", "E301");
     assert_code("def f(a, a):\n    return a\n", "E303");
 }

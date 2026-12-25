@@ -92,6 +92,8 @@ pub const MEMBERS: &[(&str, Member)] = &[
     ("math.e", Member::Const),
     ("sys.exit", Member::Func(0, 1)),
     ("sys.argv", Member::Const),
+    ("sys.path", Member::Const),
+    ("sys.modules", Member::Const),
     ("sys.stdin", Member::Const),
     ("sys.stdout", Member::Const),
     ("sys.stderr", Member::Const),

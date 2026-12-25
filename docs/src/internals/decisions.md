@@ -267,6 +267,7 @@ instances (`__cmp__`, `__len__`, `__getitem__`, the number methods,
 most: `__init__` on instantiation and `__repr__` for printing (also inside
 containers). Instances compare and hash by address, as 1.0.1 does for
 classes without `__cmp__`. The others are listed as not yet supported.
+(0.10.0 adds them; see D47.)
 
 ## D33. A `lambda` is a function of its own; built-ins are values
 
@@ -373,6 +374,97 @@ that dictionary out as `__dict__`, so a key set through it is an
 attribute. They are now a dictionary too; lookups of a few attributes
 still scan it without hashing. Every `__name__`-shaped attribute is
 read-only, as in `classobject.c`.
+
+## D41. Double-quoted strings are accepted (correction)
+
+Decided 2026-12-25, for 0.10.0. Since 0.1.0 the lexer rejected `"..."`
+with `E201`, on the belief that 1.0.1 had single quotes only. Running
+1.0.1's own `Lib/test/test_grammar.py` showed otherwise: `Parser/tokenizer.c`
+reads double-quoted strings exactly like single-quoted ones, and
+`parsestr` in `Python/compile.c` accepts either quote. Both are now
+accepted, in compiled code and in `eval`, and `E201` is retired.
+Representations pick their quotes as 1.0.1's `string_repr` does: single,
+unless the string holds a single quote and no double quote.
+
+## D42. `is` compares mutable objects by identity, values by value
+
+Decided 2026-12-25, for 0.10.0. In 1.0.1, `is` compares object addresses.
+Lists, dictionaries, instances, classes, files, arrays and regex objects
+are shared objects here too, so they compare by address. None, numbers,
+strings and tuples are values in Pyxidize's runtime, often made fresh
+where 1.0.1 shared one object (small ints, the constants of one function),
+so they compare by type and value. For the comparisons programs make in
+practice, `x is None`, `type(a) is type(b)` and `a is b` on objects, the
+results are 1.0.1's; `1000 is 1000` gives 1 where 1.0.1 might give 0.
+
+## D43. Imports inside functions and blocks are seen module-wide
+
+Decided 2026-12-25, for 0.10.0. 1.0.1 binds an import inside a function to
+that function's locals, and runs a module's code when the statement is
+first reached. Pyxidize resolves modules at compile time: an import of a
+built-in module anywhere makes its name usable in the whole module, and an
+import of one of the program's own modules inside a function or block is
+moved to the top of the importing module, so its code runs when that
+module starts. 1.0.1's regression tests and Demo scripts import this way
+(`test_support.unload` imports `sys` inside a function).
+
+## D44. A program's own names hide the built-ins
+
+Decided 2026-12-25, for 0.10.0. Built-in functions were reserved names
+(`E302`, `E305`). In 1.0.1 they are ordinary names looked up last, and
+programs define their own `range` or take a parameter named `len`. A
+function, variable or parameter of the program now hides the built-in of
+that name, wherever the program's name is visible.
+
+## D45. `sys.modules` starts empty
+
+Decided 2026-12-25, for 0.10.0. A compiled program's modules are part of
+the binary, not objects loaded at run time, so `sys.modules` is an empty
+dictionary that a program can still change. `sys.path` lists the
+directories of `PYTHONPATH`, then `.`, and is not used to load anything.
+
+## D46. `xrange` gives a list
+
+Decided 2026-12-25, for 0.10.0. 1.0.1's `xrange` makes a range object that
+computes its items when asked. Pyxidize gives the same list as `range`:
+loops, indexing and `len` behave the same, and only `type()` and printing
+the object differ.
+
+## D47. Operator methods are hooks in programs with classes
+
+Decided 2026-12-25, for 0.10.0, on the maintainer's choice of operator
+methods before speed. A program with a class compiles every operator,
+truth test, index, slice, `for` loop over a sequence, comparison and the
+number and sequence built-ins to calls into the runtime's `instances`
+module, which looks for an instance among the operands and calls its
+special method through the program, following `classobject.c` and
+`ceval.c` (no coercion for `+` and `*`, `__coerce__` for the rest,
+`__cmp__` for ordering, `__len__` and `__getitem__` for sequences). With no
+instance among the operands it does what the plain operation does. A
+program with no classes compiles exactly as before, so it pays nothing.
+`__del__` is not called: a compiled program frees objects when their last
+reference goes, but 1.0.1's order and timing of `__del__` are not kept.
+
+## D48. Number variables in dynamic code are Rust numbers
+
+Decided 2026-12-25, for 0.10.0 (speed). In dynamic mode every value was a
+`Value`, so `i = i + 1` built and matched an enum on every step. Now a
+local variable that is always assigned before it is read, and that is
+only ever bound by assigning an int expression (an int literal, another
+such variable, `+ - * / %` or unary `-` and `+` of them) or by being the
+counter of a `for` over `range`, is a Rust `i64`; one bound only by float
+expressions is an `f64`. A variable that holds both kinds, or anything
+else, stays a `Value`. Arithmetic on these expressions calls the same
+checked functions as the runtime (`OverflowError: integer addition`,
+`ZeroDivisionError: float division`), an int mixed with a float is
+converted as 1.0.1 converts it, and comparisons of two numbers compare
+the numbers. The value is boxed again only where it leaves (printing,
+calls, containers), so behaviour is unchanged. Parameters stay `Value`,
+because a caller may pass anything. The runtime also got int fast paths
+for arithmetic, comparisons and list indexing, and borrowed variables
+are no longer copied. On a benchmark of integer loops, recursion and a
+list sieve, dynamic code went from 1.09 s to 0.26 s; a float loop went
+from 0.85 s to 0.04 s.
 
 ## Open questions for the maintainer
 

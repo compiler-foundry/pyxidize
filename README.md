@@ -93,9 +93,28 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
+## New in 0.10.0
+
+0.10.0 adds conformance and speed:
+
+- **1.0.1's own regression tests** run through Pyxidize on every build;
+  3 of the 6 print exactly what 1.0.1 printed (the others use `exec` or
+  `execfile`).
+- **What they needed:** `is`, the bitwise operators, double-quoted strings
+  (1.0.1 does have them), `type`, `cmp`, `min`, `max`, `repr`, `hash`,
+  modules as values, imports inside functions and built-in names a
+  program can reuse.
+- **Operator methods:** instances with `__add__`, `__cmp__`, `__len__`,
+  `__getitem__`, `__coerce__` and the rest work with operators,
+  comparisons, indexing, `for` loops and the built-ins, so 1.0.1's
+  `Demo/classes` (complex numbers, rationals, vectors) run.
+- **Speed:** in dynamic programs, variables that only hold ints or floats
+  become plain Rust numbers, with the same overflow and division checks.
+  Integer loops run about 4 times faster and float loops about 20 times.
+
 ## New in 0.9.0
 
-0.9.0 adds dynamic features:
+0.9.0 added dynamic features:
 
 - **Attributes by name:** `getattr`, `setattr`, `hasattr`, `dir` and
   `__dict__`, and methods of lists, dictionaries and files as values.
@@ -315,7 +334,7 @@ script:
   `setattr()`, `hasattr()`, `dir()` and `__dict__`, plus `eval()` and
   `input()` through a small expression evaluator in the binary; `exec` and
   `execfile()` are refused at compile time.
-- **0.10.0, conformance and speed:** run 1.0.1's own `Lib/test` suite and
+- **0.10.0, conformance and speed (released 2026-12-25):** run 1.0.1's own `Lib/test` suite and
   `Demo/` scripts and publish the pass rate, then compile values to plain
   Rust types wherever the compiler can prove them.
 

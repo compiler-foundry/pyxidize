@@ -281,6 +281,118 @@ impl Long {
         Long::from_parts(self.neg != other.neg, mul_mag(&self.mag, &other.mag))
     }
 
+    /// `long_hash` over 1.0.1's 15-bit digits, with its "32-bit circular
+    /// shift" as it behaves on a 64-bit machine.
+    pub fn hash_1_0_1(&self) -> i64 {
+        let mut digits = Vec::new();
+        let mut m = self.abs();
+        let base = Long::from_i64(1 << 15);
+        while !m.is_zero() {
+            let (q, r) = m.divmod(&base).expect("non-zero base");
+            digits.push(r.to_i64().unwrap_or(0));
+            m = q;
+        }
+        let mut x: i64 = 0;
+        for &d in digits.iter().rev() {
+            x = ((x << 15) & !0x7fff) | ((x >> 17) & 0x7fff);
+            x = x.wrapping_add(d);
+        }
+        if self.neg { x.wrapping_neg() } else { x }
+    }
+
+    /// `~self`: `-(self + 1)` (`long_invert`).
+    pub fn invert(&self) -> Long {
+        self.add(&Long::from_i64(1)).neg()
+    }
+
+    /// `self << n` (`long_lshift`).
+    pub fn shl(&self, n: u64) -> Long {
+        let words = (n / 32) as usize;
+        let bits = (n % 32) as u32;
+        let mut mag = vec![0u32; words];
+        let mut carry = 0u32;
+        for &d in &self.mag {
+            if bits == 0 {
+                mag.push(d);
+            } else {
+                mag.push((d << bits) | carry);
+                carry = d >> (32 - bits);
+            }
+        }
+        if carry != 0 {
+            mag.push(carry);
+        }
+        Long::from_parts(self.neg, mag)
+    }
+
+    /// `self >> n`, rounding towards minus infinity (`long_rshift`).
+    pub fn shr(&self, n: u64) -> Long {
+        if self.neg {
+            return self.invert().shr(n).invert();
+        }
+        let words = (n / 32) as usize;
+        if words >= self.mag.len() {
+            return Long::zero();
+        }
+        let bits = (n % 32) as u32;
+        let src = &self.mag[words..];
+        let mut mag = Vec::with_capacity(src.len());
+        for i in 0..src.len() {
+            let lo = src[i] >> bits;
+            let hi = if bits == 0 {
+                0
+            } else {
+                src.get(i + 1).map_or(0, |&h| h << (32 - bits))
+            };
+            mag.push(lo | hi);
+        }
+        Long::from_parts(false, mag)
+    }
+
+    /// Two's complement words of `self`, `len` of them.
+    fn twos(&self, len: usize) -> Vec<u32> {
+        let mut w: Vec<u32> = (0..len).map(|i| *self.mag.get(i).unwrap_or(&0)).collect();
+        if self.neg {
+            let mut carry = 1u64;
+            for x in w.iter_mut() {
+                let v = u64::from(!*x) + carry;
+                *x = v as u32;
+                carry = v >> 32;
+            }
+        }
+        w
+    }
+
+    fn from_twos(mut w: Vec<u32>) -> Long {
+        let neg = w.last().is_some_and(|&x| x & 0x8000_0000 != 0);
+        if neg {
+            let mut carry = 1u64;
+            for x in w.iter_mut() {
+                let v = u64::from(!*x) + carry;
+                *x = v as u32;
+                carry = v >> 32;
+            }
+        }
+        Long::from_parts(neg, w)
+    }
+
+    /// `&`, `|` and `^` on two's complement values (`long_bitwise`).
+    pub fn bitwise(&self, other: &Long, op: u8) -> Long {
+        let len = self.mag.len().max(other.mag.len()) + 1;
+        let a = self.twos(len);
+        let b = other.twos(len);
+        let w = a
+            .iter()
+            .zip(b.iter())
+            .map(|(x, y)| match op {
+                b'&' => x & y,
+                b'|' => x | y,
+                _ => x ^ y,
+            })
+            .collect();
+        Long::from_twos(w)
+    }
+
     /// Floor division and remainder, as 1.0.1's `l_divmod`: the remainder
     /// takes the sign of the divisor. `None` when dividing by zero.
     pub fn divmod(&self, other: &Long) -> Option<(Long, Long)> {

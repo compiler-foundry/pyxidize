@@ -12,7 +12,7 @@
 
 # The language
 
-- [The 0.1.0 language profile](language/profile.md)
+- [The language profile](language/profile.md)
 - [Examples](language/examples.md)
 - [Diagnostics](language/diagnostics.md)
 
@@ -26,6 +26,7 @@
 # Project
 
 - [Roadmap](project/roadmap.md)
+- [Conformance](project/conformance.md)
 - [Agent skill](project/agent-skill.md)
 - [Contributing](project/contributing.md)
 - [Changelog](project/changelog.md)

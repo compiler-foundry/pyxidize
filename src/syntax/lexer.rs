@@ -7,7 +7,7 @@
 //! - blank and comment-only lines produce no tokens;
 //! - inside `()`, `[]` and `{}` line breaks and indentation are ignored;
 //! - a backslash at the end of a line joins it with the next;
-//! - string literals use single quotes only.
+//! - string literals use single or double quotes, with the same escapes.
 //!
 //! The vi `tabsize` comment override of the original is not supported.
 
@@ -132,17 +132,11 @@ impl Lexer<'_> {
                 }
                 c if c.is_ascii_alphabetic() || c == b'_' => self.name(),
                 c if c.is_ascii_digit() => self.number(),
+                // `.5`: tokenizer.c reads a fraction after a lone dot.
+                b'.' if self.peek_at(1).is_some_and(|d| d.is_ascii_digit()) => self.number(),
                 b'\'' => self.string(b'\''),
-                b'"' => {
-                    self.string(b'"');
-                    let end = self.pos;
-                    self.error(
-                        "E201",
-                        "double-quoted strings are not Python 1.0.1 syntax; use single quotes",
-                        start,
-                        end,
-                    );
-                }
+                // `Parser/tokenizer.c` reads "..." exactly like '...' (D41).
+                b'"' => self.string(b'"'),
                 _ => self.operator(),
             }
         }
@@ -547,9 +541,8 @@ mod tests {
     }
 
     #[test]
-    fn double_quotes_rejected() {
-        let src = SourceFile::new("t.py", "print \"hi\"\n");
-        let (_, diags) = tokenize(&src);
-        assert!(diags.contains_code("E201"));
+    fn double_quotes_like_single_quotes() {
+        assert_eq!(kinds("\"it's\"")[0], TokenKind::Str("it's".into()));
+        assert_eq!(kinds(r#""a\"b\n""#)[0], TokenKind::Str("a\"b\n".into()));
     }
 }

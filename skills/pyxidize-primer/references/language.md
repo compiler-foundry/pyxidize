@@ -1,4 +1,4 @@
-# Language (0.9.0 profile, `pyxidize-0.9`)
+# Language (0.10.0 profile, `pyxidize-0.10`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -6,7 +6,7 @@ ASCII strings.
 ## Accepted
 
 - Literals: decimal, octal (`017`), hex (`0x1F`) ints within 64 bits;
-  single-quoted strings with C-style escapes; any byte (0.2.0).
+  single- or double-quoted strings with C-style escapes; any byte (0.2.0).
 - Statements: assignment (`a = b = 1`; items and slices of lists in 0.2.0),
   `print a, b` (trailing comma keeps the line open), `if`/`elif`/`else`,
   `while`/`else`, `for x in seq:`/`else` (0.2.0), `break`, `continue`,
@@ -82,7 +82,16 @@ ASCII strings.
 
 - `class C(Base):` at module top level: `def` methods, `x = value` class
   attributes. `__init__` on `C(args)`, `__repr__` for print/backquotes.
-  `obj.x`, `obj.x = v`, `C.method(obj, ...)`. Other special methods: not yet.
+  `obj.x`, `obj.x = v`, `C.method(obj, ...)`. Since 0.10.0 operators,
+  comparisons, truth, `len`, indexing, slices, `for`, `in`, `hash`,
+  `min`/`max`/`cmp`/`sort` and number built-ins call `__add__`, `__mul__`
+  (no coercion), `__coerce__` then `__sub__` etc., `__cmp__`, `__nonzero__`,
+  `__len__`, `__getitem__`, `__getslice__`, `__hash__`, `__neg__` ... as
+  1.0.1 does (D47). `__del__` is never called.
+- Speed (0.10.0, D48): in dynamic mode, definitely-assigned locals bound
+  only to int (or only float) expressions or range counters compile to
+  i64 (f64) with the same checks. Keep a variable to one number kind in a
+  hot loop to get this; parameters stay boxed.
 - Functions are values in dynamic mode (`f = obj.m; f()`); since 0.6.0
   any expression can be called (`ops[0](1)`).
 - `import m` / `from m import f` loads `m.py` next to the program (top level
@@ -149,9 +158,18 @@ ASCII strings.
   operators and `lambda` inside the string are `SyntaxError`s too.
 - `eval`/`input` can only be called (`E524` as values).
 
-## Rejected in 0.9.0
+## Added in 0.10.0
 
-`exec` (`E512`), `execfile()` and `compile()` (`E533`), `access`, `is`,
-bitwise operators, nested or conditional `def`,
-`**` (1.0.1 has none; use `pow`). Not yet: `max`, `min`, `cmp`, `repr`,
-`xrange`.
+- `is`, `is not`; `| ^ & << >> ~` on ints and longs; `"double quotes"`;
+  `.5` floats.
+- `type(x)` (`<type 'int'>`), `cmp`, `min`, `max`, `repr`, `xrange` (a
+  list), `hash`, `id`, `coerce`; modules as values (`if sys:`,
+  `getattr(string, 'upper')`); `sys.path`, `sys.modules`.
+- `import` inside functions and blocks; your own `range`, `len` or `min`
+  hide the built-ins; `--path DIR` for more module directories.
+
+## Rejected in 0.10.0
+
+`exec` (`E512`), `execfile()` and `compile()` (`E533`), `access`, nested
+or conditional `def`, `**` (1.0.1 has none; use `pow`), `reload`.
+`__del__` is never called.

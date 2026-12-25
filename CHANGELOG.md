@@ -3,6 +3,35 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 0.10.0 (2026-12-25)
+
+Conformance and speed. Profile `pyxidize-0.10`.
+
+- Python 1.0.1's regression tests, vendored under `conformance/`, run in
+  `tests/conformance.rs`: `test_opcodes`, `test_operations` and
+  `test_types` print exactly `testall.out`'s lines.
+- `is` and `is not` (D42); `|`, `^`, `&`, `<<`, `>>` and `~` on ints and
+  long ints, in typed and dynamic mode.
+- Double-quoted strings, which 1.0.1 accepts (D41, a correction; `E201`
+  retired), and floats that start with a dot.
+- `type` and type objects, `cmp`, `min`, `max`, `repr`, `xrange` (a list,
+  D46), `hash` (1.0.1's functions), `id` and `coerce`.
+- Built-in modules as values; `sys.path` and `sys.modules` (D45).
+- Imports inside functions and blocks (D43); a program's own names hide
+  the built-ins (D44).
+- Operator methods (D47): operators, comparisons, truth tests, indexing,
+  slices, `for` loops, `in`, `len`, `hash`, `min`, `max`, `cmp`,
+  `list.sort()` and the number built-ins call an instance's special
+  methods (`__add__`, `__coerce__`, `__cmp__`, `__len__`, `__getitem__`,
+  `__nonzero__` and the rest), as 1.0.1 does. 1.0.1's `Demo/classes` run.
+- Speed (D48): in dynamic programs, locals that only ever hold ints or
+  floats are Rust `i64` or `f64`, with the same checks; the runtime has
+  fast paths for int arithmetic, comparisons and list indexing, and
+  borrowed variables are no longer copied. About 4 times faster on an
+  integer benchmark and about 20 times on a float loop.
+- `--path DIR` to find imported modules in more directories.
+- Fixed: a method that assigned one of its parameters did not build.
+
 ## 0.9.0 (2026-12-25)
 
 Dynamic features. Profile `pyxidize-0.9`.

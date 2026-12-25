@@ -19,6 +19,8 @@ const WHITESPACE: &str = "\t\n\x0b\x0c\r ";
 
 thread_local! {
     static ARGV: RefCell<Option<Value>> = const { RefCell::new(None) };
+    static PATH: RefCell<Option<Value>> = const { RefCell::new(None) };
+    static SYS_MODULES: RefCell<Option<Value>> = const { RefCell::new(None) };
 }
 
 /// A module constant. `script` is the program's file name, which is
@@ -44,6 +46,30 @@ pub fn attr(name: &str, script: &str) -> Value {
         "sys.stdin" => crate::files::sys_file(0),
         "sys.stdout" => crate::files::sys_file(1),
         "sys.stderr" => crate::files::sys_file(2),
+        // The module search path: `PYTHONPATH`'s directories, then the
+        // current one. A compiled program loads no modules from it, but
+        // programs read and change it.
+        "sys.path" => PATH.with(|p| {
+            p.borrow_mut()
+                .get_or_insert_with(|| {
+                    let mut items: Vec<Value> = std::env::var("PYTHONPATH")
+                        .unwrap_or_default()
+                        .split(':')
+                        .filter(|s| !s.is_empty())
+                        .map(Value::str)
+                        .collect();
+                    items.push(Value::str("."));
+                    Value::list(items)
+                })
+                .clone()
+        }),
+        // Loaded modules are compiled in, not objects, so the dictionary
+        // starts empty; programs can still add and delete keys (D45).
+        "sys.modules" => SYS_MODULES.with(|m| {
+            m.borrow_mut()
+                .get_or_insert_with(|| Value::Dict(crate::value::Dict::new()))
+                .clone()
+        }),
         "sys.argv" => ARGV.with(|a| {
             a.borrow_mut()
                 .get_or_insert_with(|| {

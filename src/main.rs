@@ -11,7 +11,7 @@ use pyxidize::host::{BuildProfile, CargoBuildHost, FsProjectWriter, ProjectSink,
 use pyxidize::{GenOptions, SourceFile};
 
 const USAGE: &str = "\
-pyxidize 0.9.0: compile a restricted subset of Python 1.0.1 to Rust
+pyxidize 0.10.0: compile a restricted subset of Python 1.0.1 to Rust
 
 USAGE:
     pyxidize check SOURCE [OPTIONS]
@@ -31,6 +31,8 @@ OPTIONS:
     --events FILE      Write compiler decisions as JSON Lines to FILE (`-` for
                        standard output). An existing FILE is never overwritten.
     --package NAME     Cargo package and binary name (default: from SOURCE)
+    --path DIR         Also look for imported modules in DIR (after SOURCE's own
+                       directory); may be given more than once, like PYTHONPATH
     --mode MODE        auto (default): typed when every name has one type, else
                        dynamic; typed: type problems are errors; dynamic: every
                        value is checked at run time
@@ -50,6 +52,7 @@ struct Args {
     bindings: Option<PathBuf>,
     events: Option<String>,
     package: Option<String>,
+    path: Vec<PathBuf>,
     debug: bool,
     mode: pyxidize::semantics::Mode,
 }
@@ -96,6 +99,7 @@ fn parse_args(argv: Vec<String>) -> Result<Args, CliError> {
             "--bindings" => args.bindings = Some(PathBuf::from(value("--bindings")?)),
             "--events" => args.events = Some(value("--events")?),
             "--package" => args.package = Some(value("--package")?),
+            "--path" => args.path.push(PathBuf::from(value("--path")?)),
             "--debug" => args.debug = true,
             "--mode" => {
                 args.mode = match value("--mode")?.as_str() {
@@ -210,6 +214,7 @@ fn run(args: Args) -> Result<(), CliError> {
             .parent()
             .map(|p| p.to_path_buf())
             .unwrap_or_default(),
+        path: args.path.clone(),
     };
     let bindings = match &args.bindings {
         Some(p) => load_bindings(p)?,

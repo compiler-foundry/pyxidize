@@ -18,6 +18,7 @@ pyxidize build SOURCE --out-dir DIR [OPTIONS]
 | `--bindings FILE` | A JSON file declaring Rust functions the program may call. See [Rust bindings](bindings.md). |
 | `--events FILE` | Write compiler decisions as JSON Lines to `FILE`, or to standard output with `-`. See [Compiler events](events.md). |
 | `--package NAME` | Cargo package and binary name. The default comes from the source file name: `fib.py` gives `fib`. |
+| `--path DIR` | Also look for imported modules in `DIR`, after the source file's own directory. Give it more than once for several directories, like `PYTHONPATH` (0.10.0). |
 | `--debug` | `build` without optimisations. |
 | `--mode MODE` | `auto` (default): typed mode when every name has one type, dynamic mode otherwise; `typed`: type problems are errors; `dynamic`: every value is checked at run time (decision D27). `check` prints which mode it used. |
 | `-h`, `--help` | Show help. |

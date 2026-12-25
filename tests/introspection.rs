@@ -152,7 +152,7 @@ fn eval_errors() {
     let out = run_ok(
         "intro_eval_errors",
         "x = 1\n\
-         for s in ['1 +', '1 2', '(1', '\\'abc', '\"q\"', 'x is x', 'lambda: 1', 'x | 1', 'nothere', '1 / 0', '12345678901234567890', 'x = 2']:\n    try:\n        print eval(s)\n    except SyntaxError, msg:\n        print 'SyntaxError:', msg\n    except NameError, msg:\n        print 'NameError:', msg\n    except ZeroDivisionError, msg:\n        print 'ZeroDivisionError:', msg\n    except OverflowError, msg:\n        print 'OverflowError:', msg\n\
+         for s in ['1 +', '1 2', '(1', '\\'abc', '\"q', 'x is x', 'lambda: 1', 'x | 6 >> 1', 'nothere', '1 / 0', '12345678901234567890', 'x = 2']:\n    try:\n        print eval(s)\n    except SyntaxError, msg:\n        print 'SyntaxError:', msg\n    except NameError, msg:\n        print 'NameError:', msg\n    except ZeroDivisionError, msg:\n        print 'ZeroDivisionError:', msg\n    except OverflowError, msg:\n        print 'OverflowError:', msg\n\
          try:\n    eval(1)\nexcept TypeError, msg:\n    print 'TypeError:', msg\n",
     );
     assert_eq!(
@@ -162,9 +162,9 @@ fn eval_errors() {
          SyntaxError: unexpected EOF while parsing\n\
          SyntaxError: invalid token\n\
          SyntaxError: invalid token\n\
-         SyntaxError: the `is` operator is outside the 0.9.0 profile\n\
-         SyntaxError: lambda in eval() is outside the 0.9.0 profile\n\
-         SyntaxError: the `|` operator is outside the 0.9.0 profile\n\
+         1\n\
+         SyntaxError: lambda in eval() is outside the 0.10.0 profile\n\
+         3\n\
          NameError: nothere\n\
          ZeroDivisionError: integer division or modulo\n\
          OverflowError: integer literal too large\n\

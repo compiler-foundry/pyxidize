@@ -9,6 +9,7 @@ use crate::semantics::tir::{
 };
 use crate::syntax::ast::{BinOp, BoolOp, CmpOp, UnaryOp};
 
+use super::numvars::{Num, num_of};
 use super::{Gen, paren, rust_ident, uses_cx};
 
 impl<'a> Gen<'a> {
@@ -31,6 +32,25 @@ impl<'a> Gen<'a> {
                     ));
                 } else {
                     self.w.line(&format!("cx.out.expr_value(&{v});"));
+                }
+            }
+            StmtKind::Assign { targets, value }
+                if targets.iter().any(|t| self.is_num_target(t)) =>
+            {
+                let num = num_of(value, &self.num_vars).expect("a number variable gets a number");
+                let v = self.d_num(value).expect("a number expression");
+                if let [target] = targets.as_slice() {
+                    self.d_target(target, v, line);
+                } else {
+                    let t = self.tmp("i");
+                    self.w.line(&format!("let {t} = {v};"));
+                    for target in targets {
+                        if self.is_num_target(target) {
+                            self.d_target(target, t.clone(), line);
+                        } else {
+                            self.d_target(target, num_value(num, &t), line);
+                        }
+                    }
                 }
             }
             StmtKind::Assign { targets, value } => {
@@ -212,7 +232,11 @@ impl<'a> Gen<'a> {
                         self.w.open(&format!(
                             "for {x} in pv::range_iter(&[{a}, {b}, {c}], {line})? {{"
                         ));
-                        format!("Value::Int({x})")
+                        if self.is_num_target(target) {
+                            x.clone()
+                        } else {
+                            format!("Value::Int({x})")
+                        }
                     }
                     ForIter::Seq { seq } => {
                         let st = self.tmp("s");
@@ -221,7 +245,12 @@ impl<'a> Gen<'a> {
                         self.w.line(&format!("let {st} = {v};"));
                         self.w.line(&format!("let mut {n} = 0;"));
                         self.w.open(&format!(
-                            "while let Some({x}) = pv::loop_item(&{st}, {n}, {line})? {{"
+                            "while let Some({x}) = {}? {{",
+                            if self.has_classes {
+                                format!("{{ let pyx_li = pyxidize_rt::instances::loop_item(&{st}, {n}, &mut pyx_ops(cx, {line}), {line}); pyx_li }}")
+                            } else {
+                                format!("pv::loop_item(&{st}, {n}, {line})")
+                            }
                         ));
                         self.w.line(&format!("{n} += 1;"));
                         x.clone()
@@ -366,6 +395,17 @@ impl<'a> Gen<'a> {
     /// `__repr__`.
     pub(super) fn d_helpers(&mut self) {
         let module = self.module;
+        if self.has_classes {
+            self.w
+                .line("/// Calls a program function for an operator method of an instance (D47).");
+            self.w.open(
+                "fn pyx_ops(cx: &mut Ctx, line: u32) -> impl FnMut(&Value, Vec<Value>) -> PyResult<Value> + '_ {",
+            );
+            self.w
+                .line("move |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line)");
+            self.w.close("}");
+            self.w.blank();
+        }
         self.w
             .line("/// Calls the program function with this index.");
         self.w.open(
@@ -416,7 +456,7 @@ impl<'a> Gen<'a> {
         if self.has_classes {
             // `str` of an instance calls its `__repr__`.
             self.w.line(
-                "pv::Callee::Builtin(name, args) if &*name == \"str\" && args.len() == 1 && matches!(args[0], Value::Instance(_)) => Ok(Value::from(pyx_repr(cx, &args[0], line)?)),",
+                "pv::Callee::Builtin(name, args) if (&*name == \"str\" || &*name == \"repr\") && args.len() == 1 && matches!(args[0], Value::Instance(_)) => Ok(Value::from(pyx_repr(cx, &args[0], line)?)),",
             );
         }
         self.w.line(
@@ -456,6 +496,11 @@ impl<'a> Gen<'a> {
         self.w.line(
             "Value::List(l) if name == \"sort\" && args.len() == 1 => { pyxidize_rt::func::sort(l, &args[0], &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, line), line)?; Ok(Value::None) }",
         );
+        if self.has_classes {
+            self.w.line(
+                "Value::List(l) if name == \"sort\" && args.is_empty() => pyxidize_rt::instances::sort(l, &mut pyx_ops(cx, line), line),",
+            );
+        }
         self.w
             .line("_ => pv::call_method(recv, name, &args, line),");
         self.w.close("}");
@@ -490,6 +535,98 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// A target that is a number variable (D48); its value is `i64` or
+    /// `f64` code of the variable's kind.
+    fn is_num_target(&self, t: &Target) -> bool {
+        match t {
+            Target::Var {
+                var: VarRef::Local { name } | VarRef::ModuleLocal { name },
+            } => self.num_vars.contains_key(name),
+            _ => false,
+        }
+    }
+
+    /// `f64` code for a number expression (D48).
+    fn d_float(&mut self, e: &tir::Expr) -> Option<String> {
+        match num_of(e, &self.num_vars)? {
+            Num::Int => Some(format!("({} as f64)", self.d_int(e)?)),
+            Num::Float => self.d_num(e),
+        }
+    }
+
+    /// Code for a number expression in its own kind: `i64` for an int,
+    /// `f64` for a float.
+    fn d_num(&mut self, e: &tir::Expr) -> Option<String> {
+        let num = num_of(e, &self.num_vars)?;
+        if num == Num::Int {
+            return self.d_int(e);
+        }
+        let line = e.span.line;
+        Some(match &e.kind {
+            ExprKind::Float { text } => {
+                let x: f64 = text.parse().expect("the lexer checked the literal");
+                format!("{x:?}f64")
+            }
+            ExprKind::Var {
+                var: VarRef::Local { name } | VarRef::ModuleLocal { name },
+            } => rust_ident(name),
+            ExprKind::Binary { op, left, right } => {
+                let l = self.d_float(left)?;
+                let r = self.d_float(right)?;
+                match op {
+                    BinOp::Add => format!("({l} + {r})"),
+                    BinOp::Sub => format!("({l} - {r})"),
+                    BinOp::Mul => format!("({l} * {r})"),
+                    BinOp::Div => format!("pv::float_div({l}, {r}, {line})?"),
+                    _ => format!("pv::float_rem({l}, {r}, {line})?"),
+                }
+            }
+            ExprKind::Unary { op, operand } => {
+                let v = self.d_num(operand)?;
+                match op {
+                    UnaryOp::Neg => format!("(-{v})"),
+                    _ => v,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// `i64` code for an int expression (D48), with the runtime's own
+    /// checked operations, or None when the expression may not be an int.
+    fn d_int(&mut self, e: &tir::Expr) -> Option<String> {
+        if num_of(e, &self.num_vars) != Some(Num::Int) {
+            return None;
+        }
+        let line = e.span.line;
+        Some(match &e.kind {
+            ExprKind::Int { value } => format!("{value}i64"),
+            ExprKind::Var {
+                var: VarRef::Local { name } | VarRef::ModuleLocal { name },
+            } => rust_ident(name),
+            ExprKind::Binary { op, left, right } => {
+                let f = match op {
+                    BinOp::Add => "add",
+                    BinOp::Sub => "sub",
+                    BinOp::Mul => "mul",
+                    BinOp::Div => "div",
+                    _ => "rem",
+                };
+                let l = self.d_int(left)?;
+                let r = self.d_int(right)?;
+                format!("pyxidize_rt::{f}({l}, {r}, {line})?")
+            }
+            ExprKind::Unary { op, operand } => {
+                let v = self.d_int(operand)?;
+                match op {
+                    UnaryOp::Neg => format!("pyxidize_rt::neg({v}, {line})?"),
+                    _ => v,
+                }
+            }
+            _ => return None,
+        })
+    }
+
     fn d_assign_var(&self, var: &VarRef, value: String) -> String {
         match var {
             VarRef::Shared { name } => format!("cx.g.{} = Some({value});", rust_ident(name)),
@@ -522,6 +659,12 @@ impl<'a> Gen<'a> {
             Target::Item { seq, index } => {
                 let s = self.d_value(seq);
                 let i = self.d_value(index);
+                if self.has_classes {
+                    self.w.line(&format!(
+                        "{{ let pyx_s = {s}; let pyx_i = {i}; let pyx_v = {value}; pyxidize_rt::instances::setitem(&pyx_s, &pyx_i, pyx_v, &mut pyx_ops(cx, {line}), {line})?; }}"
+                    ));
+                    return;
+                }
                 self.w
                     .line(&format!("pv::setitem(&{s}, &{i}, {value}, {line})?;"));
             }
@@ -529,6 +672,14 @@ impl<'a> Gen<'a> {
                 let s = self.d_value(seq);
                 let lo = self.d_bound(lower.as_ref());
                 let hi = self.d_bound(upper.as_ref());
+                if self.has_classes {
+                    let lo = self.d_bound_owned(lower.as_ref());
+                    let hi = self.d_bound_owned(upper.as_ref());
+                    self.w.line(&format!(
+                        "{{ let pyx_s = {s}; let pyx_lo = {lo}; let pyx_hi = {hi}; let pyx_v = {value}; pyxidize_rt::instances::setslice(&pyx_s, pyx_lo.as_ref(), pyx_hi.as_ref(), &pyx_v, &mut pyx_ops(cx, {line}), {line})?; }}"
+                    ));
+                    return;
+                }
                 self.w.line(&format!(
                     "pv::setslice(&{s}, {lo}, {hi}, &{value}, {line})?;"
                 ));
@@ -582,12 +733,26 @@ impl<'a> Gen<'a> {
             Target::Item { seq, index } => {
                 let s = self.d_value(seq);
                 let i = self.d_value(index);
+                if self.has_classes {
+                    self.w.line(&format!(
+                        "{{ let pyx_s = {s}; let pyx_i = {i}; pyxidize_rt::instances::delitem(&pyx_s, &pyx_i, &mut pyx_ops(cx, {line}), {line})?; }}"
+                    ));
+                    return;
+                }
                 self.w.line(&format!("pv::delitem(&{s}, &{i}, {line})?;"));
             }
             Target::Slice { seq, lower, upper } => {
                 let s = self.d_value(seq);
                 let lo = self.d_bound(lower.as_ref());
                 let hi = self.d_bound(upper.as_ref());
+                if self.has_classes {
+                    let lo = self.d_bound_owned(lower.as_ref());
+                    let hi = self.d_bound_owned(upper.as_ref());
+                    self.w.line(&format!(
+                        "{{ let pyx_s = {s}; let pyx_lo = {lo}; let pyx_hi = {hi}; pyxidize_rt::instances::delslice(&pyx_s, pyx_lo.as_ref(), pyx_hi.as_ref(), &mut pyx_ops(cx, {line}), {line})?; }}"
+                    ));
+                    return;
+                }
                 self.w
                     .line(&format!("pv::delslice(&{s}, {lo}, {hi}, {line})?;"));
             }
@@ -596,6 +761,75 @@ impl<'a> Gen<'a> {
                     self.d_del(t, line);
                 }
             }
+        }
+    }
+
+    /// A built-in that looks at an instance's operator methods (D47), in a
+    /// program with classes.
+    fn instance_builtin(&mut self, b: Builtin, vals: &[String], line: u32) -> Option<String> {
+        let h = format!("&mut pyx_ops(cx, {line})");
+        let mut lets = String::new();
+        let mut names = Vec::new();
+        for v in vals {
+            let t = self.tmp("ib");
+            lets.push_str(&format!("let {t} = {v}; "));
+            names.push(t);
+        }
+        let n = |i: usize| names[i].clone();
+        let call = match b {
+            Builtin::Len => format!("pyxidize_rt::instances::len(&{}, {h}, {line})?", n(0)),
+            Builtin::Abs
+            | Builtin::Int
+            | Builtin::Long
+            | Builtin::Float
+            | Builtin::Hex
+            | Builtin::Oct => {
+                format!(
+                    "pyxidize_rt::instances::unop({:?}, &{}, {h}, {line})?",
+                    b.name(),
+                    n(0)
+                )
+            }
+            Builtin::Divmod | Builtin::Pow => format!(
+                "pyxidize_rt::instances::binop({:?}, &{}, &{}, {h}, {line})?",
+                b.name(),
+                n(0),
+                n(1)
+            ),
+            Builtin::Cmp => format!(
+                "pyxidize_rt::instances::cmp(&{}, &{}, {h}, {line})?",
+                n(0),
+                n(1)
+            ),
+            Builtin::Hash => format!("pyxidize_rt::instances::hash(&{}, {h}, {line})?", n(0)),
+            Builtin::Min | Builtin::Max => {
+                let arg = if names.len() == 1 {
+                    n(0)
+                } else {
+                    format!("Value::tuple(vec![{}])", names.join(", "))
+                };
+                let sign = if b == Builtin::Min { -1 } else { 1 };
+                format!("pyxidize_rt::instances::min_max(&{arg}, {sign}, {h}, {line})?")
+            }
+            _ => return None,
+        };
+        Some(format!("{{ {lets}{call} }}"))
+    }
+
+    /// A slice bound as an owned `Option<Value>`.
+    fn d_bound_owned(&mut self, b: Option<&tir::Expr>) -> String {
+        match b {
+            Some(e) => format!("Some({})", self.d_value(e)),
+            None => "None::<Value>".to_string(),
+        }
+    }
+
+    /// The truth of the value in the variable `t`.
+    fn truth_of(&self, t: &str, line: u32) -> String {
+        if self.has_classes {
+            format!("pyxidize_rt::instances::truth(&{t}, &mut pyx_ops(cx, {line}), {line})?")
+        } else {
+            format!("{t}.truth()")
         }
     }
 
@@ -631,6 +865,7 @@ impl<'a> Gen<'a> {
             ExprKind::Long { text } => format!("pv::long_lit({text:?})"),
             ExprKind::Str { value } => format!("Value::str({value:?})"),
             ExprKind::NoneValue => "Value::None".to_string(),
+            ExprKind::ModuleValue { name } => format!("Value::Module(std::rc::Rc::from({name:?}))"),
             ExprKind::DirScope { fixed } => {
                 let mut items: Vec<String> =
                     fixed.iter().map(|n| format!("({n:?}, true)")).collect();
@@ -697,6 +932,18 @@ impl<'a> Gen<'a> {
                 };
                 format!("{{ {lets}{call} }}")
             }
+            ExprKind::Var {
+                var: VarRef::Local { name } | VarRef::ModuleLocal { name },
+            } if self.num_vars.contains_key(name) => {
+                num_value(self.num_vars[name], &rust_ident(name))
+            }
+            ExprKind::Binary { .. } | ExprKind::Unary { .. }
+                if num_of(e, &self.num_vars).is_some() =>
+            {
+                let num = num_of(e, &self.num_vars).expect("checked");
+                let v = self.d_num(e).expect("a number expression");
+                num_value(num, &v)
+            }
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
                     if self.is_checked(var) {
@@ -715,8 +962,29 @@ impl<'a> Gen<'a> {
                 let f = match op {
                     UnaryOp::Neg => "neg",
                     UnaryOp::Pos => "pos",
+                    UnaryOp::Invert => "invert",
                 };
+                if self.has_classes {
+                    return format!(
+                        "{{ let pyx_u = {v}; pyxidize_rt::instances::unop({f:?}, &pyx_u, &mut pyx_ops(cx, {line}), {line})? }}"
+                    );
+                }
                 format!("pv::{f}(&{v}, {line})?")
+            }
+            ExprKind::Binary { op, left, right } if self.has_classes => {
+                let f = match op {
+                    BinOp::Add => "add",
+                    BinOp::Sub => "sub",
+                    BinOp::Mul => "mul",
+                    BinOp::Div => "div",
+                    BinOp::Mod => "rem",
+                    _ => op.symbol(),
+                };
+                let l = self.d_value(left);
+                let r = self.d_value(right);
+                format!(
+                    "{{ let pyx_l = {l}; let pyx_r = {r}; pyxidize_rt::instances::binop({f:?}, &pyx_l, &pyx_r, &mut pyx_ops(cx, {line}), {line})? }}"
+                )
             }
             ExprKind::Binary { op, left, right } => {
                 let f = match op {
@@ -725,6 +993,11 @@ impl<'a> Gen<'a> {
                     BinOp::Mul => "mul",
                     BinOp::Div => "div",
                     BinOp::Mod => "rem",
+                    _ => {
+                        let l = self.d_value(left);
+                        let r = self.d_value(right);
+                        return format!("pv::bitop({:?}, &{l}, &{r}, {line})?", op.symbol());
+                    }
                 };
                 let l = self.d_value(left);
                 let r = self.d_value(right);
@@ -744,10 +1017,12 @@ impl<'a> Gen<'a> {
                 let r = self.d_value(right);
                 match op {
                     BoolOp::And => {
-                        format!("{{ let {t} = {l}; if {t}.truth() {{ {r} }} else {{ {t} }} }}")
+                        let test = self.truth_of(&t, line);
+                        format!("{{ let {t} = {l}; if {test} {{ {r} }} else {{ {t} }} }}")
                     }
                     BoolOp::Or => {
-                        format!("{{ let {t} = {l}; if {t}.truth() {{ {t} }} else {{ {r} }} }}")
+                        let test = self.truth_of(&t, line);
+                        format!("{{ let {t} = {l}; if {test} {{ {t} }} else {{ {r} }} }}")
                     }
                 }
             }
@@ -819,6 +1094,11 @@ impl<'a> Gen<'a> {
             }
             ExprKind::CallBuiltin { builtin, args } => {
                 let vals: Vec<String> = args.iter().map(|a| self.d_value(a)).collect();
+                if self.has_classes
+                    && let Some(call) = self.instance_builtin(*builtin, &vals, line)
+                {
+                    return call;
+                }
                 match builtin {
                     Builtin::Len => format!("pv::len(&{}, {line})?", vals[0]),
                     Builtin::Abs => format!("pv::abs(&{}, {line})?", vals[0]),
@@ -851,8 +1131,25 @@ impl<'a> Gen<'a> {
                         format!("pv::builtin_setattr(&[{}], {line})?", vals.join(", "))
                     }
                     Builtin::Dir => format!("pv::dir(&{}, {line})?", vals[0]),
-                    Builtin::Eval | Builtin::Input => {
-                        unreachable!("eval() and input() lower to ExprKind::Eval")
+                    Builtin::Eval | Builtin::Input | Builtin::Repr => {
+                        unreachable!("eval(), input() and repr() have their own expressions")
+                    }
+                    Builtin::Type => format!("pv::type_of(&{})", vals[0]),
+                    Builtin::Cmp => format!("pv::cmp(&{}, &{})", vals[0], vals[1]),
+                    Builtin::Min | Builtin::Max => {
+                        let arg = if vals.len() == 1 {
+                            vals[0].clone()
+                        } else {
+                            format!("Value::tuple(vec![{}])", vals.join(", "))
+                        };
+                        let sign = if *builtin == Builtin::Min { -1 } else { 1 };
+                        format!("pv::min_max(&{arg}, {sign}, {line})?")
+                    }
+                    Builtin::Xrange => format!("pv::range(&[{}], {line})?", vals.join(", ")),
+                    Builtin::Hash => format!("pv::hash(&{}, {line})?", vals[0]),
+                    Builtin::Id => format!("pv::id(&{}, {line})?", vals[0]),
+                    Builtin::Coerce => {
+                        format!("pv::coerce_pair(&{}, &{}, {line})?", vals[0], vals[1])
                     }
                     Builtin::RawInput => match vals.first() {
                         Some(p) => format!("pyxidize_rt::os::raw_input(Some(&{p}), {line})?"),
@@ -918,12 +1215,24 @@ impl<'a> Gen<'a> {
             ExprKind::Index { seq, index } => {
                 let s = self.d_value(seq);
                 let i = self.d_value(index);
+                if self.has_classes {
+                    return format!(
+                        "{{ let pyx_s = {s}; let pyx_i = {i}; pyxidize_rt::instances::getitem(&pyx_s, &pyx_i, &mut pyx_ops(cx, {line}), {line})? }}"
+                    );
+                }
                 format!("pv::getitem(&{s}, &{i}, {line})?")
             }
             ExprKind::Slice { seq, lower, upper } => {
                 let s = self.d_value(seq);
                 let lo = self.d_bound(lower.as_deref());
                 let hi = self.d_bound(upper.as_deref());
+                if self.has_classes {
+                    let lo = self.d_bound_owned(lower.as_deref());
+                    let hi = self.d_bound_owned(upper.as_deref());
+                    return format!(
+                        "{{ let pyx_s = {s}; let pyx_lo = {lo}; let pyx_hi = {hi}; pyxidize_rt::instances::getslice(&pyx_s, pyx_lo.as_ref(), pyx_hi.as_ref(), &mut pyx_ops(cx, {line}), {line})? }}"
+                    );
+                }
                 format!("pv::getslice(&{s}, {lo}, {hi}, {line})?")
             }
             ExprKind::MethodCall {
@@ -1043,6 +1352,13 @@ impl<'a> Gen<'a> {
                 format!("{} {sym} {}", paren(&l), paren(&r))
             }
             ExprKind::Int { value } => (*value != 0).to_string(),
+            _ if self.has_classes => {
+                let v = self.d_value(e);
+                format!(
+                    "{{ let pyx_t = {v}; pyxidize_rt::instances::truth(&pyx_t, &mut pyx_ops(cx, {}), {})? }}",
+                    e.span.line, e.span.line
+                )
+            }
             _ => {
                 let v = self.d_value(e);
                 format!("{}.truth()", paren(&v))
@@ -1053,9 +1369,37 @@ impl<'a> Gen<'a> {
     fn d_compare(&mut self, first: &tir::Expr, rest: &[(CmpOp, tir::Expr)]) -> String {
         let line = first.span.line;
         if let [(op, right)] = rest {
+            let sym = match op {
+                CmpOp::Lt => Some("<"),
+                CmpOp::Le => Some("<="),
+                CmpOp::Eq => Some("=="),
+                CmpOp::Ne => Some("!="),
+                CmpOp::Gt => Some(">"),
+                CmpOp::Ge => Some(">="),
+                _ => None,
+            };
+            if let Some(sym) = sym
+                && let (Some(a), Some(b)) =
+                    (num_of(first, &self.num_vars), num_of(right, &self.num_vars))
+            {
+                let (l, r) = if a == Num::Int && b == Num::Int {
+                    (self.d_int(first), self.d_int(right))
+                } else {
+                    (self.d_float(first), self.d_float(right))
+                };
+                let l = l.expect("a number expression");
+                let r = r.expect("a number expression");
+                return format!("({l} {sym} {r})");
+            }
             let l = self.d_value(first);
             let r = self.d_value(right);
-            return pair(*op, &format!("&{l}"), &format!("&{r}"), line);
+            if self.has_classes {
+                return format!(
+                    "{{ let pyx_a = {l}; let pyx_b = {r}; {} }}",
+                    pair(*op, "&pyx_a", "&pyx_b", line, true)
+                );
+            }
+            return pair(*op, &format!("&{l}"), &format!("&{r}"), line, false);
         }
         // A chain: each operand evaluated once, left to right, stopping at
         // the first false comparison.
@@ -1068,7 +1412,13 @@ impl<'a> Gen<'a> {
             let t = self.tmp("c");
             let v = self.d_value(operand);
             out.push_str(&format!("let {t} = {v}; "));
-            let test = pair(*op, &format!("&{prev}"), &format!("&{t}"), line);
+            let test = pair(
+                *op,
+                &format!("&{prev}"),
+                &format!("&{t}"),
+                line,
+                self.has_classes,
+            );
             if i + 1 == rest.len() {
                 out.push_str(&test);
             } else {
@@ -1083,8 +1433,37 @@ impl<'a> Gen<'a> {
     }
 }
 
-/// One comparison of two `&Value` expressions.
-fn pair(op: CmpOp, l: &str, r: &str, line: u32) -> String {
+/// A number variable's or expression's code as a `Value`.
+fn num_value(num: Num, code: &str) -> String {
+    match num {
+        Num::Int => format!("Value::Int({code})"),
+        Num::Float => format!("Value::Float({code})"),
+    }
+}
+
+/// One comparison of two `&Value` expressions; with `hooks`, through the
+/// instances' operator methods (D47).
+fn pair(op: CmpOp, l: &str, r: &str, line: u32, hooks: bool) -> String {
+    if hooks {
+        let h = format!("&mut pyx_ops(cx, {line})");
+        let sym = match op {
+            CmpOp::Lt => "<",
+            CmpOp::Le => "<=",
+            CmpOp::Eq => "==",
+            CmpOp::Ne => "!=",
+            CmpOp::Gt => ">",
+            CmpOp::Ge => ">=",
+            CmpOp::In => {
+                return format!("pyxidize_rt::instances::contains({l}, {r}, {h}, {line})?");
+            }
+            CmpOp::NotIn => {
+                return format!("!pyxidize_rt::instances::contains({l}, {r}, {h}, {line})?");
+            }
+            CmpOp::Is => return format!("pv::is({l}, {r})"),
+            CmpOp::IsNot => return format!("!pv::is({l}, {r})"),
+        };
+        return format!("pyxidize_rt::instances::cmp_op({sym:?}, {l}, {r}, {h}, {line})?");
+    }
     match op {
         CmpOp::Lt => format!("pv::lt({l}, {r})"),
         CmpOp::Le => format!("pv::le({l}, {r})"),
@@ -1094,6 +1473,8 @@ fn pair(op: CmpOp, l: &str, r: &str, line: u32) -> String {
         CmpOp::Ge => format!("pv::ge({l}, {r})"),
         CmpOp::In => format!("pv::contains({l}, {r}, {line})?"),
         CmpOp::NotIn => format!("!pv::contains({l}, {r}, {line})?"),
+        CmpOp::Is => format!("pv::is({l}, {r})"),
+        CmpOp::IsNot => format!("!pv::is({l}, {r})"),
     }
 }
 

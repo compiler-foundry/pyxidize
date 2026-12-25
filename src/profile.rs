@@ -92,8 +92,18 @@ impl Profile {
         summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples, dictionaries, exceptions, floats, long integers, % formatting, classes, modules, lambda, functions as values, files, the command-line modules, regex, struct, array, attribute introspection and eval",
     };
 
+    /// The profile of 0.10.0: 0.9 plus `is`, the bitwise operators,
+    /// double-quoted strings, modules as values, imports anywhere, built-ins
+    /// a program can hide, and `type`, `cmp`, `min`, `max`, `repr`,
+    /// `xrange`, `hash`, `id` and `coerce`.
+    pub const V0_10: Profile = Profile {
+        name: "pyxidize-0.10",
+        python: "1.0.1",
+        summary: "typed mode (int, str, lists of one type) when every name has one type; otherwise dynamic mode with run-time checked values, tuples, dictionaries, exceptions, floats, long integers, % formatting, classes, modules, lambda, functions as values, files, the command-line modules, regex, struct, array, attribute introspection, eval, identity and bitwise operators",
+    };
+
     /// The profile this release compiles with.
-    pub const CURRENT: Profile = Profile::V0_9;
+    pub const CURRENT: Profile = Profile::V0_10;
 }
 
 impl Default for Profile {
