@@ -338,7 +338,14 @@ script:
   `Demo/` scripts and publish the pass rate, then compile values to plain
   Rust types wherever the compiler can prove them.
 
-Sockets, threads and the GUI modules (`stdwin`) come after 0.10.0.
+- **0.11.0 and 0.12.0, the rest of the language:** every operator and
+  lesser-known feature checked against 1.0.1, its rules for names,
+  definitions, classes and modules, and `sys.exc_type` and tracebacks.
+- **0.13.0, the `access` statement:** 1.0.1's experimental access control.
+- **0.14.0, `exec`, `execfile` and `compile`:** code from strings and files
+  at run time.
+
+Sockets, threads and the GUI modules (`stdwin`) come after 0.14.0.
 
 Details are in the [roadmap chapter](docs/src/project/roadmap.md).
 This is a plan, not a schedule; as a solo project, the order may change.

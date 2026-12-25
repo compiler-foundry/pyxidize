@@ -132,7 +132,47 @@ the 6 pass (see [conformance](conformance.md)).
 - Added on the maintainer's choice: operator methods such as `__add__`,
   `__cmp__`, `__len__` and `__getitem__` (D47).
 
-## After 0.10.0
+## 0.11.0: the rest of the language, part 1
+
+Approved 2026-12-25. Everything in Python 1.0.1 except `exec` and `access`
+comes first, in two releases.
+
+- A sweep of every operator on every combination of types, every built-in,
+  literals and escapes, `%` formatting, comparisons between types and the
+  edge cases of long integers and floats, compared line by line with a real
+  Python 1.0.1 built from its sources where possible.
+- 1.0.1's rules for names and definitions: an undefined name or a call
+  before its `def` is a `NameError` at run time; functions are ordinary
+  variables (defined twice, assigned, defined inside `if` or inside another
+  function, without nested scopes); classes anywhere, with any statement in
+  the class body; `for` with item and attribute targets; `map`, `filter`,
+  `reduce`, `apply`, `eval` and `input` as values; `global` taking effect
+  where it appears; `__name__`.
+
+## 0.12.0: the rest of the language, part 2
+
+- Imports that run when the statement runs, a module importing itself,
+  modules as real objects, `reload`, `__main__` and `__builtin__`, a filled
+  `sys.modules`.
+- Assigning and deleting any module attribute.
+- `sys.exc_type`, `sys.exc_value`, `sys.exc_traceback` and traceback
+  objects.
+- Whatever the 0.11.0 sweep turns up.
+
+## 0.13.0: the `access` statement
+
+1.0.1's experimental access control on names and attributes (private,
+protected and public, for reading and writing), used by its own `aifc`,
+`sunau`, `wave` and `audiodev` modules. It gets a release of its own
+because every name and attribute access has to check it.
+
+## 0.14.0: `exec`, `execfile` and `compile`
+
+Running code given as a string or a file at run time, last because it
+needs either strings known when compiling or an interpreter inside the
+binary; which one is decided when this release starts.
+
+## After 0.14.0
 
 Sockets, threads and the GUI modules (`stdwin`) come later, because most
 1.0.1-era scripts do not use them. The [architecture](../internals/architecture.md)
