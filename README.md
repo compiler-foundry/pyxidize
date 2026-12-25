@@ -345,7 +345,14 @@ script:
 - **0.14.0, `exec`, `execfile` and `compile`:** code from strings and files
   at run time.
 
-Sockets, threads and the GUI modules (`stdwin`) come after 0.14.0.
+- **After 0.14.0, 1.0.1's C modules in waves (proposed):** first the
+  portable ones (`socket`, `select`, `pwd`, `fcntl`, `dbm`, `md5`, `mpz`,
+  `rotor`, `marshal`, `strop`), then `thread`, then `parser`, `audioop`,
+  `imageop` and `rgbimg`. The SGI and Sun hardware modules, `mac` and the
+  `stdwin` GUI are likely left out or stubbed.
+
+The roadmap chapter has a module-by-module table of 1.0.1's standard
+library and the release each module needs.
 
 Details are in the [roadmap chapter](docs/src/project/roadmap.md).
 This is a plan, not a schedule; as a solo project, the order may change.

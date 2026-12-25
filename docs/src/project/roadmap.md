@@ -172,10 +172,67 @@ Running code given as a string or a file at run time, last because it
 needs either strings known when compiling or an interpreter inside the
 binary; which one is decided when this release starts.
 
-## After 0.14.0
+## After 0.14.0: 1.0.1's C modules, in waves
 
-Sockets, threads and the GUI modules (`stdwin`) come later, because most
-1.0.1-era scripts do not use them. The [architecture](../internals/architecture.md)
-chapter describes the longer path. Once Python 1 works end to end, the same
+Proposed on 2026-12-25 and added to the roadmap on the maintainer's word;
+the release numbers below are proposals until each wave is approved.
+
+- **0.15.0 (proposed), the portable C modules:** `socket`, `select`,
+  `pwd`, `fcntl`, `dbm`, `md5`, `mpz`, `rotor`, and `marshal` and `strop`,
+  which parts of the library import.
+- **0.16.0 (proposed):** `thread`.
+- **0.17.0 (proposed):** `parser`, `audioop`, `imageop` and `rgbimg`.
+- **Likely left out or stubbed, the maintainer's call:** the SGI modules
+  (`al`, `cd`, `cl`, `fl`, `fm`, `gl`, `imgfile`, `sgi`, `sv`), Sun's
+  `sunaudiodev`, the Macintosh `mac`, and the `stdwin` GUI, which need
+  machines and libraries that no longer exist.
+
+## The standard library, module by module
+
+Pyxidize has 16 of 1.0.1's modules built in, written in Rust from 1.0.1's
+sources (D36): `string`, `math`, `sys`, `os`, `posix`, `posixpath`,
+`stat`, `time`, `getopt`, `glob`, `fnmatch`, `regex`, `regsub`,
+`regex_syntax`, `struct` and `array`. A program that imports one of them
+gets the built-in one.
+
+1.0.1's `Lib/` has 72 modules written in Python. Checked with
+`pyxidize check --path Lib` on 2026-12-25 (0.10.0), each needs the
+release below. "Compiles" means that `pyxidize check` accepts it; its
+output is compared with 1.0.1's in the 0.11.0 sweep. Where a module stops
+at a first error, later errors may still turn up.
+
+| Modules | What they need | Release |
+|---|---|---|
+| `UserDict`, `UserList`, `bisect`, `calendar`, `cmp`, `codehack`, `colorsys`, `commands`, `dircache`, `dump`, `emacs`, `fpformat`, `grep`, `imghdr`, `linecache`, `multifile`, `mutex`, `packmail`, `pipes`, `poly`, `rand`, `regexp`, `repr`, `rfc822`, `sched`, `shutil`, `sunaudio`, `symbol`, `tempfile`, `token`, `tokenize`, `util`, `whrandom` | nothing more | compiles with 0.10.0 |
+| `fnmatch`, `getopt`, `glob`, `regex_syntax`, `regsub`, `stat` | nothing more; the built-in versions are used | compiles with 0.10.0 |
+| `tzparse`, `zmod` | a function name that is also assigned; a name that is never defined (only an error if that line runs) | 0.11.0 |
+| `dospath` | a name that is never defined (`false`, a bug in the module), `os.fstat` | 0.11.0 and 0.12.0 |
+| `builtin` | the `__builtin__` module | 0.12.0 |
+| `cmd`, `newdir` | the `__main__` module | 0.12.0 |
+| `statcache`, `cmpcache`, `dircmp` | a module that imports itself | 0.12.0 |
+| `dis` | `sys.last_traceback` | 0.12.0 |
+| `os`, `ospath` | imports of `mac` and `dos` that only run on those systems; the built-in `os` is used meanwhile | 0.12.0 |
+| `aifc`, `sunau`, `wave`, and `sndhdr`, `toaiff`, `whatsound`, which import `aifc` | the `access` statement | 0.13.0 |
+| `audiodev` | `access`, then SGI's `al` or Sun's `sunaudiodev` to play sound | 0.13.0, sound left out |
+| `importall`, `persist`, `tb` | `exec` | 0.14.0 |
+| `bdb`, `pdb`, `profile` | `exec`, and the debugger hooks `sys.settrace` and `sys.setprofile` with frame objects | 0.14.0, hooks to be planned |
+| `string`, `stringold` | the C module `strop` (the built-in `string` is used meanwhile) | 0.15.0 (proposed) |
+| `posixpath` | the C module `pwd` for `expanduser` (the built-in `posixpath` is used meanwhile) | 0.15.0 (proposed) |
+| `ftplib`, `mimetools`, `nntplib` | the C module `socket`; `ftplib` also `marshal` | 0.15.0 (proposed) |
+| `Queue` | the C module `thread` | 0.16.0 (proposed) |
+| `macpath` | the Macintosh module `mac` | left out or stubbed |
+
+The folders beside them follow the same rules: `lib-old` (9 older modules:
+`newdir` and `tb` as above, `whatsound` needs `aifc`, the rest compile or
+need only modules in `Lib`), `stdwin` and `lib-stdwin` (31 modules for the
+`stdwin` GUI, left out or stubbed), and `plat-irix5`, `irix5`,
+`plat-sunos4` and `sunos4` (SGI and Sun constants and hardware modules;
+the files that only define constants, such as `FCNTL` and `SOCKET`, can
+compile as they are, the rest are left out).
+
+## Later
+
+The [architecture](../internals/architecture.md) chapter describes the
+longer path. Once Python 1 works end to end, the same
 libraries can carry a Python 2.x front end, and later an up-to-date
 Python 3.x one.
