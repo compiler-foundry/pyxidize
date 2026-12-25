@@ -359,6 +359,9 @@ struct Analyzer<'m> {
     /// While lowering a function: the names its `global` statements so far
     /// have declared.
     active_globals: HashSet<String>,
+    /// The program's own modules (0.12.0), found from the linker's
+    /// `m.__import__` functions: their names are module values.
+    own_modules: HashSet<String>,
 }
 
 fn is_const_true(e: &tir::Expr) -> bool {
@@ -399,6 +402,16 @@ impl<'m> Analyzer<'m> {
             class_ns: HashMap::new(),
             class_frames: Vec::new(),
             active_globals: HashSet::new(),
+            own_modules: module
+                .body
+                .iter()
+                .filter_map(|s| match &s.kind {
+                    ast::StmtKind::FuncDef(d) => {
+                        d.name.id.strip_suffix(".__import__").map(str::to_string)
+                    }
+                    _ => None,
+                })
+                .collect(),
         }
     }
 
@@ -734,6 +747,15 @@ impl<'m> Analyzer<'m> {
         // Function scopes.
         for i in 0..self.funcs.len() {
             self.collect_function_scope(i);
+        }
+        // A module of the program's own is an object whose attributes can
+        // be read and set by name (0.12.0): its variables are shared.
+        for mv in &self.module_vars {
+            if let Some((m, _)) = mv.name.split_once('.')
+                && self.own_modules.contains(m)
+            {
+                self.shared.insert(mv.name.clone());
+            }
         }
     }
 
@@ -1736,13 +1758,8 @@ impl<'m> Analyzer<'m> {
                     if modules::is_assignable(&q) {
                         return Some(tir::Target::ModuleAttr { name: q });
                     }
-                    self.unsupported(
-                        &format!("assigning `{q}`"),
-                        "E532",
-                        *span,
-                        "of the built-in modules' attributes, only sys.stdin, sys.stdout and sys.stderr can be assigned",
-                    );
-                    return None;
+                    // Any other attribute (0.12.0): the module keeps it,
+                    // as 1.0.1's module dictionary does.
                 }
                 let object = self.lower_expr(object, ctx);
                 Some(tir::Target::Attr {
@@ -1842,15 +1859,9 @@ impl<'m> Analyzer<'m> {
                 tir::Target::Var { var }
             }
             ast::Target::Attr { object, name, span } => {
-                if let Some(q) = self.module_member(object, &name.id, ctx) {
-                    self.unsupported(
-                        &format!("deleting `{q}`"),
-                        "E532",
-                        *span,
-                        "the attributes of the built-in modules cannot be deleted",
-                    );
-                    return None;
-                }
+                // A module's attribute too (0.12.0): one the program set can
+                // be deleted.
+                let _ = span;
                 tir::Target::Attr {
                     object: self.lower_expr(object, ctx),
                     name: name.id.clone(),
@@ -1917,6 +1928,20 @@ impl<'m> Analyzer<'m> {
                             }
                             let slot = self.new_slot();
                             self.mk(tir::ExprKind::BuiltinRef { name: q }, slot, span)
+                        }
+                        // One the module does not define: one the program set
+                        // (0.12.0), else AttributeError when read.
+                        None if self.dynamic => {
+                            let object = self.lower_expr(object, ctx);
+                            let slot = self.new_slot();
+                            self.mk(
+                                tir::ExprKind::Attr {
+                                    object: Box::new(object),
+                                    name: name.id.clone(),
+                                },
+                                slot,
+                                span,
+                            )
                         }
                         None => {
                             self.error("E529", format!("module has no `{q}`"), span);
@@ -2478,8 +2503,9 @@ impl<'m> Analyzer<'m> {
             }
             return self.mk(tir::ExprKind::BuiltinRef { name: q }, slot, span);
         }
-        if self.module_aliases.contains(id) {
+        if self.module_aliases.contains(id) || self.own_modules.contains(id) {
             // A built-in module used as a value (0.10.0): `if not sys:`,
+            // and since 0.12.0 a module of the program's own (`m = helper`).
             // `type(sys)`, `getattr(string, name)`.
             if !self.dynamic {
                 self.needs_dynamic("the built-in modules", span);

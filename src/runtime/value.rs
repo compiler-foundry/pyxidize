@@ -1680,6 +1680,9 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
         },
         // A module's constant, or its function as a value.
         Value::Module(m) => {
+            if let Some(v) = crate::modules::extra_get(m, name) {
+                return Ok(v);
+            }
             let q = if &**m == "os" && name == "path" {
                 return Ok(Value::Module(Rc::from("os.path")));
             } else {
@@ -1827,6 +1830,13 @@ pub fn setattr(v: &Value, name: &str, value: Value, line: u32) -> PyResult<()> {
             attr_set(&c.attrs, name, value);
             Ok(())
         }
+        // [1.0.1] moduleobject.c module_setattr (0.12.0).
+        Value::Module(m) => {
+            if name == "__dict__" {
+                return Err(type_error("read-only special attribute", line));
+            }
+            crate::modules::set_attr(&format!("{m}.{name}"), value, line)
+        }
         _ => Err(read_only(v, line)),
     }
 }
@@ -1963,6 +1973,18 @@ pub fn delslice(
 pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
     let remove = |attrs: &Attrs| attrs.remove_str(name);
     match v {
+        // [1.0.1] moduleobject.c module_setattr with no value (0.12.0).
+        Value::Module(m) => {
+            if crate::modules::extra_del(m, name) {
+                Ok(())
+            } else {
+                Err(PyErr::new(
+                    ErrorKind::AttributeError,
+                    "delete non-existing module attribute",
+                    line,
+                ))
+            }
+        }
         Value::Instance(inst) => {
             if is_special(name) {
                 return Err(type_error("read-only special attribute", line));

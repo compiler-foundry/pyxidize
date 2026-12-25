@@ -166,8 +166,10 @@ pub fn generate<O: Observer>(
             || module.functions.iter().any(|f| has_class(&f.body)),
     };
     OPERATOR_HOOKS.with(|h| h.set(g.has_classes));
+    MODULE_HOOKS.with(|h| h.set(g.dynamic && !own_modules(module).is_empty()));
     g.emit_main();
     OPERATOR_HOOKS.with(|h| h.set(false));
+    MODULE_HOOKS.with(|h| h.set(false));
     let main_rs = if g.dynamic {
         borrow_locals(&g.w.finish())
     } else {
@@ -533,11 +535,40 @@ thread_local! {
     /// truth tests, indexing and some built-ins call instance methods
     /// through the context (D47).
     static OPERATOR_HOOKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The program has modules of its own (0.12.0): attribute access goes
+    /// through the generated module hooks, which need `cx`.
+    static MODULE_HOOKS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether evaluating the expression touches the execution context
 /// (calls a Python function or reads a shared global).
+/// Whether attribute access goes through the generated module hooks.
+fn module_hooks() -> bool {
+    MODULE_HOOKS.with(|h| h.get())
+}
+
+/// The program's own modules: the linker's `m.__import__` functions.
+fn own_modules(module: &TypedModule) -> Vec<String> {
+    module
+        .functions
+        .iter()
+        .filter_map(|f| f.name.strip_suffix(".__import__").map(str::to_string))
+        .collect()
+}
+
 fn uses_cx(e: &tir::Expr) -> bool {
+    if module_hooks()
+        && matches!(
+            e.kind,
+            ExprKind::Attr { .. }
+                | ExprKind::CallBuiltin {
+                    builtin: Builtin::Getattr | Builtin::Hasattr | Builtin::Setattr | Builtin::Dir,
+                    ..
+                }
+        )
+    {
+        return true;
+    }
     if OPERATOR_HOOKS.with(|h| h.get())
         && matches!(
             e.kind,

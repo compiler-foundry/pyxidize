@@ -138,3 +138,31 @@ fn imports_run_when_reached() {
         "start\nloading helper2\n7\n7\na starts\nb starts\nselfie 3 selfie\nb ends\na ends\n1 ('fa', 2)\n2\n"
     );
 }
+
+#[test]
+fn modules_are_objects() {
+    // [1.0.1] moduleobject.c: a module is an object whose attributes are
+    // its dictionary: read, set (new ones too), deleted and listed by
+    // name, through a variable or getattr; a built-in module keeps
+    // attributes a program sets.
+    let modules = [(
+        "helper",
+        "size = 10\nclass Box:\n    size = 2\ndef outer(n): return n + size\n",
+    )];
+    let main = "import helper\nm = helper\nprint m\nprint m.size, getattr(helper, 'size'), hasattr(m, 'nope')\n\
+                helper.size = 99\nprint helper.size, m.size\nprint dir(helper)\n\
+                m.newattr = 5\nprint getattr(helper, 'newattr'), m.outer(1)\ndel m.newattr\n\
+                print hasattr(m, 'newattr')\ntry:\n    print m.nothere\nexcept AttributeError, v:\n    print 'AttributeError', v\n\
+                import sys\nsys.foobar = 3\nprint sys.foobar\n";
+    let r = build_and_run_with_modules(
+        "names_modules",
+        main,
+        &modules,
+        &pyxidize::bindings::BindingSet::new(),
+    );
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(
+        r.stdout,
+        "<module 'helper'>\n10 10 0\n99 99\n['Box', '__name__', 'outer', 'size']\n5 100\n0\nAttributeError nothere\n3\n"
+    );
+}

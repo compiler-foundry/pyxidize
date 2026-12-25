@@ -9,6 +9,7 @@
 //! and reads constants with [`attr`].
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::value::{self, Value};
@@ -18,14 +19,66 @@ use crate::{ErrorKind, PyErr, PyResult};
 const WHITESPACE: &str = "\t\n\x0b\x0c\r ";
 
 thread_local! {
+    /// Attributes a program set on a module that the module does not
+    /// define (0.12.0), by module name, in the order they were set.
+    static EXTRAS: RefCell<HashMap<String, Vec<(String, Value)>>> = RefCell::new(HashMap::new());
     static ARGV: RefCell<Option<Value>> = const { RefCell::new(None) };
     static PATH: RefCell<Option<Value>> = const { RefCell::new(None) };
     static SYS_MODULES: RefCell<Option<Value>> = const { RefCell::new(None) };
 }
 
+/// An attribute a program set on module `m` (0.12.0).
+pub fn extra_get(m: &str, name: &str) -> Option<Value> {
+    EXTRAS.with(|e| {
+        e.borrow()
+            .get(m)
+            .and_then(|v| v.iter().find(|(n, _)| n == name).map(|(_, x)| x.clone()))
+    })
+}
+
+/// Sets an attribute of module `m` that the module does not define.
+pub fn extra_set(m: &str, name: &str, value: Value) {
+    EXTRAS.with(|e| {
+        let mut e = e.borrow_mut();
+        let attrs = e.entry(m.to_string()).or_default();
+        match attrs.iter_mut().find(|(n, _)| n == name) {
+            Some(slot) => slot.1 = value,
+            None => attrs.push((name.to_string(), value)),
+        }
+    })
+}
+
+/// Deletes such an attribute; false when there is none.
+pub fn extra_del(m: &str, name: &str) -> bool {
+    EXTRAS.with(|e| {
+        let mut e = e.borrow_mut();
+        let Some(attrs) = e.get_mut(m) else {
+            return false;
+        };
+        let before = attrs.len();
+        attrs.retain(|(n, _)| n != name);
+        attrs.len() < before
+    })
+}
+
+/// The names of the attributes a program set on module `m`.
+pub fn extra_names(m: &str) -> Vec<String> {
+    EXTRAS.with(|e| {
+        e.borrow()
+            .get(m)
+            .map(|v| v.iter().map(|(n, _)| n.clone()).collect())
+            .unwrap_or_default()
+    })
+}
+
 /// A module constant. `script` is the program's file name, which is
 /// `sys.argv[0]`, as in 1.0.1.
 pub fn attr(name: &str, script: &str) -> Value {
+    if let Some((m, a)) = name.rsplit_once('.')
+        && let Some(v) = extra_get(m, a)
+    {
+        return v;
+    }
     let lower = "abcdefghijklmnopqrstuvwxyz";
     let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     match name {
@@ -86,19 +139,17 @@ pub fn attr(name: &str, script: &str) -> Value {
     }
 }
 
-/// `sys.stdout = f` and the like: the only module attributes a program
-/// can assign (0.7.0).
+/// Assigns a module attribute: `sys.stdout = f` and the like (0.7.0),
+/// and since 0.12.0 any other, which the module keeps from then on.
 pub fn set_attr(name: &str, v: Value, line: u32) -> PyResult<()> {
     let i = match name {
         "sys.stdin" => 0,
         "sys.stdout" => 1,
         "sys.stderr" => 2,
         _ => {
-            return Err(PyErr::new(
-                ErrorKind::TypeError,
-                "read-only attribute",
-                line,
-            ));
+            let (m, a) = name.rsplit_once('.').unwrap_or(("", name));
+            extra_set(m, a, v);
+            return Ok(());
         }
     };
     crate::files::set_sys_file(i, v, line)

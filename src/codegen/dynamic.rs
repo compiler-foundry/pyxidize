@@ -508,12 +508,20 @@ impl<'a> Gen<'a> {
         self.w.close("}");
         self.w.close("}");
         self.w.blank();
+        if super::module_hooks() {
+            self.emit_module_hooks();
+        }
         self.w
             .line("/// `receiver.name(args)`: an instance's method, or a built-in one.");
         self.w.open(
             "fn pyx_call_method(cx: &mut Ctx, recv: &Value, name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> {",
         );
         self.w.open("match recv {");
+        if super::module_hooks() {
+            self.w.line(
+                "Value::Module(m) if pyx_is_own(m) => { let f = pyx_getattr(cx, recv, name, line)?; pyx_call_value(cx, &f, args, line) }",
+            );
+        }
         self.w.open("Value::Instance(_) | Value::Class(_) => {");
         self.w.line("let m = pv::getattr(recv, name, line)?;");
         self.w.line("pyx_call_value(cx, &m, args, line)");
@@ -673,6 +681,12 @@ impl<'a> Gen<'a> {
             }
             Target::Attr { object, name } => {
                 let o = self.d_value(object);
+                if super::module_hooks() {
+                    self.w.line(&format!(
+                        "{{ let pyx_o = {o}; let pyx_x = {value}; pyx_setattr(cx, &pyx_o, {name:?}, pyx_x, {line})?; }}"
+                    ));
+                    return;
+                }
                 self.w
                     .line(&format!("pv::setattr(&{o}, {name:?}, {value}, {line})?;"));
             }
@@ -760,6 +774,12 @@ impl<'a> Gen<'a> {
             Target::ModuleAttr { .. } => unreachable!("`del` of a module attribute is rejected"),
             Target::Attr { object, name } => {
                 let o = self.d_value(object);
+                if super::module_hooks() {
+                    self.w.line(&format!(
+                        "{{ let pyx_o = {o}; pyx_delattr(cx, &pyx_o, {name:?}, {line})?; }}"
+                    ));
+                    return;
+                }
                 self.w
                     .line(&format!("pv::delattr(&{o}, {name:?}, {line})?;"));
             }
@@ -871,6 +891,159 @@ impl<'a> Gen<'a> {
             Some(e) => format!("Some(&{})", self.d_value(e)),
             None => "None".to_string(),
         }
+    }
+
+    /// The program's own modules as objects (0.12.0): reading, setting and
+    /// deleting their attributes by name, and listing them, as 1.0.1's
+    /// moduleobject.c does with the module's dictionary.
+    fn emit_module_hooks(&mut self) {
+        let mods = super::own_modules(self.module);
+        // Each module's variables (shared globals) and plain functions.
+        let mut vars: Vec<(String, String, String)> = Vec::new();
+        for g in &self.module.globals {
+            if g.name.contains(':') {
+                continue;
+            }
+            if let Some((m, a)) = g.name.split_once('.')
+                && mods.iter().any(|x| x == m)
+                && a != "__loaded__"
+                && !a.contains('.')
+            {
+                vars.push((m.to_string(), a.to_string(), rust_ident(&g.name)));
+            }
+        }
+        let mut funcs: Vec<(String, String, usize)> = Vec::new();
+        for (i, f) in self.module.functions.iter().enumerate() {
+            if f.qual_name != f.name {
+                continue;
+            }
+            if let Some((m, a)) = f.name.split_once('.')
+                && mods.iter().any(|x| x == m)
+                && a != "__body__"
+                && a != "__import__"
+                && !a.contains('.')
+            {
+                funcs.push((m.to_string(), a.to_string(), i));
+            }
+        }
+        let list: Vec<String> = mods.iter().map(|m| format!("{m:?}")).collect();
+        self.w.line("/// Whether a module is one of the program's own.");
+        self.w.open("fn pyx_is_own(m: &str) -> bool {");
+        self.w.line(&format!("matches!(m, {})", list.join(" | ")));
+        self.w.close("}");
+        self.w.blank();
+        self.w.line("/// An attribute of one of the program's own modules.");
+        self.w.open("fn pyx_mod_get(cx: &mut Ctx, m: &str, name: &str) -> Option<Value> {");
+        self.w.line("let _ = &cx;");
+        self.w.open("match (m, name) {");
+        for (m, a, id) in &vars {
+            self.w.line(&format!("({m:?}, {a:?}) => cx.g.{id}.clone(),"));
+        }
+        for (m, a, i) in &funcs {
+            self.w.line(&format!(
+                "({m:?}, {a:?}) => Some(pyxidize_rt::modules::extra_get(m, name).unwrap_or_else(|| Value::Func(pv::FuncObj::new({i}, {a:?})))),"
+            ));
+        }
+        self.w.line("(_, \"__name__\") => Some(Value::str(m)),");
+        self.w.line("(_, \"__dict__\") => Some(pyx_mod_dict(cx, m)),");
+        self.w.line("_ => pyxidize_rt::modules::extra_get(m, name),");
+        self.w.close("}");
+        self.w.close("}");
+        self.w.blank();
+        self.w.line("/// The bound names of one of the program's own modules, sorted.");
+        self.w.open("fn pyx_mod_names(cx: &mut Ctx, m: &str) -> Vec<String> {");
+        self.w.line("let _ = &cx;");
+        self.w.line("let mut names = vec![String::from(\"__name__\")];");
+        for (m, a, id) in &vars {
+            self.w.line(&format!(
+                "if m == {m:?} && cx.g.{id}.is_some() {{ names.push(String::from({a:?})); }}"
+            ));
+        }
+        for (m, a, _) in &funcs {
+            self.w.line(&format!("if m == {m:?} {{ names.push(String::from({a:?})); }}"));
+        }
+        self.w.open("for n in pyxidize_rt::modules::extra_names(m) {");
+        self.w.line("if !names.contains(&n) { names.push(n); }");
+        self.w.close("}");
+        self.w.line("names.sort();");
+        self.w.line("names");
+        self.w.close("}");
+        self.w.blank();
+        self.w.line("/// `module.__dict__`: a new dictionary of its bound names.");
+        self.w.open("fn pyx_mod_dict(cx: &mut Ctx, m: &str) -> Value {");
+        self.w.line("let d = pv::Dict::new();");
+        self.w.open("for n in pyx_mod_names(cx, m) {");
+        self.w.line("if n == \"__dict__\" { continue; }");
+        self.w.line("if let Some(v) = pyx_mod_get(cx, m, &n) { let _ = d.set(Value::from(n), v, 0); }");
+        self.w.close("}");
+        self.w.line("Value::Dict(d)");
+        self.w.close("}");
+        self.w.blank();
+        self.w.line("/// `o.name`, for any value.");
+        self.w.open("fn pyx_getattr(cx: &mut Ctx, o: &Value, name: &str, line: u32) -> PyResult<Value> {");
+        self.w.open("if let Value::Module(m) = o && pyx_is_own(m) {");
+        self.w.line("return pyx_mod_get(cx, m, name).ok_or_else(|| pyxidize_rt::PyErr::new(pyxidize_rt::ErrorKind::AttributeError, name, line));");
+        self.w.close("}");
+        self.w.line("pv::getattr(o, name, line)");
+        self.w.close("}");
+        self.w.blank();
+        self.w.line("/// `o.name = v`, for any value.");
+        self.w.open("fn pyx_setattr(cx: &mut Ctx, o: &Value, name: &str, v: Value, line: u32) -> PyResult<()> {");
+        self.w.open("if let Value::Module(m) = o && pyx_is_own(m) {");
+        self.w.open("match (&**m, name) {");
+        for (m, a, id) in &vars {
+            self.w.line(&format!("({m:?}, {a:?}) => cx.g.{id} = Some(v),"));
+        }
+        self.w.line("(_, \"__dict__\") => return Err(pyxidize_rt::PyErr::new(pyxidize_rt::ErrorKind::TypeError, \"read-only special attribute\", line)),");
+        self.w.line("_ => pyxidize_rt::modules::extra_set(m, name, v),");
+        self.w.close("}");
+        self.w.line("return Ok(());");
+        self.w.close("}");
+        self.w.line("pv::setattr(o, name, v, line)");
+        self.w.close("}");
+        self.w.blank();
+        self.w.line("/// `del o.name`, for any value.");
+        self.w.open("fn pyx_delattr(cx: &mut Ctx, o: &Value, name: &str, line: u32) -> PyResult<()> {");
+        self.w.open("if let Value::Module(m) = o && pyx_is_own(m) {");
+        self.w.line("let missing = || pyxidize_rt::PyErr::new(pyxidize_rt::ErrorKind::AttributeError, \"delete non-existing module attribute\", line);");
+        self.w.open("match (&**m, name) {");
+        for (m, a, id) in &vars {
+            self.w.line(&format!(
+                "({m:?}, {a:?}) => {{ if cx.g.{id}.take().is_none() {{ return Err(missing()); }} }}"
+            ));
+        }
+        self.w.line("_ => { if !pyxidize_rt::modules::extra_del(m, name) { return Err(missing()); } }");
+        self.w.close("}");
+        self.w.line("return Ok(());");
+        self.w.close("}");
+        self.w.line("pv::delattr(o, name, line)");
+        self.w.close("}");
+        self.w.blank();
+        self.w.line("/// `dir(o)`, for any value.");
+        self.w.open("fn pyx_dir(cx: &mut Ctx, o: &Value, line: u32) -> PyResult<Value> {");
+        self.w.open("if let Value::Module(m) = o && pyx_is_own(m) {");
+        self.w.line("return Ok(Value::list(pyx_mod_names(cx, m).into_iter().map(Value::from).collect()));");
+        self.w.close("}");
+        self.w.line("pv::dir(o, line)");
+        self.w.close("}");
+        self.w.blank();
+        self.w.line("/// getattr, hasattr and setattr, for any value.");
+        self.w.open("fn pyx_builtin_attr(cx: &mut Ctx, which: &str, args: &[Value], line: u32) -> PyResult<Value> {");
+        self.w.open("if let (Some(o @ Value::Module(m)), Some(Value::Str(n))) = (args.first(), args.get(1)) && pyx_is_own(m) {");
+        self.w.open("match (which, args.len()) {");
+        self.w.line("(\"getattr\", 2) => return pyx_getattr(cx, o, n, line),");
+        self.w.line("(\"hasattr\", 2) => return Ok(Value::from(pyx_mod_get(cx, m, n).is_some())),");
+        self.w.line("(\"setattr\", 3) => { pyx_setattr(cx, o, n, args[2].clone(), line)?; return Ok(Value::None); }");
+        self.w.line("_ => {}");
+        self.w.close("}");
+        self.w.close("}");
+        self.w.open("match which {");
+        self.w.line("\"getattr\" => pv::builtin_getattr(args, line),");
+        self.w.line("\"hasattr\" => pv::builtin_hasattr(args, line),");
+        self.w.line("_ => pv::builtin_setattr(args, line),");
+        self.w.close("}");
+        self.w.close("}");
+        self.w.blank();
     }
 
     /// Evaluates into a temporary when the expression uses the context, so
@@ -1165,15 +1338,29 @@ impl<'a> Gen<'a> {
                         format!("pyxidize_rt::os::open(&{}, &{}, {line})?", vals[0], vals[1])
                     }
                     Builtin::Getattr => {
+                        if super::module_hooks() {
+                            return format!("{{ let pyx_a = [{}]; pyx_builtin_attr(cx, \"getattr\", &pyx_a, {line})? }}", vals.join(", "));
+                        }
                         format!("pv::builtin_getattr(&[{}], {line})?", vals.join(", "))
                     }
                     Builtin::Hasattr => {
+                        if super::module_hooks() {
+                            return format!("{{ let pyx_a = [{}]; pyx_builtin_attr(cx, \"hasattr\", &pyx_a, {line})? }}", vals.join(", "));
+                        }
                         format!("pv::builtin_hasattr(&[{}], {line})?", vals.join(", "))
                     }
                     Builtin::Setattr => {
+                        if super::module_hooks() {
+                            return format!("{{ let pyx_a = [{}]; pyx_builtin_attr(cx, \"setattr\", &pyx_a, {line})? }}", vals.join(", "));
+                        }
                         format!("pv::builtin_setattr(&[{}], {line})?", vals.join(", "))
                     }
-                    Builtin::Dir => format!("pv::dir(&{}, {line})?", vals[0]),
+                    Builtin::Dir => {
+                        if super::module_hooks() {
+                            return format!("{{ let pyx_o = {}; pyx_dir(cx, &pyx_o, {line})? }}", vals[0]);
+                        }
+                        format!("pv::dir(&{}, {line})?", vals[0])
+                    }
                     Builtin::Eval | Builtin::Input | Builtin::Repr => {
                         unreachable!("eval(), input() and repr() have their own expressions")
                     }
@@ -1311,6 +1498,9 @@ impl<'a> Gen<'a> {
             }
             ExprKind::Attr { object, name } => {
                 let o = self.d_value(object);
+                if super::module_hooks() {
+                    return format!("{{ let pyx_o = {o}; pyx_getattr(cx, &pyx_o, {name:?}, {line})? }}");
+                }
                 format!("pv::getattr(&{o}, {name:?}, {line})?")
             }
             ExprKind::ModuleAttr { name } => {
