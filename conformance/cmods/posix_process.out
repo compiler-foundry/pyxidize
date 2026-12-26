@@ -1,0 +1,17 @@
+12
+'hello' 5 6 'world\012' ''
+12
+0
+hello world
+<open file '(fdopen)
+posix.error (9, 'Bad file descriptor')
+posix.error (2, 'No such file or directory')
+5 <type 'string'>
+exec works
+env works
+from child
+1 768
+1 0
+0
+TypeError illegal argument type for built-in operation
+1

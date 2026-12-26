@@ -28,7 +28,9 @@ impl<'a> Gen<'a> {
                 let v = self.d_hoisted(value);
                 if self.has_classes {
                     self.w.line(&format!(
-                        "if pv::has_xrange(&{v}) {{ cx.out.expr_value(&{v}); }} else if !matches!({v}, Value::None) {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.expr_repr_text(&r); }}"
+                        // One evaluation: the value may come from a call
+                        // with effects (fixed in 0.15.0).
+                        "{{ let pyx_e = {v}; if pv::has_xrange(&pyx_e) {{ cx.out.expr_value(&pyx_e); }} else if !matches!(pyx_e, Value::None) {{ let r = pyx_repr(cx, &pyx_e, {line})?; cx.out.expr_repr_text(&r); }} }}"
                     ));
                 } else {
                     self.w.line(&format!("cx.out.expr_value(&{v});"));
@@ -85,7 +87,7 @@ impl<'a> Gen<'a> {
                     let v = self.d_hoisted(item);
                     if self.has_classes {
                         self.w.line(&format!(
-                            "if let Value::Str(s) = &{v} {{ cx.out.item_str(s); }} else if pv::has_xrange(&{v}) {{ cx.out.item_value(&{v}); }} else {{ let r = pyx_repr(cx, &{v}, {line})?; cx.out.item_repr_text(&r); }}"
+                            "{{ let pyx_e = {v}; if let Value::Str(s) = &pyx_e {{ cx.out.item_str(s); }} else if pv::has_xrange(&pyx_e) {{ cx.out.item_value(&pyx_e); }} else {{ let r = pyx_repr(cx, &pyx_e, {line})?; cx.out.item_repr_text(&r); }} }}"
                         ));
                     } else {
                         self.w.line(&format!("cx.out.item_value(&{v});"));
@@ -1829,6 +1831,13 @@ impl<'a> Gen<'a> {
                     let t = self.tmp("a");
                     lets.push_str(&format!("let {t} = {v}; "));
                     names.push(t);
+                }
+                if name == "select.select" {
+                    // `select` calls objects' `fileno` methods (0.15.0).
+                    return format!(
+                        "{{ {lets}pyxidize_rt::unixmods::select(&[{}], &mut |f: &Value, a: Vec<Value>| pyx_call_value(cx, f, a, {line}), {line})? }}",
+                        names.join(", ")
+                    );
                 }
                 if super::is_walk(name) {
                     return format!(

@@ -79,6 +79,13 @@ pub fn attr(name: &str, script: &str) -> Value {
     {
         return v;
     }
+    if let Some(v) = crate::cmods::attr(name).or_else(|| crate::unixmods::attr(name)) {
+        return v;
+    }
+    #[cfg(feature = "dbm")]
+    if let Some(v) = crate::dbm::attr(name) {
+        return v;
+    }
     let lower = "abcdefghijklmnopqrstuvwxyz";
     let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     match name {
@@ -572,6 +579,27 @@ pub fn call(name: &str, args: &[Value], line: u32) -> PyResult<Value> {
         other if other.starts_with("struct.") || other.starts_with("array.") => {
             crate::binary::call(other, args, line)
         }
+        other
+            if other.starts_with("strop.")
+                || other.starts_with("marshal.")
+                || other.starts_with("md5.")
+                || other.starts_with("rotor.") =>
+        {
+            crate::cmods::call(other, args, line)
+        }
+        #[cfg(feature = "dbm")]
+        other if other.starts_with("dbm.") => crate::dbm::call(other, args, line),
+        #[cfg(feature = "mpz")]
+        other if other.starts_with("mpz.") => crate::mpz::call(other, args, line),
+        "select.select" => crate::unixmods::select(args, &mut |_, _| Err(value::bad_argument(line)), line),
+        other
+            if other.starts_with("pwd.")
+                || other.starts_with("grp.")
+                || other.starts_with("fcntl.")
+                || other.starts_with("socket.") =>
+        {
+            crate::unixmods::call(other, args, line)
+        }
         other => crate::os::call(&crate::os::canonical(other), args, line),
     }
 }
@@ -592,6 +620,17 @@ fn frexp(x: f64) -> (f64, i64) {
         e -= 1;
     }
     (m, e)
+}
+
+/// Modules the program imported (0.14.0): they appear in `sys.modules`.
+pub fn note_imported(names: &[&str]) {
+    if let Value::Dict(d) = attr("sys.modules", "") {
+        for n in names {
+            if d.get_str(n).is_none() {
+                d.set_str(n, Value::Module(std::rc::Rc::from(*n)));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -663,16 +702,5 @@ mod tests {
             s(call("math.floor", &[Value::Float(-1.5)], 1).unwrap()),
             "-2.0"
         );
-    }
-}
-
-/// Modules the program imported (0.14.0): they appear in `sys.modules`.
-pub fn note_imported(names: &[&str]) {
-    if let Value::Dict(d) = attr("sys.modules", "") {
-        for n in names {
-            if d.get_str(n).is_none() {
-                d.set_str(n, Value::Module(std::rc::Rc::from(*n)));
-            }
-        }
     }
 }

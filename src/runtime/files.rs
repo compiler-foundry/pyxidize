@@ -482,6 +482,18 @@ pub fn open(name: &str, mode: &str, line: u32) -> PyResult<Value> {
     }
 }
 
+/// A file object over an open descriptor (0.15.0): `fdopen`, as
+/// `socket.makefile` uses it. The file takes the descriptor.
+pub fn from_fd(fd: i32, name: &str, mode: &str) -> Value {
+    use std::os::unix::io::FromRawFd;
+    let m = mode.replace('b', "");
+    let readable = m.starts_with('r') || m.contains('+');
+    let writable = !m.starts_with('r') || m.contains('+');
+    // SAFETY: the caller hands over a descriptor it owns (a dup).
+    let f = unsafe { fs::File::from_raw_fd(fd) };
+    Value::File(new_file(name, mode, Handle::new(Inner::Disk(f), readable, writable)))
+}
+
 /// `posix.popen(command, mode)`: the command runs in `/bin/sh`.
 pub fn popen(cmd: &str, mode: &str, line: u32) -> PyResult<Value> {
     let mut c = Command::new("/bin/sh");

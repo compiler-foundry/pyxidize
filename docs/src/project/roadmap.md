@@ -195,9 +195,14 @@ exists. Errors in interpreted code report the `exec` line.
 Proposed on 2026-12-25 and added to the roadmap on the maintainer's word;
 the release numbers below are proposals until each wave is approved.
 
-- **0.15.0 (proposed), the portable C modules:** `socket`, `select`,
+- **0.15.0, the portable C modules:** `socket`, `select`,
   `pwd`, `fcntl`, `dbm`, `md5`, `mpz`, `rotor`, and `marshal` and `strop`,
-  which parts of the library import.
+  which parts of the library import. Released on 2026-12-26. The maintainer's
+  rule (2026-12-26): modules that need a C library use Rust crates
+  instead, pulled in only when a program imports them (D56). `mpz` uses
+  `num-bigint`, `dbm` uses `redb`; the others, `grp` and `posix`'s
+  process and file descriptor calls are written in Rust in the runtime.
+  `conformance/cmods` matches a 1.0.1 built with these modules.
 - **0.16.0 (proposed):** `thread`.
 - **0.17.0 (proposed):** `parser`, `audioop`, `imageop` and `rgbimg`.
 - **Likely left out or stubbed, the maintainer's call:** the SGI modules
@@ -236,9 +241,9 @@ at a first error, later errors may still turn up.
 | `audiodev` | `access`, then SGI's `al` or Sun's `sunaudiodev` to play sound | 0.13.0, sound left out |
 | `importall`, `persist`, `tb` | `exec` | 0.14.0 |
 | `bdb`, `pdb`, `profile` | `exec`, and the debugger hooks `sys.settrace` and `sys.setprofile` with frame objects | 0.14.0, hooks to be planned |
-| `string`, `stringold` | the C module `strop` (the built-in `string` is used meanwhile) | 0.15.0 (proposed) |
-| `posixpath` | the C module `pwd` for `expanduser` (the built-in `posixpath` is used meanwhile) | 0.15.0 (proposed) |
-| `ftplib`, `mimetools`, `nntplib` | the C module `socket`; `ftplib` also `marshal` | 0.15.0 (proposed) |
+| `string`, `stringold` | the C module `strop` (the built-in `string` is used meanwhile) | 0.15.0 |
+| `posixpath` | the C module `pwd` for `expanduser` (the built-in `posixpath` is used meanwhile) | 0.15.0 |
+| `ftplib`, `mimetools`, `nntplib` | the C module `socket`; `ftplib` also `marshal` | 0.15.0 |
 | `Queue` | the C module `thread` | 0.16.0 (proposed) |
 | `macpath` | the Macintosh module `mac` | left out or stubbed |
 

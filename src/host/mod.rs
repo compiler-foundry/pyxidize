@@ -164,7 +164,8 @@ pub trait BuildHost {
 ///
 /// The build uses `<dir>/target` as its target directory (whatever
 /// `CARGO_TARGET_DIR` says), runs with `--offline` (generated projects only
-/// have path dependencies), and installs nothing.
+/// have path dependencies) unless the project needs registry crates (D56),
+/// and installs nothing.
 #[derive(Clone, Debug)]
 pub struct CargoBuildHost {
     pub cargo: PathBuf,
@@ -192,10 +193,11 @@ impl BuildHost for CargoBuildHost {
         let dir = std::path::absolute(dir).map_err(|e| io_err(dir, e))?;
         let target = dir.join("target");
         let mut cmd = Command::new(&self.cargo);
-        cmd.arg("build")
-            .arg("--quiet")
-            .arg("--offline")
-            .arg("--manifest-path")
+        cmd.arg("build").arg("--quiet");
+        if project.registry_crates.is_empty() {
+            cmd.arg("--offline");
+        }
+        cmd.arg("--manifest-path")
             .arg(dir.join("Cargo.toml"))
             .env("CARGO_TARGET_DIR", &target)
             .current_dir(&dir);

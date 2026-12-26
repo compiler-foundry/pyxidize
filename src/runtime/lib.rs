@@ -25,7 +25,14 @@ pub mod func;
 pub mod instances;
 pub mod interp;
 pub mod long;
+pub mod cmods;
+#[cfg(feature = "dbm")]
+pub mod dbm;
+#[cfg(feature = "mpz")]
+pub mod mpz;
+pub mod unixmods;
 pub mod members;
+pub mod native;
 pub mod modules;
 pub mod os;
 pub mod regex;

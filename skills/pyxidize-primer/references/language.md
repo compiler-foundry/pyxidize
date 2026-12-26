@@ -1,4 +1,4 @@
-# Language (0.14.0 profile, `pyxidize-0.14`)
+# Language (0.15.0 profile, `pyxidize-0.15`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -227,3 +227,17 @@ or conditional `def`, `**` (1.0.1 has none; use `pow`), `reload`.
   is -1 (octal and hex literals wrap).
 - Errors in interpreted code report the exec line; exec in a class body
   uses the module namespace; `access` inside exec'd code is SystemError.
+
+## Added in 0.15.0 (dynamic mode)
+
+- C modules written in Rust: `strop`, `marshal` (1.0.1's format), `md5`,
+  `rotor`, `pwd`, `grp`, `select`, `fcntl`, `socket` (all 18 methods).
+- `posix`/`os` gain `fork`, `execv`, `execve`, `wait`, `waitpid`, `pipe`,
+  `open`, `close`, `dup`, `read`, `write`, `lseek`, `fstat`, `fdopen`,
+  `nice`, `uname`, `setuid`, `setgid`, `setpgrp`, `setsid`, `setpgid`,
+  `tcgetpgrp`, `tcsetpgrp`.
+- `mpz` (on `num-bigint`) and `dbm` (on `redb`) pull their crate in only
+  when imported (D56); such a program's first build needs crates.io.
+- Profile notes: mpz limb is 64 bits (`L` in repr from 2**63), `>>`
+  floors; marshal writes ints over 32 bits as longs; dbm is one file
+  `name.db` with sorted keys.

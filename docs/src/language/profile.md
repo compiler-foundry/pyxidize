@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.14`, the profile of 0.14.0.
+`pyxidize-0.15`, the profile of 0.15.0.
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 
@@ -1105,10 +1105,73 @@ print what 1.0.1 prints.
   wrong side, which fails on any 64-bit 1.0.1; the conformance test runs it
   with the sign moved.
 
-## Not in 0.14.0
+## The first C modules (0.15.0)
+
+Each rule was checked against a Python 1.0.1 built from its sources with
+these modules (`tools/build-python-1.0.1-cmods.sh`); `conformance/cmods`
+holds the programs and 1.0.1's output. Objects of these modules are one
+kind of value in the runtime (D56), so they work wherever 1.0.1's do:
+methods, `__methods__`, attributes, `len`, indexing and, for `mpz`,
+arithmetic, comparison and the number conversions.
+
+- **[1.0.1]** `strop` has `string`'s functions and the constants
+  `whitespace`, `lowercase` and `uppercase` (the C locale's).
+- **[1.0.1]** `marshal.dump`, `load`, `dumps` and `loads` read and write
+  1.0.1's format: `None`, ints, floats, longs, strings, tuples, lists and
+  dictionaries; any other object is written as the unknown marker `?`, as
+  in 1.0.1. **[profile]** An int that
+  does not fit in 32 bits is written as a long, since Pyxidize's ints are
+  64-bit; 1.0.1 reads it back as a long.
+- **[1.0.1]** `md5.new` and `md5.md5` give objects with `update`,
+  `digest` and `copy`.
+- **[1.0.1]** `rotor.newrotor(key[, n])` gives 1.0.1's Enigma-like cipher,
+  byte for byte, with `encrypt`, `encryptmore`, `decrypt`, `decryptmore`
+  and `setkey`.
+- **[1.0.1]** `pwd` and `grp` read the system's user and group database.
+- **[1.0.1]** `select.select(r, w, x[, timeout])` takes numbers and
+  objects with a `fileno()` method and returns the objects it was given.
+  **[profile]** It uses `poll()`, so file descriptors above 1023 work.
+- **[1.0.1]** `fcntl.fcntl` and `fcntl.ioctl` take an int or a string
+  argument.
+- **[1.0.1]** `socket` has `socket`, `fromfd`, `gethostname`,
+  `gethostbyname` and `getservbyname`, the address families and socket
+  types, and socket objects with all 18 of 1.0.1's methods (`makefile`
+  gives a file object). Addresses are `(host, port)` tuples or Unix path
+  strings, and 1.0.1's two-argument forms such as `bind(host, port)` work.
+  **[profile]** `SIGPIPE` is ignored once a socket exists, so writing to
+  a closed connection raises `socket.error`.
+- **[1.0.1]** `posix` (and `os`) gain `fork`, `execv`, `execve`, `wait`,
+  `waitpid`, `pipe`, `open`, `close`, `dup`, `read`, `write`, `lseek`,
+  `fstat`, `fdopen`, `nice`, `uname`, `setuid`, `setgid`, `setpgrp`,
+  `setsid`, `setpgid`, `tcgetpgrp` and `tcsetpgrp`, and `_exit` leaves
+  without flushing, as in C.
+- **[profile]** `mpz` uses the `num-bigint` crate in place of GNU MP
+  (D56). **[1.0.1]** `mpz.mpz` takes an int, a long, a string (little
+  endian bytes) or an mpz; `powm`, `gcd`, `gcdext`, `sqrt`, `sqrtrem` and
+  `divm` and the method `binary` follow `mpzmodule.c`, with its messages.
+  **[profile]** Its limb is 64 bits, so a repr shows `L` from 2⁶³ and
+  `int()` accepts values up to 2⁶³ − 1, where 1.0.1 on 32-bit machines
+  switches at 2³¹; `>>` rounds toward minus infinity, as with the GNU MP 6
+  the reference interpreter was built with (GNU MP 1 rounded toward
+  zero).
+- **[profile]** `dbm` uses the `redb` crate in place of ndbm (D56).
+  **[1.0.1]** `dbm.open(name, 'r' | 'w' | 'rw', mode)` gives a database
+  with `keys`, `has_key`, `len`, indexing, assignment and `del`, and
+  1.0.1's errors. **[profile]** The database is the single file
+  `name.db` (as with the ndbm of BSD systems) in redb's format, so it
+  cannot share files with a C program; `keys()` come back sorted.
+- **[profile]** A program that imports `mpz` or `dbm` turns on that
+  module's crates in its copy of the runtime, so its first build fetches
+  them from crates.io (or uses Cargo's cache); other programs still build
+  offline.
+- **[1.0.1]** A call in an expression statement or a `print` item runs
+  once. (0.14.0 and earlier ran it two or three times in some programs
+  with classes.)
+
+## Not in 0.15.0
 
 `__del__`,
-frame objects, process control in `os`, and the C modules of 1.0.1's
-standard library. The [roadmap](../project/roadmap.md) says when each
+frame objects, and the later waves of 1.0.1's C modules (`thread`,
+`parser`, `audioop` and the rest). The [roadmap](../project/roadmap.md) says when each
 arrives. (Keyword arguments are not missing: Python 1.0.1 has none; its
 grammar allows only positional arguments in a call.)

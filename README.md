@@ -88,10 +88,25 @@ in place, tested and replaceable.
 - **Compiler events:** every stage reports its decisions (types and why,
   representations chosen, bindings) as structured events, optionally as JSON
   Lines.
-- **Offline:** compiling needs no network and no AI service.
+- **Offline:** compiling needs no network and no AI service. (Since
+  0.15.0, a program that imports `mpz` or `dbm` fetches one crate on its
+  first build.)
 
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
+
+## New in 0.15.0
+
+0.15.0 adds the first wave of 1.0.1's C modules:
+
+- **Written in Rust:** `strop`, `marshal`, `md5`, `rotor`, `pwd`, `grp`,
+  `select`, `fcntl` and `socket`, plus `posix`'s process and file
+  descriptor calls (`fork`, `exec`, `pipe`, `read`, `write` and more).
+- **On Rust crates:** `mpz` uses `num-bigint` and `dbm` uses `redb`, in
+  place of GNU MP and ndbm. Only a program that imports one of them pulls
+  the crate in, on its first build.
+- **Checked:** six new conformance programs print exactly what a 1.0.1
+  with these modules prints.
 
 ## New in 0.14.0
 
@@ -400,11 +415,12 @@ script:
   experimental access control.
 - **0.14.0, `exec`, `execfile` and `compile` (released 2026-12-26):** code from
   strings and files at run time, run by an interpreter in the binary.
+- **0.15.0, the portable C modules (released 2026-12-26):** `socket`,
+  `select`, `pwd`, `grp`, `fcntl`, `md5`, `rotor`, `marshal` and `strop` in
+  Rust, and `mpz` and `dbm` on Rust crates pulled in only when imported.
 
-- **After 0.14.0, 1.0.1's C modules in waves (proposed):** first the
-  portable ones (`socket`, `select`, `pwd`, `fcntl`, `dbm`, `md5`, `mpz`,
-  `rotor`, `marshal`, `strop`), then `thread`, then `parser`, `audioop`,
-  `imageop` and `rgbimg`. The SGI and Sun hardware modules, `mac` and the
+- **After 0.15.0, more C modules in waves (proposed):** `thread`, then
+  `parser`, `audioop`, `imageop` and `rgbimg`. The SGI and Sun hardware modules, `mac` and the
   `stdwin` GUI are likely left out or stubbed.
 
 The roadmap chapter has a module-by-module table of 1.0.1's standard
