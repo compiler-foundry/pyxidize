@@ -10,7 +10,7 @@ description: >
   "pyxidize check/emit/build", an error like "error[E401]".
 license: MIT
 metadata:
-  version: 0.13.0
+  version: 0.14.0
   repository: https://github.com/compiler-foundry/pyxidize
 ---
 
@@ -30,7 +30,8 @@ long integers and `%` formatting (0.4.0), and classes, your own modules,
 variables (0.10.0), and 1.0.1's rules for names, `def` and `class`
 anywhere, checked against a real 1.0.1 (0.11.0), and imports that run
 when reached, modules as objects and full tracebacks (0.12.0), and the
-`access` statement (0.13.0). Everything
+`access` statement (0.13.0), and `exec`, `execfile` and `compile` run by
+an interpreter in the binary (0.14.0). Everything
 since 0.3.0 needs
 **dynamic mode**: a program that does not fit the typed rules is
 compiled with run-time checked values instead

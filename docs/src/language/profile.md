@@ -1,7 +1,7 @@
 # The language profile
 
 Pyxidize compiles one profile per release. This page describes
-`pyxidize-0.13`, the profile of 0.13.0.
+`pyxidize-0.14`, the profile of 0.14.0.
 It says exactly what is accepted, what each construct means, where that
 meaning comes from, and what is rejected.
 

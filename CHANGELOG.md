@@ -3,7 +3,7 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## 0.14.0 (in development)
+## 0.14.0 (2026-12-26)
 
 `exec`, `execfile` and `compile`. Profile `pyxidize-0.14`.
 

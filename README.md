@@ -93,7 +93,7 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
-## New in 0.14.0 (in development)
+## New in 0.14.0
 
 0.14.0 adds `exec`, `execfile` and `compile`, run by an interpreter that
 the binary carries:
@@ -398,7 +398,7 @@ script:
   attributes, and `sys.exc_type` and tracebacks.
 - **0.13.0, the `access` statement (released 2026-12-26):** 1.0.1's
   experimental access control.
-- **0.14.0, `exec`, `execfile` and `compile` (in development):** code from
+- **0.14.0, `exec`, `execfile` and `compile` (released 2026-12-26):** code from
   strings and files at run time, run by an interpreter in the binary.
 
 - **After 0.14.0, 1.0.1's C modules in waves (proposed):** first the

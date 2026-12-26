@@ -60,7 +60,7 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
-## New in 0.14.0 (in development)
+## New in 0.14.0
 
 0.14.0 adds `exec`, `execfile` and `compile`: an interpreter in the binary
 runs code from strings, files and code objects with the program's own
