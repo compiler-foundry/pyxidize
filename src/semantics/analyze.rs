@@ -364,6 +364,8 @@ struct Analyzer<'m> {
     own_modules: HashSet<String>,
     /// The program imports `__main__` (0.12.0).
     main_imported: bool,
+    /// The program has an `access` statement (0.13.0).
+    uses_access: bool,
     /// Imported names that the module also assigns (0.12.0): plain module
     /// variables, which the import statement sets.
     rebound_imports: HashMap<String, String>,
@@ -408,6 +410,7 @@ impl<'m> Analyzer<'m> {
             class_frames: Vec::new(),
             active_globals: HashSet::new(),
             main_imported: false,
+            uses_access: false,
             rebound_imports: HashMap::new(),
             own_modules: module
                 .body
@@ -441,6 +444,42 @@ impl<'m> Analyzer<'m> {
 
     /// A construct that only dynamic mode compiles. In auto mode this sends
     /// the program to dynamic mode; in typed mode it is an error.
+    /// [1.0.1] compile.c com_access_stmt: the mode bits of an `access`
+    /// statement's types. A word other than `public`, `protected`,
+    /// `private`, `read` and `write` is W310 (1.0.1 prints "bad access
+    /// type" when it compiles) and counts as nothing.
+    fn access_mode(&mut self, types: &[Vec<ast::Name>]) -> i64 {
+        let mut mode = 0;
+        for words in types {
+            let (mut r, mut w, mut p) = (false, false, 0);
+            for word in words {
+                match word.id.as_str() {
+                    "public" => p = 0,
+                    "protected" => p = 1,
+                    "private" => p = 2,
+                    "read" => r = true,
+                    "write" => w = true,
+                    other => self.diags.push(
+                        Diagnostic::warning("W310", format!("bad access type `{other}`"), word.span)
+                            .with_note("Python 1.0.1 ignores it too: use public, protected, private, read and write"),
+                    ),
+                }
+            }
+            if !r && !w {
+                r = true;
+                w = true;
+            }
+            let shift = [0, 3, 6][p];
+            if r {
+                mode |= 0o4 << shift;
+            }
+            if w {
+                mode |= 0o2 << shift;
+            }
+        }
+        mode
+    }
+
     fn needs_dynamic(&mut self, construct: &str, span: Span) {
         self.diags.push(
             Diagnostic::error(
@@ -663,10 +702,16 @@ impl<'m> Analyzer<'m> {
             collect_assigned(&module.body, &mut assigned);
             let mut declared = HashSet::new();
             globals_declared(&module.body, &mut declared);
+            // A module with an `access` statement keeps every `def` as code
+            // that binds a variable (0.13.0).
+            let has_access = ast::has_access(&module.body);
             for stmt in &module.body {
                 if let ast::StmtKind::FuncDef(def) = &stmt.kind {
                     let name = &def.name.id;
-                    if all.iter().filter(|d| d.name.id == *name).count() == 1
+                    // The linker's functions (`m.__body__`, a module's plain
+                    // `m.f`) stay plain: the linker decided for them.
+                    if (!has_access || name.contains('.'))
+                        && all.iter().filter(|d| d.name.id == *name).count() == 1
                         && !assigned.iter().any(|n| n.id == *name)
                         && !declared.contains(name)
                     {
@@ -1186,10 +1231,13 @@ impl<'m> Analyzer<'m> {
             assigned.push(ast::Name { id: hidden, span });
         }
         for name in assigned {
-            if globals.contains(&name.id) {
+            // `m.x = v` and `del m.x` on one of the program's modules (the
+            // linker's `m.x`) assign the module's variable, never a local.
+            let member = name.id.contains('.') && !name.id.contains(':');
+            if globals.contains(&name.id) || member {
                 self.add_module_var(&name.id, name.span);
                 self.shared.insert(name.id.clone());
-                if !early.contains(&name.id) {
+                if member || !early.contains(&name.id) {
                     continue;
                 }
             }
@@ -1680,6 +1728,38 @@ impl<'m> Analyzer<'m> {
                     iter,
                     body,
                     orelse,
+                }
+            }
+            ast::StmtKind::Access { names, types } => {
+                if !self.dynamic {
+                    self.needs_dynamic("the `access` statement", span);
+                }
+                self.uses_access = true;
+                let mode = self.access_mode(types);
+                let defmode = match ctx {
+                    _ if !self.class_frames.is_empty() => self
+                        .class_frames
+                        .last()
+                        .and_then(|f| f.values().next())
+                        .and_then(|h| h.split(':').next())
+                        .map(|n| format!("pyx_dm_k{n}")),
+                    Ctx::Module => Some("pyx_dm".to_string()),
+                    Ctx::Function(i) if self.funcs[i].qual.ends_with(".__body__") => {
+                        Some("pyx_dm".to_string())
+                    }
+                    Ctx::Function(_) => None,
+                };
+                let mut targets = Vec::new();
+                for n in names.iter().flatten() {
+                    let (var, _) = self.resolve_var(&n.id, ctx)?;
+                    self.note_assignment(ctx, &var);
+                    targets.push(var);
+                }
+                tir::StmtKind::Access {
+                    star: names.is_none(),
+                    vars: targets,
+                    mode,
+                    defmode,
                 }
             }
             ast::StmtKind::Del { targets } => {
@@ -3569,7 +3649,10 @@ impl<'m> Analyzer<'m> {
                         self.finalize_block(b);
                     }
                 }
-                tir::StmtKind::Pass | tir::StmtKind::Break | tir::StmtKind::Continue => {}
+                tir::StmtKind::Pass
+                | tir::StmtKind::Break
+                | tir::StmtKind::Continue
+                | tir::StmtKind::Access { .. } => {}
                 tir::StmtKind::ClassDef { bases, body, .. } => {
                     for b in bases {
                         self.finalize_expr(b);
@@ -3669,7 +3752,9 @@ impl<'m> Analyzer<'m> {
                 .maybe_unassigned
                 .contains(&(MODULE_SCOPE.to_string(), name.clone()))
                 || self.dir_scopes.contains(MODULE_SCOPE)
-                || name.contains(':');
+                || name.contains(':')
+                // Any variable may hold an access object (0.13.0).
+                || self.uses_access;
             globals.push(tir::GlobalVar {
                 mutable: self.mutable(MODULE_SCOPE, &name) || checked,
                 checked,
@@ -3686,7 +3771,8 @@ impl<'m> Analyzer<'m> {
                 .iter()
                 .map(|(n, s)| {
                     // A parameter that `del` may unassign (dynamic mode).
-                    let checked = self.maybe_unassigned.contains(&(fname.clone(), n.clone()));
+                    let checked = self.maybe_unassigned.contains(&(fname.clone(), n.clone()))
+                        || self.uses_access;
                     tir::LocalVar {
                         name: n.clone(),
                         ty: self.ty(*s).unwrap_or(ValueType::None),
@@ -3701,7 +3787,8 @@ impl<'m> Analyzer<'m> {
                 .map(|(n, s)| {
                     let checked = self.maybe_unassigned.contains(&(fname.clone(), n.clone()))
                         || self.dir_scopes.contains(&fname)
-                        || n.contains(':');
+                        || n.contains(':')
+                        || self.uses_access;
                     tir::LocalVar {
                         name: n.clone(),
                         ty: self.ty(*s).unwrap_or(ValueType::None),
@@ -3743,6 +3830,7 @@ impl<'m> Analyzer<'m> {
             bindings,
             crates,
             main_imported: self.main_imported,
+            uses_access: self.uses_access,
             warnings: self
                 .diags
                 .clone()
@@ -3945,6 +4033,16 @@ impl<'m> Analyzer<'m> {
 fn collect_assigned(stmts: &[ast::Stmt], out: &mut Vec<ast::Name>) {
     for s in stmts {
         match &s.kind {
+            // `access x: ...` binds `x` in the scope (0.13.0).
+            ast::StmtKind::Access {
+                names: Some(names), ..
+            } => {
+                for name in names {
+                    if !out.iter().any(|n| n.id == name.id) {
+                        out.push(name.clone());
+                    }
+                }
+            }
             ast::StmtKind::Assign { targets, .. } | ast::StmtKind::Del { targets } => {
                 for t in targets {
                     for name in t.names() {
@@ -4136,6 +4234,12 @@ fn stmt_shallow_names(kind: &ast::StmtKind, out: &mut Vec<String>) {
                 out.push(name.id.clone());
             }
         }
+    }
+    if let ast::StmtKind::Access {
+        names: Some(names), ..
+    } = kind
+    {
+        out.extend(names.iter().map(|n| n.id.clone()));
     }
 }
 
@@ -4404,6 +4508,16 @@ fn da_stmt(
         }
         tir::StmtKind::Break | tir::StmtKind::Continue => *state = None,
         tir::StmtKind::Pass => {}
+        // An access object now holds the name (0.13.0).
+        tir::StmtKind::Access { vars, .. } => {
+            if let Some(set) = state.as_mut() {
+                for var in vars {
+                    if tracked(var) {
+                        set.insert(var.name().to_string());
+                    }
+                }
+            }
+        }
         tir::StmtKind::If { branches, orelse } => {
             let mut result: Option<BTreeSet<String>> = None;
             let current = state.clone();
@@ -4853,6 +4967,13 @@ fn stored_before_global(
             }
             ast::StmtKind::FuncDef(def) => store(&def.name.id, declared, out),
             ast::StmtKind::ClassDef(class) => store(&class.name.id, declared, out),
+            ast::StmtKind::Access {
+                names: Some(names), ..
+            } => {
+                for n in names {
+                    store(&n.id, declared, out);
+                }
+            }
             ast::StmtKind::For {
                 target,
                 body,

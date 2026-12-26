@@ -1,0 +1,67 @@
+c.getx() -> 1
+c.gety() -> 2
+c.z -> 3
+d.dy() -> 2
+c.x -> c.x -> AccessError read access denied
+c.y -> c.y -> AccessError read access denied
+d.dx() -> d.dx() -> AccessError read access denied
+d.y -> d.y -> AccessError read access denied
+c.w -> c.w -> AccessError no current value
+c.z -> 'str'
+['__init__', 'getx', 'gety', 'w', 'x', 'y', 'z']
+['w', 'x', 'y', 'z']
+<type 'access'> 384 None
+None 1
+<type 'access'> 1
+hasattr(c, "x") -> 0
+getattr(c, "x") -> getattr(c, "x") -> AccessError read access denied
+setattr(c, "x", 3) -> setattr(c, "x", 3) -> AccessError write access denied
+setattr(c, "z", 4) -> None
+k1.peek(k2) -> 1
+Priv().look(k1) -> 1
+Priv().look(k1) -> 7
+Sub().lookb(k1) -> 2
+Sub().looka(k1) -> Sub().looka(k1) -> AccessError read access denied
+Other().lookb(k1) -> Other().lookb(k1) -> AccessError read access denied
+k1.meth() -> 7
+k1.c -> 5
+L() -> L() -> ConflictError a
+388 388 6 2 416
+O.v = "x" -> O.v = "x" -> AccessError assign value of inappropriate type
+str 2 ['v']
+A.x = 6 -> A.x = 6 -> AccessError write access denied
+A().m() -> 1
+A.m = 3 -> A.m = 3 -> AccessError write access denied
+B().get() -> 2
+B.x -> B.x -> AccessError read access denied
+B.x = 3 -> B.x = 3 -> AccessError write access denied
+B().get() -> 4
+BB().get2() -> BB().get2() -> AccessError read access denied
+BB().get() -> 4
+x.pub() -> 'hid'
+x.hid -> x.hid -> AccessError read access denied
+x.hid() -> x.hid() -> AccessError read access denied
+384 6 <type 'function'>
+3 ['x']
+v.x -> v.x -> AccessError no current value
+v.x -> [1]
+w.getnchannels() -> 2
+w.read() -> 'data'
+w._file -> w._file -> AccessError read access denied
+w._read() -> w._read() -> AccessError read access denied
+Init() -> <type 'instance'>
+Init(1) -> Init(1) -> TypeError this classobject() takes no arguments
+s.get() -> 3
+s.both() -> 3
+Base.get(s) -> 3
+map -> [3, 4]
+repr -> 'Base(3)'
+add -> 8
+s.v -> s.v -> AccessError read access denied
+g() -> 3
+Traceback (innermost last):
+  File "classes.py", line 202
+    class Bad:
+  File "classes.py", line 204
+    def m(self): return 'm'
+AccessError: write access denied

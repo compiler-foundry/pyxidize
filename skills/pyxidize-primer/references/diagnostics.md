@@ -14,6 +14,7 @@ and `= note:` lines with reasons.
 | E308 | `True`/`False`, or (typed mode) an undefined name | Use `1`/`0`; define it |
 | W308 | Warning: undefined name; NameError when the line runs (often an outer variable inside a `lambda`) | Define it; pass the outer value in as a parameter |
 | W309 | Warning: module code calls `f()` above `def f`; NameError when it runs | Move the call below the `def` |
+| W310 | Warning: bad access type in `access x: ...` (0.13.0); the word counts as nothing | Use public, protected, private, read, write |
 | E310 | Variable assigned only on some paths | Assign it before the `if`, or in every branch |
 | E401 | One name with two types; a list with two item types; `s[0] = 'x'` on a string | Use separate names, convert with `str()`, build a new string |
 | E402 | Nothing fixes a type (an uncalled function's parameter, an empty list nothing fills) | Call the function, use the parameter, or append to the list |

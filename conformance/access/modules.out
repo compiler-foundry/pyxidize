@@ -1,0 +1,40 @@
+g1 -> g1 -> AccessError read access denied
+g2 -> 0
+g3 -> g3 -> AccessError write access denied
+g4 -> 'v'
+g5 -> g5 -> AccessError write access denied
+g6 -> g6 -> AccessError write access denied
+g7 -> (0, 1)
+g8 -> 'later'
+g9 -> g9 -> AccessError write access denied
+secret -> secret -> AccessError read access denied
+shown -> 'v'
+2 s
+<type 'access'> <type 'int'> <type 'access'>
+2
+y -> y -> AccessError no current value
+3
+override can't override access
+z assign value of inappropriate type
+[2]
+z after del no current value
+[3]
+str
+2.5
+eval -> 3.5
+ro -> ro -> AccessError no current value
+ro write access denied
+f() -> 2
+g() -> 3
+g2() -> g2() -> AccessError assign value of inappropriate type
+h no current value
+q() -> 1
+r(1) -> r(1) -> AccessError write access denied
+2
+class body read access denied
+end
+privileged:
+outside(p) -> outside(p) -> AccessError read access denied
+outside(p) -> 1
+outside(p) -> 1
+1

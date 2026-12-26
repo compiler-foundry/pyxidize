@@ -59,6 +59,9 @@ pub enum Value {
     XRange(Rc<XRange>),
     /// A traceback object (0.12.0): `tb_lineno` and `tb_next`.
     Traceback(Rc<TbObj>),
+    /// An access object (0.13.0), which `access` puts in a variable or a
+    /// dictionary in place of the value it guards.
+    Access(Rc<crate::access::AccessObj>),
 }
 
 /// 1.0.1's range object (`Objects/rangeobject.c`): `len` numbers from
@@ -137,6 +140,10 @@ impl std::fmt::Debug for Value {
 pub struct FuncObj {
     pub id: usize,
     pub name: Rc<str>,
+    /// The class it was found in, for a method taken from a class in a
+    /// program with `access` (0.13.0): the method runs with that class as
+    /// its owner (`instancemethod`'s `im_class`).
+    pub class: Option<Rc<ClassObj>>,
 }
 
 impl FuncObj {
@@ -144,6 +151,7 @@ impl FuncObj {
         FuncObj {
             id,
             name: Rc::from(name),
+            class: None,
         }
     }
 }
@@ -187,6 +195,53 @@ impl ClassObj {
     pub fn lookup(&self, name: &str) -> Option<Value> {
         attr_get(&self.attrs, name).or_else(|| self.bases.iter().find_map(|b| b.lookup(name)))
     }
+
+    /// The class's own dictionary.
+    pub fn attrs(&self) -> &Dict {
+        &self.attrs
+    }
+}
+
+/// `class_lookup` that also gives the class the name was found in.
+pub fn lookup_in(class: &Rc<ClassObj>, name: &str) -> Option<(Value, Rc<ClassObj>)> {
+    if let Some(v) = attr_get(&class.attrs, name) {
+        return Some((v, class.clone()));
+    }
+    class.bases.iter().find_map(|b| lookup_in(b, name))
+}
+
+/// A function found in `class`, which becomes its owner when it runs
+/// (programs with `access`).
+fn with_class(f: FuncObj, class: &Rc<ClassObj>) -> FuncObj {
+    if crate::access::enabled() {
+        FuncObj {
+            class: Some(class.clone()),
+            ..f
+        }
+    } else {
+        f
+    }
+}
+
+/// [1.0.1] classobject.c addaccess: an instance gets a copy of each
+/// value-less access object of its class and the class's bases (bases
+/// first); a name copied twice is `ConflictError`.
+fn add_access(class: &ClassObj, inst: &Dict, line: u32) -> PyResult<()> {
+    for b in &class.bases {
+        add_access(b, inst, line)?;
+    }
+    for (k, v) in class.attrs.items_vec() {
+        let Value::Access(a) = &v else { continue };
+        if a.value.borrow().is_some() {
+            continue;
+        }
+        let Value::Str(name) = &k else { continue };
+        if let Some(Value::Access(_)) = inst.get_str(name) {
+            return Err(crate::access::conflict_error(name, line));
+        }
+        inst.set_str(name, crate::access::clone_access(a));
+    }
+    Ok(())
 }
 
 fn type_error(message: &str, line: u32) -> PyErr {
@@ -242,6 +297,7 @@ impl Value {
             Value::Array(_) => "array",
             Value::XRange(_) => "xrange",
             Value::Traceback(_) => "traceback",
+            Value::Access(_) => "access",
         }
     }
 
@@ -269,6 +325,7 @@ impl Value {
             Value::Array(a) => Rc::as_ptr(a) as *const u8 as usize,
             Value::XRange(r) => Rc::as_ptr(r) as *const u8 as usize,
             Value::Traceback(t) => Rc::as_ptr(t) as *const u8 as usize,
+            Value::Access(a) => Rc::as_ptr(a) as *const u8 as usize,
             Value::Func(f) => f.id,
             _ => 0,
         }
@@ -287,7 +344,7 @@ impl Value {
             Value::Dict(d) => !d.is_empty(),
             Value::Array(a) => !a.is_empty(),
             Value::XRange(r) => r.total() != 0,
-            Value::Traceback(_) => true,
+            Value::Traceback(_) | Value::Access(_) => true,
             Value::Class(_)
             | Value::Instance(_)
             | Value::Func(_)
@@ -1352,7 +1409,9 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::File(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
         Value::Regex(r) => Key::Ptr(Rc::as_ptr(r) as *const u8 as usize),
         Value::Traceback(t) => Key::Ptr(Rc::as_ptr(t) as *const u8 as usize),
-        Value::Array(_) | Value::XRange(_) => return Err(type_error("unhashable type", line)),
+        Value::Array(_) | Value::XRange(_) | Value::Access(_) => {
+            return Err(type_error("unhashable type", line));
+        }
         Value::Method(_) | Value::BoundBuiltin(_) => {
             return Err(type_error("unhashable type", line));
         }
@@ -1646,16 +1705,28 @@ pub fn new_class(
     for (k, v) in attrs {
         attr_set(&class.attrs, k, v);
     }
-    Ok(Value::Class(Rc::new(class)))
+    let class = Rc::new(class);
+    // [1.0.1] newclassobject: the class owns the access objects of its
+    // body.
+    for (_, v) in class.attrs.items_vec() {
+        if let Value::Access(a) = v {
+            *a.owner.borrow_mut() = crate::access::Owner::Class(Rc::downgrade(&class));
+        }
+    }
+    Ok(Value::Class(class))
 }
 
 /// A new instance with no attributes of its own (`__init__` is called by
 /// the generated code).
-pub fn new_instance(class: &Rc<ClassObj>) -> Value {
-    Value::Instance(Rc::new(InstanceObj {
+pub fn new_instance(class: &Rc<ClassObj>, line: u32) -> PyResult<Value> {
+    let attrs = Dict::new();
+    if crate::access::enabled() {
+        add_access(class, &attrs, line)?;
+    }
+    Ok(Value::Instance(Rc::new(InstanceObj {
         class: class.clone(),
-        attrs: Dict::new(),
-    }))
+        attrs,
+    })))
 }
 
 /// `object.name` (`instance_getattr`, `class_getattr`): an instance's own
@@ -1672,11 +1743,15 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
                 return Ok(Value::Dict(inst.attrs.clone()));
             }
             if let Some(x) = attr_get(&inst.attrs, name) {
-                return Ok(x);
+                return crate::access::unwrap(x, crate::access::Caller::Method, line);
             }
-            match inst.class.lookup(name) {
-                Some(Value::Func(f)) => Ok(Value::Method(Rc::new((v.clone(), f)))),
-                Some(x) => Ok(x),
+            match lookup_in(&inst.class, name) {
+                Some((x, class)) => {
+                    match crate::access::unwrap(x, crate::access::Caller::Method, line)? {
+                        Value::Func(f) => Ok(Value::Method(Rc::new((v.clone(), with_class(f, &class))))),
+                        x => Ok(x),
+                    }
+                }
                 None => Err(missing()),
             }
         }
@@ -1686,8 +1761,17 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
                 c.bases.iter().map(|b| Value::Class(b.clone())).collect(),
             )),
             "__dict__" => Ok(Value::Dict(c.attrs.clone())),
-            _ => c.lookup(name).ok_or_else(missing),
+            _ => match lookup_in(c, name) {
+                Some((x, class)) => {
+                    match crate::access::unwrap(x, crate::access::Caller::Method, line)? {
+                        Value::Func(f) => Ok(Value::Func(with_class(f, &class))),
+                        x => Ok(x),
+                    }
+                }
+                None => Err(missing()),
+            },
         },
+        Value::Access(a) => crate::access::getattr(a, name, line),
         // A module's constant, or its function as a value.
         Value::Module(m) => {
             if let Some(v) = crate::modules::extra_get(m, name) {
@@ -1843,12 +1927,18 @@ pub fn setattr(v: &Value, name: &str, value: Value, line: u32) -> PyResult<()> {
             if is_special(name) {
                 return Err(type_error("read-only special attribute", line));
             }
+            if let Some(Value::Access(a)) = attr_get(&inst.attrs, name) {
+                return crate::access::set(&a, crate::access::Caller::Method, Some(value), line);
+            }
             attr_set(&inst.attrs, name, value);
             Ok(())
         }
         Value::Class(c) => {
             if is_special(name) {
                 return Err(type_error("read-only special attribute", line));
+            }
+            if let Some(Value::Access(a)) = attr_get(&c.attrs, name) {
+                return crate::access::set(&a, crate::access::Caller::Method, Some(value), line);
             }
             attr_set(&c.attrs, name, value);
             Ok(())
@@ -1892,6 +1982,13 @@ pub fn callee(f: &Value, args: Vec<Value>, line: u32) -> PyResult<Callee> {
         Value::BoundBuiltin(m) => Ok(Callee::BoundBuiltin(m.0.clone(), m.1.clone(), args)),
         _ => Err(type_error("call of non-function", line)),
     }
+}
+
+/// [1.0.1] newinstanceobject: the new instance's `__init__`
+/// (`instance_getattr`), or `None` when that fails, even for an access
+/// error.
+pub fn init_method(inst: &Value) -> Option<Value> {
+    getattr(inst, "__init__", 0).ok()
 }
 
 /// `__init__` found in a class, bound to the new instance.
@@ -2012,6 +2109,9 @@ pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
             if is_special(name) {
                 return Err(type_error("read-only special attribute", line));
             }
+            if let Some(Value::Access(a)) = attr_get(&inst.attrs, name) {
+                return crate::access::set(&a, crate::access::Caller::Method, None, line);
+            }
             if remove(&inst.attrs) {
                 Ok(())
             } else {
@@ -2025,6 +2125,9 @@ pub fn delattr(v: &Value, name: &str, line: u32) -> PyResult<()> {
         Value::Class(c) => {
             if is_special(name) {
                 return Err(type_error("read-only special attribute", line));
+            }
+            if let Some(Value::Access(a)) = attr_get(&c.attrs, name) {
+                return crate::access::set(&a, crate::access::Caller::Method, None, line);
             }
             if remove(&c.attrs) {
                 Ok(())
@@ -2571,6 +2674,7 @@ impl Repr for Value {
             Value::Traceback(t) => {
                 format!("<traceback object at {:x}>", Rc::as_ptr(t) as *const u8 as usize)
             }
+            Value::Access(a) => crate::access::repr(a),
             Value::XRange(r) => format!(
                 "(range({}, {}, {}) * {})",
                 r.start,

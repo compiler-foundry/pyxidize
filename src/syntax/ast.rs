@@ -63,6 +63,14 @@ pub enum StmtKind {
     Global {
         names: Vec<Name>,
     },
+    /// `access a, b: private, public read` (0.13.0): `names` is `None` for
+    /// `access *:`, which sets the mode of names that the scope binds
+    /// later. Each access type is its words (`public`, `protected`,
+    /// `private`, `read`, `write`); the compiler works out the mode.
+    Access {
+        names: Option<Vec<Name>>,
+        types: Vec<Vec<Name>>,
+    },
     /// `del a, b[i], c.x`: each target is deleted, left to right.
     Del {
         targets: Vec<Target>,
@@ -470,4 +478,29 @@ impl Expr {
             }
         }
     }
+}
+
+/// Whether a body has an `access` statement outside its functions and
+/// classes (0.13.0): such a scope keeps every `def` as code that binds a
+/// variable.
+pub fn has_access(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|s| match &s.kind {
+        StmtKind::Access { .. } => true,
+        StmtKind::If { branches, orelse } => {
+            branches.iter().any(|(_, b)| has_access(b)) || orelse.as_deref().is_some_and(has_access)
+        }
+        StmtKind::While { body, orelse, .. } | StmtKind::For { body, orelse, .. } => {
+            has_access(body) || orelse.as_deref().is_some_and(has_access)
+        }
+        StmtKind::Try {
+            body,
+            handlers,
+            finally,
+        } => {
+            has_access(body)
+                || handlers.iter().any(|h| has_access(&h.body))
+                || finally.as_deref().is_some_and(has_access)
+        }
+        _ => false,
+    })
 }

@@ -118,19 +118,20 @@ fn several_errors_are_reported_in_one_run() {
 
 #[test]
 fn unsupported_constructs_produce_events() {
+    // `access` parses since 0.13.0; `exec` is still unsupported.
     let source = SourceFile::new("t.py", "access x: public\nexec 'y'\n");
     let mut obs = CollectingObserver::new();
     let _ = pyxidize::parse(&source, &mut obs);
     let events: Vec<&CompilerEvent> = obs.of_kind("unsupported_construct").collect();
-    assert_eq!(events.len(), 2);
+    assert_eq!(events.len(), 1);
     match events[0] {
         CompilerEvent::UnsupportedConstruct {
             construct,
             location,
             ..
         } => {
-            assert_eq!(construct, "the `access` statement");
-            assert_eq!((location.line, location.column), (1, 1));
+            assert_eq!(construct, "`exec`");
+            assert_eq!((location.line, location.column), (2, 1));
         }
         _ => unreachable!(),
     }

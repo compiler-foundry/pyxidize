@@ -42,6 +42,19 @@ The others need a C module of 1.0.1 (`audioop`, `md5`, `rgbimg`, `select`,
 use a name that is never defined (`bitvec.py`, a bug in the demo itself) or
 import `__builtin__` (`Range.py`).
 
+## The `access` statement
+
+`conformance/access` holds two programs written for 0.13.0, `classes.py`
+and `modules.py` (with the module `accmod.py`), and the output a real
+Python 1.0.1 prints for each, standard output then standard error, in
+their `.out` files. They try every rule of the `access` statement:
+private, protected and public bits, `access *`, inherited and privileged
+access, instance copies and `ConflictError`, module variables from another
+module, names in functions and class bodies, type checks and `del`.
+`tests/access.rs` builds both and compares; they match exactly. 1.0.1's
+own `Lib/wave.py`, which protects its readers' and writers' state with
+`access`, also writes and reads a WAV file as under 1.0.1.
+
 ## Running it
 
 ```text

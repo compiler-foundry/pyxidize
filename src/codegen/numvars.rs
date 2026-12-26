@@ -246,6 +246,7 @@ fn collect<'a>(stmts: &'a [Stmt], out: &mut HashMap<String, Vec<Binding<'a>>>) {
             StmtKind::Expr { .. }
             | StmtKind::Print { .. }
             | StmtKind::Pass
+            | StmtKind::Access { .. }
             | StmtKind::Break
             | StmtKind::Continue
             | StmtKind::Return { .. }

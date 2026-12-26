@@ -3,6 +3,26 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 0.13.0 (2026-12-26)
+
+The `access` statement. Profile `pyxidize-0.13`.
+
+- `access names: types` and `access *: types`, with 1.0.1's access
+  objects (D54): private, protected and public read and write bits, the
+  owner and `__privileged__` code, related classes, type checks,
+  instances' own copies (`ConflictError`), module variables read from
+  other modules, `AccessError` with 1.0.1's messages, and `__dict__`
+  values of type `access`. A bad access type is warning W310 (`E512` now
+  covers only `exec`).
+- `conformance/access`: two programs that print exactly what 1.0.1 prints;
+  1.0.1's `Lib/wave.py`, which uses `access`, writes and reads a WAV file
+  the same way.
+- An error inside a class body passes out of a frame at the `class` line,
+  as in 1.0.1.
+- Fixed: `m.x = v` and `del m.x` inside a function, on one of the
+  program's modules, made a local variable instead of setting `m`'s;
+  `m.__dict__` on one of the program's modules was a `NameError`.
+
 ## 0.12.0 (2026-12-25)
 
 Modules and exceptions. Profile `pyxidize-0.12`.

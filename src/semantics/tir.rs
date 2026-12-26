@@ -42,6 +42,9 @@ pub struct TypedModule {
     /// The program imports `__main__` (0.12.0): its module variables are
     /// attributes of a module object.
     pub main_imported: bool,
+    /// The program has an `access` statement (0.13.0): names and
+    /// attributes may hold access objects.
+    pub uses_access: bool,
     /// Warnings about a program that compiled (W308, W309).
     pub warnings: Vec<crate::diagnostics::Diagnostic>,
 }
@@ -177,6 +180,16 @@ pub enum StmtKind {
     },
     /// `class Name(bases):` (dynamic mode): builds the class object and
     /// assigns it to `target`.
+    /// `access a, b: mode` or `access *: mode` (0.13.0). `mode` is 1.0.1's
+    /// mode bits (`AC_R_PRIVATE` ...); `defmode` names the generated
+    /// variable that holds the scope's mode for new names (`access *`),
+    /// `None` in a function, where 1.0.1 ignores it.
+    Access {
+        star: bool,
+        vars: Vec<VarRef>,
+        mode: i64,
+        defmode: Option<String>,
+    },
     ClassDef {
         target: VarRef,
         name: String,

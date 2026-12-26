@@ -60,6 +60,13 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## New in 0.13.0
+
+0.13.0 adds 1.0.1's `access` statement: access objects that guard names,
+class and instance attributes and module variables, with its private,
+protected and public rules, `__privileged__` code, type checks,
+`AccessError` and `ConflictError`, checked against a real 1.0.1.
+
 ## New in 0.12.0
 
 0.12.0 runs a module's code when its first import is reached (import

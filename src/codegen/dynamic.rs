@@ -60,7 +60,7 @@ impl<'a> Gen<'a> {
                     } else {
                         self.d_value(value)
                     };
-                    let assign = self.d_assign_var(var, v);
+                    let assign = self.d_assign_var(var, v, line);
                     self.w.line(&assign);
                 } else {
                     let t = self.tmp("v");
@@ -130,6 +130,30 @@ impl<'a> Gen<'a> {
                     self.d_del(t, line);
                 }
             }
+            // [1.0.1] ceval.c ACCESS_MODE (0.13.0).
+            StmtKind::Access {
+                star,
+                vars,
+                mode,
+                defmode,
+            } => {
+                if *star {
+                    if let Some(dm) = defmode {
+                        self.w.line(&format!("{dm} = {mode};"));
+                    }
+                }
+                for var in vars {
+                    let owner = match var {
+                        VarRef::Local { .. } => "pyxidize_rt::access::Owner::Scope",
+                        _ if var.name().contains(':') => "pyxidize_rt::access::Owner::Scope",
+                        _ => "pyxidize_rt::access::module_owner()",
+                    };
+                    self.w.line(&format!(
+                        "pyxidize_rt::access::declare(&mut {}, {mode}, {owner}, {line})?;",
+                        Self::slot(var)
+                    ));
+                }
+            }
             StmtKind::ClassDef {
                 target,
                 name,
@@ -143,6 +167,14 @@ impl<'a> Gen<'a> {
                 let bases: Vec<String> = bases.iter().map(|b| self.d_hoisted(b)).collect();
                 let b = self.tmp("bases");
                 self.w.line(&format!("let {b}: Vec<Value> = vec![{}];", bases.join(", ")));
+                if self.module.uses_access
+                    && let Some((_, var)) = namespace.first()
+                    && let Some((n, _)) = var.name().split_once(':')
+                {
+                    // The class body's mode for new names (`access *`).
+                    let n = n.rsplit('.').next().unwrap_or(n);
+                    self.w.line(&format!("let mut pyx_dm_k{n}: i64 = 0;"));
+                }
                 for (_, var) in namespace {
                     let clear = match var {
                         VarRef::Shared { name } => format!("cx.g.{} = None;", rust_ident(name)),
@@ -152,7 +184,19 @@ impl<'a> Gen<'a> {
                     };
                     self.w.line(&clear);
                 }
+                // [1.0.1] The body runs as a call (com_classdef makes it a
+                // function), so an error in it passes out of a frame at
+                // the `class` line (0.13.0).
+                let c = self.tmp("c");
+                self.w
+                    .open(&format!("let {c} = (|| -> PyResult<pv::Flow> {{"));
+                self.try_frames.push(self.loops.len());
                 self.d_block(body);
+                self.try_frames.pop();
+                self.w.line("Ok(pv::Flow::Next)");
+                self.w.close("})();");
+                self.w
+                    .line(&format!("{c}.map_err(|pyx_e| pyx_e.called_from({line}))?;"));
                 let e = self.tmp("ns");
                 self.w.line(&format!("let mut {e}: Vec<(&str, Value)> = Vec::new();"));
                 for (a, var) in namespace {
@@ -168,7 +212,7 @@ impl<'a> Gen<'a> {
                 self.w.line(&format!(
                     "let {t} = pv::new_class({name:?}, {b}, {e}, {line})?;"
                 ));
-                let assign = self.d_assign_var(target, t);
+                let assign = self.d_assign_var(target, t, line);
                 self.w.line(&assign);
             }
             StmtKind::If { branches, orelse } => {
@@ -467,8 +511,15 @@ impl<'a> Gen<'a> {
             "fn pyx_call_value(cx: &mut Ctx, f: &Value, args: Vec<Value>, line: u32) -> PyResult<Value> {",
         );
         self.w.open("match pv::callee(f, args, line)? {");
-        self.w
-            .line("pv::Callee::Func(id, args) => pyx_call_func(cx, id, args, line),");
+        if self.module.uses_access {
+            // A method runs with the class it was found in (0.13.0).
+            self.w.line(
+                "pv::Callee::Func(id, args) => { pyxidize_rt::access::set_pending(f); let r = pyx_call_func(cx, id, args, line); pyxidize_rt::access::clear_pending(); r }",
+            );
+        } else {
+            self.w
+                .line("pv::Callee::Func(id, args) => pyx_call_func(cx, id, args, line),");
+        }
         if self.has_classes {
             // `str` of an instance calls its `__repr__`.
             self.w.line(
@@ -497,10 +548,9 @@ impl<'a> Gen<'a> {
             "pv::Callee::BoundBuiltin(recv, name, args) => pyx_call_method(cx, &recv, &name, args, line),",
         );
         self.w.open("pv::Callee::Class(class, args) => {");
-        self.w.line("let inst = pv::new_instance(&class);");
-        self.w.open("match class.lookup(\"__init__\") {");
+        self.w.line("let inst = pv::new_instance(&class, line)?;");
+        self.w.open("match pv::init_method(&inst) {");
         self.w.open("Some(init) => {");
-        self.w.line("let init = pv::bind(&init, &inst);");
         self.w
             .line("let r = pyx_call_value(cx, &init, args, line)?;");
         self.w.line("pv::check_init(r, line)?;");
@@ -667,7 +717,86 @@ impl<'a> Gen<'a> {
         })
     }
 
-    fn d_assign_var(&self, var: &VarRef, value: String) -> String {
+    /// The Rust place of a checked or shared variable.
+    fn slot(var: &VarRef) -> String {
+        match var {
+            VarRef::Shared { name } => format!("cx.g.{}", rust_ident(name)),
+            VarRef::Local { name } | VarRef::ModuleLocal { name } => rust_ident(name),
+        }
+    }
+
+    /// Who asks when a variable is read (0.13.0): a function's own locals
+    /// are the owner's (`LOAD_FAST`); module variables and a class body's
+    /// names are read as the module (`LOAD_NAME` and `LOAD_GLOBAL` pass
+    /// `f_globals`).
+    fn load_caller(var: &VarRef) -> &'static str {
+        match var {
+            VarRef::Local { name } if !name.contains(':') => "pyxidize_rt::access::Caller::Local",
+            _ => "pyxidize_rt::access::Caller::Module",
+        }
+    }
+
+    /// A `global` variable assigned or deleted inside a function: 1.0.1's
+    /// `STORE_GLOBAL` and `DELETE_GLOBAL` look for an access object in the
+    /// function's own locals, find none, and replace the variable.
+    fn global_from_function(&self, var: &VarRef) -> bool {
+        // `m.x = v` on another module of the program (the linker's `m.x`)
+        // is `module_setattr`, not `STORE_GLOBAL`.
+        let module = var.name().rsplit_once('.').map(|(m, _)| m).unwrap_or("__main__");
+        matches!(var, VarRef::Shared { .. })
+            && self.in_function
+            && !self.module_scope
+            && module == self.fn_module
+    }
+
+    /// After `__privileged__` is assigned or deleted at a module's top
+    /// level: whether the module's code is privileged (0.13.0).
+    fn privileged_hook(&self, var: &VarRef) -> String {
+        let name = var.name();
+        if !self.module.uses_access || super::py_name(name) != "__privileged__" || name.contains(':') {
+            return String::new();
+        }
+        let module = name.rsplit_once('.').map(|(m, _)| m).unwrap_or("__main__");
+        if !matches!(var, VarRef::Shared { .. }) && self.in_function && !self.module_scope {
+            return String::new();
+        }
+        format!(
+            " pyxidize_rt::access::set_privileged({module:?}, {}.is_some());",
+            Self::slot(var)
+        )
+    }
+
+    /// `x = value` through any access object of the variable (0.13.0):
+    /// `STORE_NAME` at a module's top level and in a class body, where a
+    /// new name under `access *` gets one, and `STORE_FAST` in functions.
+    fn d_access_store(&self, var: &VarRef, value: String, line: u32) -> String {
+        let slot = Self::slot(var);
+        if self.global_from_function(var) {
+            return format!("{slot} = Some({value});{}", self.privileged_hook(var));
+        }
+        let name = var.name();
+        let (caller, defmode, owner) = if let Some((n, _)) = name.split_once(':') {
+            let n = n.rsplit('.').next().unwrap_or(n);
+            ("Local", format!("pyx_dm_k{n}"), "pyxidize_rt::access::Owner::Scope")
+        } else if matches!(var, VarRef::Local { .. }) {
+            ("Local", "0".to_string(), "pyxidize_rt::access::Owner::Scope")
+        } else if self.module_scope {
+            ("Module", "pyx_dm".to_string(), "pyxidize_rt::access::module_owner()")
+        } else {
+            // `m.x = v` in a function: `module_setattr`, no `access *`.
+            ("Module", "0".to_string(), "pyxidize_rt::access::module_owner()")
+        };
+        // The value first: it may read the variable.
+        format!(
+            "{{ let pyx_sv = {value}; pyxidize_rt::access::store(&mut {slot}, pyx_sv, pyxidize_rt::access::Caller::{caller}, {defmode}, {owner}, {line})?; }}{}",
+            self.privileged_hook(var)
+        )
+    }
+
+    fn d_assign_var(&self, var: &VarRef, value: String, line: u32) -> String {
+        if self.module.uses_access {
+            return self.d_access_store(var, value, line);
+        }
         match var {
             VarRef::Shared { name } => format!("cx.g.{} = Some({value});", rust_ident(name)),
             VarRef::Local { name } | VarRef::ModuleLocal { name } => {
@@ -683,7 +812,7 @@ impl<'a> Gen<'a> {
     fn d_target(&mut self, target: &Target, value: String, line: u32) {
         match target {
             Target::Var { var } => {
-                let assign = self.d_assign_var(var, value);
+                let assign = self.d_assign_var(var, value, line);
                 self.w.line(&assign);
             }
             Target::Attr { object, name } => {
@@ -752,6 +881,28 @@ impl<'a> Gen<'a> {
     /// `del target` (DELETE_NAME, DELETE_SUBSCR, DELETE_SLICE, DELETE_ATTR).
     fn d_del(&mut self, target: &Target, line: u32) {
         match target {
+            // [1.0.1] ceval.c DELETE_FAST tests a stale variable, not the
+            // local's access object, so `del` of a function's local removes
+            // it, access object and all; DELETE_GLOBAL in a function also
+            // removes the variable (see `global_from_function`).
+            Target::Var { var }
+                if self.module.uses_access
+                    && !self.global_from_function(var)
+                    && !matches!(var, VarRef::Local { name } if !name.contains(':')) =>
+            {
+                let name = var.name();
+                let (py, caller) = match var {
+                    VarRef::Local { .. } if !name.contains(':') => ("undefined local variable", "Local"),
+                    VarRef::Local { .. } => (super::py_name(name), "Local"),
+                    _ if name.contains(':') => (super::py_name(name), "Local"),
+                    _ => (super::py_name(name), "Module"),
+                };
+                self.w.line(&format!(
+                    "pyxidize_rt::access::del(&mut {}, {py:?}, pyxidize_rt::access::Caller::{caller}, {line})?;{}",
+                    Self::slot(var),
+                    self.privileged_hook(var)
+                ));
+            }
             Target::Var { var } => match var {
                 VarRef::Shared { name } => self.w.line(&format!(
                     "pv::del_checked(&mut cx.g.{}, {:?}, {line})?;",
@@ -1021,7 +1172,9 @@ impl<'a> Gen<'a> {
         self.w.line("/// `o.name`, for any value.");
         self.w.open("fn pyx_getattr(cx: &mut Ctx, o: &Value, name: &str, line: u32) -> PyResult<Value> {");
         self.w.open("if let Value::Module(m) = o && pyx_is_own(m) {");
-        self.w.line("return pyx_mod_get(cx, m, name).ok_or_else(|| pyxidize_rt::PyErr::new(pyxidize_rt::ErrorKind::AttributeError, name, line));");
+        // [1.0.1] moduleobject.c module_getattr: an access object is read
+        // as the running code's module (0.13.0).
+        self.w.line("return pyx_mod_get(cx, m, name).ok_or_else(|| pyxidize_rt::PyErr::new(pyxidize_rt::ErrorKind::AttributeError, name, line)).and_then(|v| pyxidize_rt::access::unwrap(v, pyxidize_rt::access::Caller::Module, line));");
         self.w.close("}");
         self.w.line("pv::getattr(o, name, line)");
         self.w.close("}");
@@ -1031,7 +1184,13 @@ impl<'a> Gen<'a> {
         self.w.open("if let Value::Module(m) = o && pyx_is_own(m) {");
         self.w.open("match (&**m, name) {");
         for (m, a, id) in &vars {
-            self.w.line(&format!("({m:?}, {a:?}) => cx.g.{id} = Some(v),"));
+            if self.module.uses_access {
+                self.w.line(&format!(
+                    "({m:?}, {a:?}) => match &cx.g.{id} {{ Some(Value::Access(pyx_a)) => return pyxidize_rt::access::set(pyx_a, pyxidize_rt::access::Caller::Module, Some(v), line), _ => cx.g.{id} = Some(v) }},"
+                ));
+            } else {
+                self.w.line(&format!("({m:?}, {a:?}) => cx.g.{id} = Some(v),"));
+            }
         }
         self.w.line("(_, \"__dict__\") => return Err(pyxidize_rt::PyErr::new(pyxidize_rt::ErrorKind::TypeError, \"read-only special attribute\", line)),");
         self.w.line("_ => pyxidize_rt::modules::extra_set(m, name, v),");
@@ -1047,9 +1206,15 @@ impl<'a> Gen<'a> {
         self.w.line("let missing = || pyxidize_rt::PyErr::new(pyxidize_rt::ErrorKind::AttributeError, \"delete non-existing module attribute\", line);");
         self.w.open("match (&**m, name) {");
         for (m, a, id) in &vars {
-            self.w.line(&format!(
-                "({m:?}, {a:?}) => {{ if cx.g.{id}.take().is_none() {{ return Err(missing()); }} }}"
-            ));
+            if self.module.uses_access {
+                self.w.line(&format!(
+                    "({m:?}, {a:?}) => {{ if let Some(Value::Access(pyx_a)) = &cx.g.{id} {{ return pyxidize_rt::access::set(pyx_a, pyxidize_rt::access::Caller::Module, None, line); }} if cx.g.{id}.take().is_none() {{ return Err(missing()); }} }}"
+                ));
+            } else {
+                self.w.line(&format!(
+                    "({m:?}, {a:?}) => {{ if cx.g.{id}.take().is_none() {{ return Err(missing()); }} }}"
+                ));
+            }
         }
         self.w.line("_ => { if !pyxidize_rt::modules::extra_del(m, name) { return Err(missing()); } }");
         self.w.close("}");
@@ -1071,7 +1236,7 @@ impl<'a> Gen<'a> {
         self.w.open("if let (Some(o @ Value::Module(m)), Some(Value::Str(n))) = (args.first(), args.get(1)) && pyx_is_own(m) {");
         self.w.open("match (which, args.len()) {");
         self.w.line("(\"getattr\", 2) => return pyx_getattr(cx, o, n, line),");
-        self.w.line("(\"hasattr\", 2) => return Ok(Value::from(pyx_mod_get(cx, m, n).is_some())),");
+        self.w.line("(\"hasattr\", 2) => return Ok(Value::from(pyx_getattr(cx, o, n, line).is_ok())),");
         self.w.line("(\"setattr\", 3) => { pyx_setattr(cx, o, n, args[2].clone(), line)?; return Ok(Value::None); }");
         self.w.line("_ => {}");
         self.w.close("}");
@@ -1142,7 +1307,10 @@ impl<'a> Gen<'a> {
                 }
                 let mut vars = Vec::new();
                 for (n, place, option) in self.scope_vars.iter().chain(self.global_vars.iter()) {
-                    if *option {
+                    if *option && self.module.uses_access {
+                        // eval reads names as the module (LOAD_NAME).
+                        vars.push(format!("({n:?}, pyxidize_rt::access::for_eval(&{place}))"));
+                    } else if *option {
                         vars.push(format!("({n:?}, {place}.clone())"));
                     } else {
                         vars.push(format!("({n:?}, Some({place}.clone()))"));
@@ -1188,6 +1356,18 @@ impl<'a> Gen<'a> {
                 let num = num_of(e, &self.num_vars).expect("checked");
                 let v = self.d_num(e).expect("a number expression");
                 num_value(num, &v)
+            }
+            ExprKind::Var { var } if self.module.uses_access => {
+                let name = var.name();
+                let py = match var {
+                    VarRef::Local { .. } if !name.contains(':') => "undefined local variable",
+                    _ => super::py_name(name),
+                };
+                format!(
+                    "pyxidize_rt::access::load(&{}, {py:?}, {}, {line})?",
+                    Self::slot(var),
+                    Self::load_caller(var)
+                )
             }
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
