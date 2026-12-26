@@ -1,6 +1,7 @@
 //! Semantic analysis: from syntax to a typed representation.
 
 mod analyze;
+#[path = "../runtime/members.rs"]
 pub mod modules;
 pub mod tir;
 mod types;

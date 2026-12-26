@@ -101,7 +101,9 @@ fn module_errors_are_reported() {
         .map(|d| d.iter().map(|x| x.code).collect::<Vec<_>>())
         .unwrap_or_default()
     };
-    assert!(compile("import nothere\n", vec![]).contains(&"E528"));
+    // [1.0.1] a module found nowhere is ImportError when the import runs
+    // (0.14.0, W311; E528 retired).
+    assert!(compile("import nothere\n", vec![]).is_empty());
     // [1.0.1] an import cycle is allowed: the importer sees the part of the
     // module already run (0.12.0, E530 retired).
     assert!(compile("import a\n", vec![("a", "import b\n"), ("b", "import a\n")]).is_empty());

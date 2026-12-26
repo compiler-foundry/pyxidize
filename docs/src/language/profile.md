@@ -800,7 +800,7 @@ These compile in dynamic mode; in typed mode each is `E410`.
   comparisons, `in`, `not`, `and`, `or`, indexing, slicing, attributes and
   calls (since 0.10.0 also `is` and the bitwise operators). A `lambda` in
   the string is a `SyntaxError` that names it:
-  `lambda in eval() is outside the 0.10.0 profile`.
+  `lambda in eval() is outside the Pyxidize profile`.
 - **[profile]** D39: `exec` (`E512`), `execfile()` and `compile()`
   (`E533`) are rejected at compile time: running statements from a string
   would need the whole compiler inside every binary. `eval` and `input`
@@ -843,8 +843,8 @@ compile in typed mode too.
   `getattr(string, 'upper')`, `m = string` then `m.lower(s)`. It prints as
   `<module 'string'>`.
 - **[1.0.1]** `sys.path` is a list (the directories of `PYTHONPATH`, then
-  `.`) and `sys.modules` a dictionary. **[profile]** D45: compiled programs
-  load no modules at run time, so `sys.modules` starts empty.
+  `.`) and `sys.modules` a dictionary (filled since 0.14.0; D45
+  retired).
 - **[1.0.1]** `import` and `from ... import` can appear inside functions
   and blocks. **[profile]** D43: the imported names are seen by the whole
   module, and a module of the program's own runs when the importing module
@@ -984,7 +984,8 @@ built from its sources.
 - **[1.0.1]** A built-in method gets no argument, the one argument, or the
   tuple of several: `l.append(1, 2)` appends `(1, 2)`; the messages are
   1.0.1's (`bad argument list (format '(iO)')`, `no arguments needed`).
-- **[profile]** D45 stays: `sys.modules` starts empty.
+- **[profile]** D45 stays: `sys.modules` starts empty (retired in
+  0.14.0).
 
 ## The `access` statement (0.13.0)
 
@@ -1046,9 +1047,67 @@ programs and 1.0.1's output.
   `class` line, as 1.0.1's call of the body does (0.13.0, for every
   program).
 
-## Not in 0.13.0
+## `exec`, `execfile` and `compile` (0.14.0)
 
-`exec`, `execfile` and `compile`, `__del__`,
+They run in an interpreter that the binary carries (D55), with the
+compiler's own parser, so they need the dynamic runtime. Each rule was
+checked against a Python 1.0.1 built from its sources;
+`conformance/exec` holds the programs and 1.0.1's output, and 1.0.1's
+`test_grammar`, `test_exceptions` and `test_builtin`, which use all three,
+print what 1.0.1 prints.
+
+- **[1.0.1]** `exec code`, `exec code in globals` and
+  `exec code in globals, locals` run a string, an open file or a code
+  object. At the top level the code runs in the module's namespace; in a
+  function it sees the function's variables and its assignments change
+  them; with dictionaries it runs in those, and `global` in the code
+  writes to the first one.
+- **[1.0.1]** Interpreted code can do anything a program can: `def`,
+  `class`, `import`, `try`, `print`, calls of the program's functions and
+  methods, and its own `exec`. Functions and classes it defines are values
+  the program can call and instantiate.
+- **[1.0.1]** `execfile(file)`, `execfile(file, globals)` and
+  `execfile(file, globals, locals)` run a file the same way.
+- **[1.0.1]** `compile(string, filename, 'exec')` and
+  `compile(string, filename, 'eval')` give a code object for `exec` and
+  `eval`; any other mode is `ValueError: compile() mode must be 'exec' or
+  'eval'`, as 1.0.1 has no `'single'`.
+- **[1.0.1]** A syntax error in the code is `SyntaxError: invalid syntax`;
+  a decimal literal too large for an int is `OverflowError: integer
+  literal too large`.
+- **[1.0.1]** In a function that runs `exec`, names the code creates that
+  the function does not have stay with the function: later reads,
+  `dir()` and later `exec` statements see them.
+- **[1.0.1]** `dir()` at the top level of a program that uses `exec` lists
+  the module's names, those `exec` made included.
+- **[1.0.1]** In a program that uses `exec`, `eval` and `input` go through
+  the interpreter too, so they accept any expression and see what `exec`
+  defined. **[profile]** Other programs keep D39's expression evaluator.
+- **[1.0.1]** An import of a module that is neither built in nor next to
+  the program raises `ImportError: No module named m` when it runs, so
+  `try: import m` / `except ImportError` works. **[profile]** It is also
+  warning W311 at compile time.
+- **[1.0.1]** `sys.modules` starts with `__builtin__`, `__main__` and
+  `sys`, and gets each module when it is imported (D45 retired).
+  **[profile]** 1.0.1 also lists the modules that its library modules
+  import, such as `posix` for `os`.
+- **[1.0.1]** `sys.maxint` exists. **[profile]** It is 9223372036854775807,
+  since Pyxidize's ints are 64-bit, and octal and hex literals up to 64
+  bits wrap as 1.0.1 reads them (`0xffffffffffffffff` is -1).
+  **[1.0.1]** `dir(sys)` and `sys.__dict__` list a built-in module's
+  members.
+- **[profile]** An error raised in interpreted code reports the line of
+  the `exec` statement, with no frames inside the interpreted code.
+- **[profile]** `exec` in a class body runs in the module's namespace.
+- **[profile]** The `access` statement in interpreted code raises
+  SystemError.
+- **[profile]** test_grammar's branch for 64-bit ints has a sign on the
+  wrong side, which fails on any 64-bit 1.0.1; the conformance test runs it
+  with the sign moved.
+
+## Not in 0.14.0
+
+`__del__`,
 frame objects, process control in `os`, and the C modules of 1.0.1's
 standard library. The [roadmap](../project/roadmap.md) says when each
 arrives. (Keyword arguments are not missing: Python 1.0.1 has none; its

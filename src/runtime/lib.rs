@@ -14,13 +14,18 @@
 #![allow(dead_code)]
 
 pub mod access;
+pub mod diagnostics;
+pub mod source;
+pub mod syntax;
 pub mod binary;
 pub mod eval;
 pub mod files;
 pub mod fmt;
 pub mod func;
 pub mod instances;
+pub mod interp;
 pub mod long;
+pub mod members;
 pub mod modules;
 pub mod os;
 pub mod regex;

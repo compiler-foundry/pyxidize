@@ -511,6 +511,13 @@ impl<'a> Gen<'a> {
             "fn pyx_call_value(cx: &mut Ctx, f: &Value, args: Vec<Value>, line: u32) -> PyResult<Value> {",
         );
         self.w.open("match pv::callee(f, args, line)? {");
+        if self.module.uses_exec {
+            self.w.line(
+                "pv::Callee::Interp(f, args) => pyxidize_rt::interp::call(&f, args, &mut |pyx_h| pyx_host(cx, pyx_h, line), line),",
+            );
+        } else {
+            self.w.line("pv::Callee::Interp(..) => unreachable!(\"the program has no exec\"),");
+        }
         if self.module.uses_access {
             // A method runs with the class it was found in (0.13.0).
             self.w.line(
@@ -566,6 +573,9 @@ impl<'a> Gen<'a> {
         self.w.blank();
         if super::module_hooks() {
             self.emit_module_hooks();
+        }
+        if self.module.uses_exec {
+            self.emit_exec_host();
         }
         self.emit_reload();
         self.w
@@ -1082,6 +1092,64 @@ impl<'a> Gen<'a> {
     /// The program's own modules as objects (0.12.0): reading, setting and
     /// deleting their attributes by name, and listing them, as 1.0.1's
     /// moduleobject.c does with the module's dictionary.
+    /// What the interpreter asks of the program (0.14.0, D55).
+    fn emit_exec_host(&mut self) {
+        let own: Vec<(String, String)> = self
+            .module
+            .functions
+            .iter()
+            .filter_map(|f| {
+                f.name
+                    .strip_suffix(".__import__")
+                    .map(|m| (m.to_string(), super::fn_ident(f)))
+            })
+            .collect();
+        self.w.line("/// Runs what the interpreter asks for (exec, execfile, eval).");
+        self.w.open("fn pyx_host(cx: &mut Ctx, h: pyxidize_rt::interp::HostCall<'_>, line: u32) -> PyResult<Option<Value>> {");
+        self.w.line("use pyxidize_rt::interp::HostCall as H;");
+        self.w.open("Ok(match h {");
+        self.w.line("H::Call(f, a) => Some(pyx_call_value(cx, f, a, line)?),");
+        self.w.line("H::Method(r, n, a) => Some(pyx_call_method(cx, r, n, a, line)?),");
+        self.w.line("H::GetAttr(o, n) => Some(pyx_getattr(cx, o, n, line)?),");
+        self.w.line("H::SetAttr(o, n, v) => { pyx_setattr(cx, o, n, v, line)?; None }");
+        self.w.line("H::DelAttr(o, n) => { pyx_delattr(cx, o, n, line)?; None }");
+        self.w.line("H::Dir(o) => Some(pyx_dir(cx, o, line)?),");
+        self.w.line("H::Repr(v) => Some(Value::from(pyx_repr(cx, v, line)?)),");
+        self.w.line(
+            "H::PrintItem(v) => { if let Value::Str(s) = v { cx.out.item_str(s); } else if pv::has_xrange(v) { cx.out.item_value(v); } else { let r = pyx_repr(cx, v, line)?; cx.out.item_repr_text(&r); } None }",
+        );
+        self.w.line("H::PrintNewline => { cx.out.newline(); None }");
+        self.w.line(
+            "H::PrintExpr(v) => { if pv::has_xrange(v) { cx.out.expr_value(v); } else { let r = pyx_repr(cx, v, line)?; cx.out.expr_repr_text(&r); } None }",
+        );
+        self.w.line("H::ModGet(m, n) => pyx_mod_get(cx, m, n),");
+        self.w.line(
+            "H::ModSet(m, n, v) => { pyx_setattr(cx, &Value::Module(std::rc::Rc::from(m)), n, v, line)?; None }",
+        );
+        self.w.line(
+            "H::ModDel(m, n) => { if pyx_mod_get(cx, m, n).is_some() { pyx_delattr(cx, &Value::Module(std::rc::Rc::from(m)), n, line)?; Some(Value::None) } else { None } }",
+        );
+        self.w.open("H::Import(n) => match n {");
+        for (m, f) in &own {
+            self.w.line(&format!(
+                "{m:?} => {{ {f}(cx).map_err(|pyx_e| pyx_e.called_from(line))?; Some(Value::Module(std::rc::Rc::from(n))) }}"
+            ));
+        }
+        let builtins: Vec<String> = crate::semantics::modules::MODULES
+            .iter()
+            .map(|m| format!("{m:?}"))
+            .collect();
+        self.w.line(&format!(
+            "\"__main__\" | {} => Some(Value::Module(std::rc::Rc::from(n))),",
+            builtins.join(" | ")
+        ));
+        self.w.line("_ => None,");
+        self.w.close("},");
+        self.w.close("})");
+        self.w.close("}");
+        self.w.blank();
+    }
+
     fn emit_module_hooks(&mut self) {
         let mods = super::own_modules(self.module);
         // Each module's variables (shared globals) and plain functions.
@@ -1276,6 +1344,30 @@ impl<'a> Gen<'a> {
             ExprKind::Str { value } => format!("Value::str({value:?})"),
             ExprKind::NoneValue => "Value::None".to_string(),
             ExprKind::ModuleValue { name } => format!("Value::Module(std::rc::Rc::from({name:?}))"),
+            // `dir()` at the top level of one of the program's modules: the
+            // module's names (0.14.0).
+            ExprKind::DirScope { .. }
+                if self.in_function && self.module_scope && super::module_hooks() =>
+            {
+                format!(
+                    "Value::list(pyx_mod_names(cx, {:?}).into_iter().map(Value::from).collect())",
+                    self.fn_module
+                )
+            }
+            ExprKind::DirScope { fixed } if self.exec_locals => {
+                let mut items: Vec<String> =
+                    fixed.iter().map(|n| format!("({n:?}, true)")).collect();
+                for (n, place, option) in &self.scope_vars {
+                    if !fixed.contains(n) && !n.contains(':') {
+                        let test = if *option { format!("{place}.is_some()") } else { "true".to_string() };
+                        items.push(format!("({n:?}, {test})"));
+                    }
+                }
+                format!(
+                    "{{ let pyx_ks: Vec<String> = pyx_xl.items_vec().into_iter().filter_map(|(k, _)| match k {{ Value::Str(s) => Some(s.to_string()), _ => None }}).collect(); let mut pyx_items: Vec<(&str, bool)> = vec![{}]; for k in &pyx_ks {{ pyx_items.push((k.as_str(), true)); }} pv::dir_scope(&pyx_items) }}",
+                    items.join(", ")
+                )
+            }
             ExprKind::DirScope { fixed } => {
                 let mut items: Vec<String> =
                     fixed.iter().map(|n| format!("({n:?}, true)")).collect();
@@ -1753,8 +1845,87 @@ impl<'a> Gen<'a> {
                 format!("Value::Func(pv::FuncObj::new({index}, {name:?}))")
             }
             ExprKind::BuiltinRef { name } => format!("Value::builtin({name:?})"),
+            // With `exec` in the program, the name may be one that `exec`
+            // gave the module (0.14.0).
+            ExprKind::NameError { name } if self.module.uses_exec && self.exec_locals => format!(
+                "match pyx_xl.get_str({name:?}).or_else(|| pyx_mod_get(cx, {:?}, {name:?})) {{ Some(pyx_n) => pyx_n, None => pv::name_error({name:?}, {})? }}",
+                self.fn_module,
+                e.span.line
+            ),
+            ExprKind::NameError { name } if self.module.uses_exec => format!(
+                "match pyx_mod_get(cx, {:?}, {name:?}) {{ Some(pyx_n) => pyx_n, None => pv::name_error({name:?}, {})? }}",
+                self.fn_module,
+                e.span.line
+            ),
             ExprKind::NameError { name } => {
                 format!("pv::name_error({name:?}, {})?", e.span.line)
+            }
+            // [1.0.1] exec, execfile, eval and input in a program with exec
+            // (0.14.0, D55): the interpreter runs the code in this scope's
+            // namespaces. A module's code uses the module's variables; a
+            // function's locals are copied in and back.
+            ExprKind::Exec { mode, args } => {
+                let line = e.span.line;
+                let mode = match mode {
+                    tir::ExecMode::Exec => "exec",
+                    tir::ExecMode::File => "file",
+                    tir::ExecMode::Eval => "eval",
+                    tir::ExecMode::Input => "input",
+                };
+                let mut lets = String::new();
+                let mut vals = Vec::new();
+                for a in args {
+                    let v = self.d_value(a);
+                    let t = self.tmp("x");
+                    lets.push_str(&format!("let {t} = {v}; "));
+                    vals.push(t);
+                }
+                let globals = format!("pyxidize_rt::interp::Ns::module({:?})", self.fn_module);
+                let in_function = self.in_function && !self.module_scope;
+                let mut copy_in = String::new();
+                let mut copy_out = String::new();
+                let locals = if in_function {
+                    copy_in.push_str("let pyx_ld = pv::Dict::new(); ");
+                    let mut known = Vec::new();
+                    if self.exec_locals {
+                        copy_in.push_str(
+                            "for (pyx_k, pyx_v) in pyx_xl.items_vec() { let _ = pyx_ld.set(pyx_k, pyx_v, 0); } ",
+                        );
+                    }
+                    for (n, place, option) in &self.scope_vars {
+                        let py = super::py_name(n);
+                        if n.contains(':') {
+                            continue;
+                        }
+                        known.push(format!("{py:?}"));
+                        if *option {
+                            copy_in.push_str(&format!(
+                                "if let Some(pyx_v) = &{place} {{ pyx_ld.set_str({py:?}, pyx_v.clone()); }} "
+                            ));
+                            copy_out.push_str(&format!("{place} = pyx_ld.get_str({py:?}); "));
+                        } else {
+                            copy_in.push_str(&format!("pyx_ld.set_str({py:?}, {place}.clone()); "));
+                            copy_out.push_str(&format!(
+                                "if let Some(pyx_v) = pyx_ld.get_str({py:?}) {{ {place} = pyx_v; }} "
+                            ));
+                        }
+                    }
+                    if self.exec_locals {
+                        // The names the code made that are not the
+                        // function's own variables (0.14.0).
+                        copy_out.push_str(&format!(
+                            "pyx_xl = pv::Dict::new(); for (pyx_k, pyx_v) in pyx_ld.items_vec() {{ if !matches!(&pyx_k, Value::Str(s) if [{}].contains(&&**s)) {{ let _ = pyx_xl.set(pyx_k, pyx_v, 0); }} }} ",
+                            known.join(", ")
+                        ));
+                    }
+                    "pyxidize_rt::interp::Ns::Dict(pyx_ld.clone())".to_string()
+                } else {
+                    globals.clone()
+                };
+                format!(
+                    "{{ {lets}{copy_in}let pyx_r = pyxidize_rt::interp::run({mode:?}, vec![{}], {globals}, {locals}, &mut |pyx_h| pyx_host(cx, pyx_h, {line}), {line}); {copy_out}pyx_r? }}",
+                    vals.join(", ")
+                )
             }
             ExprKind::CallValue { callee, args } => {
                 let f = self.d_value(callee);

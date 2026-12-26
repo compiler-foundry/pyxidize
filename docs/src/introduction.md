@@ -60,6 +60,13 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
+## New in 0.14.0 (in development)
+
+0.14.0 adds `exec`, `execfile` and `compile`: an interpreter in the binary
+runs code from strings, files and code objects with the program's own
+variables, functions, classes and modules. All six of 1.0.1's regression
+tests now print what 1.0.1 prints.
+
 ## New in 0.13.0
 
 0.13.0 adds 1.0.1's `access` statement: access objects that guard names,

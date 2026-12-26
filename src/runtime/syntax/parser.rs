@@ -1,7 +1,7 @@
 //! Recursive-descent parser for the supported subset of Python 1.0.1.
 //!
 //! The grammar follows 1.0.1's `Grammar/Grammar`. Valid 1.0.1 constructs
-//! outside the 0.10.0 profile are recognised and rejected with an `E5xx`
+//! outside the Pyxidize profile are recognised and rejected with an `E5xx`
 //! diagnostic that names the construct; syntax that 1.0.1 itself would
 //! reject gets an `E2xx` diagnostic. After an error the parser skips to the
 //! end of the logical line (and over a block that follows), so one run can
@@ -151,6 +151,8 @@ impl Parser {
     }
 
     /// Records a valid-1.0.1-but-unsupported construct.
+    // No construct is outside the profile since 0.14.0; kept for the next.
+    #[allow(dead_code)]
     fn unsupported(
         &mut self,
         construct: &str,
@@ -158,7 +160,7 @@ impl Parser {
         span: Span,
         hint: &str,
     ) -> Reported {
-        let reason = format!("{construct}: valid Python 1.0.1, but outside the 0.10.0 profile");
+        let reason = format!("{construct}: valid Python 1.0.1, but outside the Pyxidize profile");
         let mut d = Diagnostic::error(code, reason.clone(), span);
         if !hint.is_empty() {
             d = d.with_note(hint);
@@ -406,13 +408,22 @@ impl Parser {
                 }
                 StmtKind::Access { names, types }
             }
+            // exec_stmt: 'exec' expr ['in' expr [',' expr]] (0.14.0)
             TokenKind::Keyword("exec") => {
-                return Err(self.unsupported(
-                    "`exec`",
-                    "E512",
-                    start,
-                    "running statements from a string needs a full interpreter in the binary; eval() and input() evaluate expressions (D39)",
-                ));
+                self.advance();
+                let code = self.expr()?;
+                let (mut globals, mut locals) = (None, None);
+                if self.eat_kw("in") {
+                    globals = Some(self.expr()?);
+                    if self.eat_op(",") {
+                        locals = Some(self.expr()?);
+                    }
+                }
+                StmtKind::Exec {
+                    code,
+                    globals,
+                    locals,
+                }
             }
             TokenKind::Keyword(kw @ ("else" | "elif" | "except" | "finally")) => {
                 return Err(self.error(

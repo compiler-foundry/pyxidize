@@ -15,3 +15,8 @@ name = "pyxidize_runtime"
 path = "../src/runtime/lib.rs"
 
 [dependencies]
+
+# The syntax tree's source is shared with the compiler, which serializes it
+# under this feature of its own crate.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("tree-serde"))'] }

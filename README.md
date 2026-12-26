@@ -93,6 +93,19 @@ in place, tested and replaceable.
 The full definition is in [the language profile](https://github.com/compiler-foundry/pyxidize/blob/main/docs/src/language/profile.md).
 
 
+## New in 0.14.0 (in development)
+
+0.14.0 adds `exec`, `execfile` and `compile`, run by an interpreter that
+the binary carries:
+
+- **Code at run time:** strings, files and code objects run with the
+  program's own variables, functions, classes and modules; code they
+  define can be called from the program.
+- **Checked:** all six of 1.0.1's regression tests now print what 1.0.1
+  prints, and two new conformance programs match a real 1.0.1.
+- **Imports:** a missing module is `ImportError` when the import runs, and
+  `sys.modules` lists the modules imported.
+
 ## New in 0.13.0
 
 0.13.0 adds the `access` statement, 1.0.1's experimental access control:
@@ -385,8 +398,8 @@ script:
   attributes, and `sys.exc_type` and tracebacks.
 - **0.13.0, the `access` statement (released 2026-12-26):** 1.0.1's
   experimental access control.
-- **0.14.0, `exec`, `execfile` and `compile`:** code from strings and files
-  at run time.
+- **0.14.0, `exec`, `execfile` and `compile` (in development):** code from
+  strings and files at run time, run by an interpreter in the binary.
 
 - **After 0.14.0, 1.0.1's C modules in waves (proposed):** first the
   portable ones (`socket`, `select`, `pwd`, `fcntl`, `dbm`, `md5`, `mpz`,
@@ -402,7 +415,7 @@ This is a plan, not a schedule; as a solo project, the order may change.
 
 ## Limitations
 
-Not supported yet: `exec`, `execfile` and `compile`, frame objects, and the C modules of 1.0.1's standard library
+Not supported yet: frame objects, and the C modules of 1.0.1's standard library
 (see the roadmap). In typed mode every variable has a single type;
 programs that need more are compiled in dynamic mode, as a whole. Ints are
 64-bit. A traceback frame inside one of the program's modules names the

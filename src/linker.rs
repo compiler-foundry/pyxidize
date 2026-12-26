@@ -46,6 +46,7 @@ struct Linker<'a> {
 
 /// Links `module`'s own imports into it.
 pub fn link(module: ast::Module, loader: &dyn ModuleLoader) -> Result<ast::Module, Diagnostics> {
+    MISSING.with(|m| m.borrow_mut().clear());
     let mut l = Linker {
         loader,
         stack: Vec::new(),
@@ -62,7 +63,14 @@ pub fn link(module: ast::Module, loader: &dyn ModuleLoader) -> Result<ast::Modul
 }
 
 fn is_user_module(name: &str) -> bool {
-    !modules::is_builtin_module(name)
+    !modules::is_builtin_module(name) && !MISSING.with(|m| m.borrow().contains(name))
+}
+
+thread_local! {
+    /// Modules found nowhere in this link (0.14.0): their imports stay
+    /// import statements, for analysis to judge.
+    static MISSING: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
 }
 
 /// Every import statement of a body, inside functions, classes and blocks
@@ -582,12 +590,10 @@ impl Linker<'_> {
         if self.stack.iter().any(|m| m == name) {
             return true;
         }
+        // A module found nowhere stays an import of an unknown module:
+        // analysis makes it ImportError at run time (W311) or E528 (0.14.0).
         let Some(source) = self.loader.load(name) else {
-            self.diags.push(
-                Diagnostic::error("E528", format!("module `{name}` not found"), at).with_note(
-                    format!("pyxidize looks for {name}.py next to the program; the built-in modules are string, math and sys"),
-                ),
-            );
+            MISSING.with(|m| m.borrow_mut().insert(name.to_string()));
             return false;
         };
         let parsed = match crate::syntax::parse(&source, &mut NoopObserver) {

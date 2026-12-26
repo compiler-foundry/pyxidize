@@ -1,8 +1,14 @@
 //! Tokenization and parsing: source text to an inspectable syntax tree.
 
+// The lexer, parser and syntax tree live with the runtime, which parses
+// code at run time for `exec` (0.14.0).
+#[path = "../runtime/syntax/ast.rs"]
 pub mod ast;
+#[path = "../runtime/syntax/lexer.rs"]
 pub mod lexer;
+#[path = "../runtime/syntax/parser.rs"]
 pub mod parser;
+#[path = "../runtime/syntax/token.rs"]
 pub mod token;
 
 use crate::diagnostics::Diagnostics;

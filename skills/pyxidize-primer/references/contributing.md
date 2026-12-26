@@ -1,6 +1,7 @@
 # Changing Pyxidize
 
-- Layout: `src/syntax` (lexer, parser, AST), `src/semantics` (analysis,
+- Layout: `src/runtime/syntax` (lexer, parser, AST, shared with the
+  runtime's `exec` interpreter since 0.14.0), `src/semantics` (analysis,
   inference, typed IR), `src/codegen` (Rust generation and the runtime
   template in `template/`), `src/host` (filesystem and Cargo adapters),
   `src/main.rs` (CLI). Domain modules never do I/O.

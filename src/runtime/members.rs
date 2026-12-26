@@ -2,7 +2,8 @@
 //! (0.5.0), and `os`, `posix`, `posixpath` (also `os.path`), `stat`,
 //! `time`, `getopt`, `glob` and `fnmatch` (0.7.0). The runtime implements
 //! them in `src/runtime/modules.rs` and `src/runtime/os.rs`; a test keeps
-//! the lists in step.
+//! the lists in step. Shared with the runtime (0.14.0), whose module
+//! objects list their members for `dir(sys)` and `sys.__dict__`.
 
 /// What `module.name` is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +96,8 @@ pub const MEMBERS: &[(&str, Member)] = &[
     ("math.e", Member::Const),
     ("sys.exit", Member::Func(0, 1)),
     ("sys.argv", Member::Const),
+    // 0.14.0: Pyxidize's ints are 64-bit.
+    ("sys.maxint", Member::Const),
     // 0.12.0: the exception being handled, and the last uncaught one.
     ("sys.exc_type", Member::Const),
     ("sys.exc_value", Member::Const),
@@ -314,10 +317,10 @@ mod tests {
     #[test]
     fn runtime_implements_every_member() {
         let runtime = concat!(
-            include_str!("../runtime/modules.rs"),
-            include_str!("../runtime/os.rs"),
-            include_str!("../runtime/regex.rs"),
-            include_str!("../runtime/binary.rs")
+            include_str!("modules.rs"),
+            include_str!("os.rs"),
+            include_str!("regex.rs"),
+            include_str!("binary.rs")
         );
         for (name, _) in MEMBERS {
             // `os.x` is `posix.x`, `os.path.x` is `posixpath.x`.

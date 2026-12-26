@@ -325,7 +325,7 @@ Each of these stops with the diagnostics named, in every mode. Run
 {{#include ../../../examples/rejected/not_python_1.py}}
 ```
 
-### `unsupported.py` (E512, E515, E516)
+### `unsupported.py` (E524)
 
 ```python
 {{#include ../../../examples/rejected/unsupported.py}}

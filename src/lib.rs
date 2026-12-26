@@ -33,12 +33,15 @@
 
 pub mod bindings;
 pub mod codegen;
+/// Shared with the runtime, which parses code for `exec` (0.14.0).
+#[path = "runtime/diagnostics.rs"]
 pub mod diagnostics;
 pub mod events;
 pub mod host;
 pub mod linker;
 pub mod profile;
 pub mod semantics;
+#[path = "runtime/source.rs"]
 pub mod source;
 pub mod syntax;
 

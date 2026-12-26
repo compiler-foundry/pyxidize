@@ -80,6 +80,11 @@ stages.
 | `host` | Ports and adapters: filesystem writer, Cargo builder | `codegen` |
 | `main.rs` | The CLI: argument parsing, terminal output | everything, as a client |
 
+Since 0.14.0 the files of `source`, `diagnostics` and `syntax`, and the
+table of built-in module members (`semantics::modules`), live in
+`src/runtime/`: the runtime's interpreter for `exec` reads code with the
+same parser (D55), and the compiler includes the same files.
+
 Domain modules (`syntax`, `semantics`, `codegen`) never touch the
 filesystem, start processes, read arguments or print. The CLI and the host
 adapters do.
@@ -132,7 +137,8 @@ output, and the same input gives byte-identical files.
 The modules are shaped to become crates when a second user appears:
 
 - `pyxidize-syntax` (source, diagnostics, tokenizer, parser, AST): useful
-  alone for tools that read 1.0.1 code;
+  alone for tools that read 1.0.1 code; since 0.14.0 these files are
+  already part of `pyxidize-runtime`, which uses them for `exec`;
 - `pyxidize-runtime`: done in 0.3.0 (`runtime/` in the workspace; the
   dynamic `Value` runtime grows there);
 - `pyxidize-codegen` with profiles as plug-ins;

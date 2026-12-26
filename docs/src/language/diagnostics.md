@@ -33,7 +33,7 @@ Ranges:
 | E103 | More than 100 levels of indentation (1.0.1's limit). |
 | E104 | Inconsistent dedent: a line does not line up with any enclosing block. |
 | E105 | An invalid number, such as `12abc`. |
-| E106 | An integer literal does not fit in 64 bits (write a long, `10L`). |
+| E106 | A decimal integer literal does not fit in 64 bits (write a long, `10L`). Octal and hex literals up to 64 bits wrap, as 1.0.1 reads them with `strtoul`: `0xffffffffffffffff` is -1 (0.14.0). |
 | E107 | A float literal too large for a double. |
 | E107 | An unterminated string literal. |
 | E108 | An unexpected character. |
@@ -71,6 +71,7 @@ Ranges:
 | W309 | Warning: a module-level call runs before the function's `def`; the call raises `NameError`. |
 | E310 | A variable may be read before it is assigned on some path. |
 | W310 | Warning: a word in an `access` statement's type is not `public`, `protected`, `private`, `read` or `write`; it counts as nothing, as in 1.0.1, which prints "bad access type" when it compiles (0.13.0). |
+| W311 | Warning: an imported module is neither built in nor found next to the program; the import raises `ImportError` with 1.0.1's message when it runs, so `try: import m` / `except ImportError` works (0.14.0). |
 
 ## E4xx: types
 
@@ -109,7 +110,7 @@ never reused.
 | E504 | *Retired in 0.2.0* (non-ASCII characters in strings; strings are byte strings now) |
 | E510 | *Retired in 0.5.0* (`class`, `try` and `for` are accepted) |
 | E511 | *Retired in 0.6.0* (unpacking is accepted in dynamic mode) |
-| E512 | `exec` (D39) (`raise` was accepted in 0.4.0, `import` in 0.5.0, `del` in 0.6.0, `access` in 0.13.0) |
+| E512 | *Retired in 0.14.0* (`exec` runs in the interpreter, D55; `raise` was accepted in 0.4.0, `import` in 0.5.0, `del` in 0.6.0, `access` in 0.13.0) |
 | E513 | *Retired in 0.6.0* (`*args` and tuple parameters are accepted in dynamic mode) |
 | E514 | *Retired in 0.6.0* (`lambda` is accepted in dynamic mode) |
 | E515 | *Retired in 0.10.0* (`is` and `is not` are accepted in dynamic mode) |
@@ -125,11 +126,11 @@ never reused.
 | E525 | *Retired in 0.11.0* (any `for` target in dynamic mode) |
 | E526 | *Retired in 0.11.0* (any statement in a class body, D51) |
 | E527 | *Retired in 0.11.0* (classes in blocks and functions, D51) |
-| E528 | A module that is not found (imports inside functions and blocks are accepted since 0.10.0) |
+| E528 | *Retired in 0.14.0* (a module found nowhere is `ImportError` when the import runs, warning W311) |
 | E529 | A name a module does not define (`from m import x`, `string.nothere(...)`; since 0.12.0 dynamic mode reads `string.nothere` at run time, where a program may have set it) |
 | E530 | *Retired in 0.12.0* (import cycles run as in 1.0.1) |
 | E531 | Errors inside an imported module (its own messages follow as notes) |
 | E532 | *Retired in 0.12.0* (any module attribute can be assigned or deleted) |
-| E533 | `execfile()` and `compile()`: running statements from a string needs a full interpreter (D39) |
+| E533 | *Retired in 0.14.0* (`execfile()` and `compile()` run in the interpreter, D55) |
 
 Each `E5xx` also produces an `unsupported_construct` event.

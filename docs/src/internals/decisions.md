@@ -352,6 +352,10 @@ read files written by a 32-bit machine can use `h` and `i`.
 
 ## D39. `eval` and `input` carry a small expression evaluator
 
+Partly superseded in 0.14.0 by D55: in a program that uses `exec`,
+`execfile` or `compile`, `eval` and `input` go through the interpreter
+too. Other programs keep the expression evaluator described here.
+
 Decided 2026-12-25, for 0.9.0, by the maintainer's pick among three
 options. 1.0.1 runs `eval`, `input`, `exec` and `execfile` with its own
 compiler and interpreter. Embedding a full interpreter in each binary
@@ -416,8 +420,14 @@ programs define their own `range` or take a parameter named `len`. A
 function, variable or parameter of the program now hides the built-in of
 that name, wherever the program's name is visible.
 
-## D45. `sys.modules` starts empty
+## D45. `sys.modules` starts empty (retired in 0.14.0)
 
+Retired 2026-12-26: since 0.14.0 `sys.modules` starts with `__builtin__`,
+`__main__` and `sys`, as in 1.0.1, and each module the program imports,
+its own or a built-in one, is added as a module object when the import
+runs; a module that `exec`'d code imports is added too. 1.0.1 also lists
+the modules that its Python-written library modules import (`os` imports
+`posix` and `posixpath`); Pyxidize's built-in modules import nothing.
 Decided 2026-12-25, for 0.10.0. A compiled program's modules are part of
 the binary, not objects loaded at run time, so `sys.modules` is an empty
 dictionary that a program can still change. `sys.path` lists the
@@ -543,6 +553,48 @@ three places where 1.0.1 skips the access object (`STORE_GLOBAL` and
 `DELETE_GLOBAL` in a function, `DELETE_FAST`) skip it here too. A module
 or program with an `access` statement keeps every `def` as code that
 binds a variable, so that `access *` can protect functions.
+
+## D55. `exec`, `execfile` and `compile` run in an interpreter in the binary
+
+Decided 2026-12-26, for 0.14.0, by the maintainer's pick ("Full
+interpreter") among three options: an interpreter, compiling only literal
+strings, or both. 1.0.1's debuggers, profiler, `persist` and `test_b1` run
+code that is built at run time, so only an interpreter covers them.
+
+The compiler's lexer and parser moved into the runtime
+(`src/runtime/syntax/`, with `source.rs` and `diagnostics.rs`), and the
+compiler uses the same files, so code that `exec` runs is read with the
+same grammar and the same errors as a program. `pyxidize_rt::interp`
+walks the syntax tree: every 1.0.1 statement and expression, functions
+and classes defined in interpreted code (`Value::IFunc`, `IMethod`), code
+objects from `compile` (`Value::Code`), and `.py` modules imported from
+interpreted code and found on `sys.path`.
+
+Interpreted code and compiled code share one world. Interpreted code
+reaches the program through a host callback (`HostCall`) that the
+generated code provides: calls of compiled functions and methods,
+attributes, printing, the program's module variables, and imports of the
+program's own modules and the built-in ones. Compiled code reaches what
+interpreted code made through the same module hooks as other dynamic
+names (D53), and calls interpreted functions through `Callee::Interp`.
+
+So a program with `exec`, `execfile` or `compile` keeps every module
+variable in the shared globals and generates the module hooks; its
+imports become module variables, a name it reads but never assigns is
+looked up when it runs (no W308 warning, since `exec` may define it), and
+its `eval` and `input` use the interpreter (D39 holds for other programs).
+In a function, `exec` gets a dictionary of the function's variables and
+the function takes back their new values afterwards; names that the code
+creates and the function does not have stay in a dictionary of extra
+locals, which `dir()`, later reads and later `exec` statements in that
+function see, as with 1.0.1's unoptimized locals.
+
+Kept differences from 1.0.1: an error raised in interpreted code reports
+the line of the `exec` statement in the program, with no frames inside
+the interpreted code; `exec` in a class body uses the module's namespace;
+the `access` statement inside interpreted code raises SystemError. An
+import of a module found nowhere is `ImportError` when it runs (W311),
+as in 1.0.1, so `try: import m` / `except ImportError` works.
 
 ## Open questions for the maintainer
 

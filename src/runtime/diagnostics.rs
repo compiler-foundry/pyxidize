@@ -5,26 +5,27 @@
 //! - `E2xx` syntax that is not Python 1.0.1,
 //! - `E3xx` names and scopes,
 //! - `E4xx` types,
-//! - `E5xx` valid Python 1.0.1 outside the 0.10.0 profile,
+//! - `E5xx` valid Python 1.0.1 outside the Pyxidize profile,
 //! - `E6xx` external bindings.
 //!
 //! The full catalogue is in `docs/src/language/diagnostics.md`.
 
 use std::fmt::Write as _;
 
-use serde::Serialize;
 
 use crate::source::{SourceFile, Span};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "tree-serde", serde(rename_all = "snake_case"))]
 pub enum Severity {
     Error,
     Warning,
 }
 
 /// One message about the program.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
 pub struct Diagnostic {
     pub severity: Severity,
     pub code: &'static str,
@@ -102,7 +103,8 @@ impl Diagnostic {
 }
 
 /// An ordered collection of diagnostics.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
 pub struct Diagnostics {
     items: Vec<Diagnostic>,
 }

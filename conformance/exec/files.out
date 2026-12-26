@@ -1,0 +1,18 @@
+helper ran 1
+helper ran 2
+2 abab
+helper ran 11
+11 2
+ValueError compile() mode must be 'exec' or 'eval'
+6
+3628800 1
+(['code', 'x', 'y'], 9)
+caught inner
+ImportError No module named nosuchmodule
+ImportError No module named alsomissing
+NameError undefined_name
+42
+a-b
+1
+7
+1 2

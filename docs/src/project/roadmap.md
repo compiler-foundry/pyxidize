@@ -181,7 +181,14 @@ read, where 1.0.1 leaves them unbound.
 
 Running code given as a string or a file at run time, last because it
 needs either strings known when compiling or an interpreter inside the
-binary; which one is decided when this release starts.
+binary; the maintainer picked the interpreter (D55).
+
+In development; done on `wip`: the compiler's parser is shared with the
+runtime, which interprets every 1.0.1 statement and shares the program's
+variables, functions, classes and modules. `conformance/exec` matches
+1.0.1, and all six of 1.0.1's regression tests pass. A missing module is
+`ImportError` at run time, `sys.modules` is filled and `sys.maxint`
+exists. Errors in interpreted code report the `exec` line.
 
 ## After 0.14.0: 1.0.1's C modules, in waves
 

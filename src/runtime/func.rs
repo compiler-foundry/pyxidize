@@ -158,6 +158,10 @@ pub fn apply(f: &Value, args: &Value, call: &mut Call<'_>, line: u32) -> PyResul
 pub fn call_builtin(name: &str, args: Vec<Value>, line: u32) -> PyResult<Value> {
     // `__builtin__.len` is `len` (0.12.0).
     let name = name.strip_prefix("__builtin__.").unwrap_or(name);
+    // A code object (0.14.0), made by the runtime's parser.
+    if name == "compile" {
+        return crate::interp::compile(&args, line);
+    }
     if name.contains('.') {
         return crate::modules::call(name, &args, line);
     }

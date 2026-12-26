@@ -45,6 +45,15 @@ pub const RUNTIME_FILES: &[(&str, &str)] = &[
     ("eval.rs", include_str!("../runtime/eval.rs")),
     ("instances.rs", include_str!("../runtime/instances.rs")),
     ("access.rs", include_str!("../runtime/access.rs")),
+    ("interp.rs", include_str!("../runtime/interp.rs")),
+    ("members.rs", include_str!("../runtime/members.rs")),
+    ("source.rs", include_str!("../runtime/source.rs")),
+    ("diagnostics.rs", include_str!("../runtime/diagnostics.rs")),
+    ("syntax/mod.rs", include_str!("../runtime/syntax/mod.rs")),
+    ("syntax/ast.rs", include_str!("../runtime/syntax/ast.rs")),
+    ("syntax/lexer.rs", include_str!("../runtime/syntax/lexer.rs")),
+    ("syntax/parser.rs", include_str!("../runtime/syntax/parser.rs")),
+    ("syntax/token.rs", include_str!("../runtime/syntax/token.rs")),
 ];
 
 /// The version of the `pyxidize-runtime` crate whose source is embedded
@@ -165,6 +174,7 @@ pub fn generate<O: Observer>(
         in_function: false,
         fn_module: "__main__".to_string(),
         module_scope: true,
+        exec_locals: false,
         has_classes: has_class(&module.body)
             || module.functions.iter().any(|f| has_class(&f.body)),
     };
@@ -274,7 +284,9 @@ fn runtime_manifest() -> String {
     s.push_str("publish = false\n\n");
     s.push_str("[lib]\n");
     s.push_str("name = \"pyxidize_runtime\"\n");
-    s.push_str("path = \"src/lib.rs\"\n");
+    s.push_str("path = \"src/lib.rs\"\n\n");
+    s.push_str("[lints.rust]\n");
+    s.push_str("unexpected_cfgs = { level = \"warn\", check-cfg = ['cfg(feature, values(\"tree-serde\"))'] }\n");
     s
 }
 
@@ -498,6 +510,8 @@ struct Gen<'a> {
     /// Generating a module's top-level code: the program's body or a
     /// module's `m.__body__` (0.13.0, for `access`).
     module_scope: bool,
+    /// The function keeps the names `exec` creates in `pyx_xl` (0.14.0).
+    exec_locals: bool,
     /// The module defines classes: values are printed through
     /// `pyx_repr`, which calls `__repr__`.
     has_classes: bool,
@@ -618,7 +632,9 @@ fn uses_cx(e: &tir::Expr) -> bool {
         ExprKind::Var {
             var: VarRef::Shared { .. },
         } => true,
-        ExprKind::DirScope { .. } | ExprKind::Eval { .. } => true,
+        ExprKind::DirScope { .. } | ExprKind::Eval { .. } | ExprKind::Exec { .. } => true,
+        // In a program with `exec` it reads the module (0.14.0).
+        ExprKind::NameError { .. } => true,
         _ => e.children().into_iter().any(uses_cx),
     }
 }
@@ -814,6 +830,18 @@ impl<'a> Gen<'a> {
             .unwrap_or("__main__")
             .to_string();
         self.module_scope = f.name.ends_with(".__body__");
+        self.exec_locals = f.exec_locals && !self.module_scope;
+        if self.exec_locals {
+            // [1.0.1] A function that runs `exec` keeps its locals in a
+            // dictionary; names the code creates stay there (0.14.0).
+            self.w.line("let mut pyx_xl = pv::Dict::new();");
+        }
+        if self.dynamic
+            && let Some(m) = f.name.strip_suffix(".__import__")
+        {
+            // The module is in `sys.modules` once imported (0.14.0).
+            self.w.line(&format!("pyxidize_rt::modules::note_imported(&[{m:?}]);"));
+        }
         if self.module.uses_access {
             // The function runs with its module, and with the class it was
             // found in when called as a method (0.13.0).
@@ -869,7 +897,12 @@ impl<'a> Gen<'a> {
         self.in_function = false;
         self.fn_module = "__main__".to_string();
         self.module_scope = true;
+        self.exec_locals = false;
         self.w.open("fn run(cx: &mut Ctx) -> PyResult<()> {");
+        if self.dynamic && !self.module.imported_modules.is_empty() {
+            let names: Vec<String> = self.module.imported_modules.iter().map(|m| format!("{m:?}")).collect();
+            self.w.line(&format!("pyxidize_rt::modules::note_imported(&[{}]);", names.join(", ")));
+        }
         if self.module.uses_access {
             self.w.line("pyxidize_rt::access::enable();");
             self.w.line("let mut pyx_dm: i64 = 0;");
@@ -1266,8 +1299,11 @@ impl<'a> Gen<'a> {
                 unreachable!("floats and longs compile in dynamic mode only (D27)")
             }
             ExprKind::NoneValue => "()".to_string(),
-            ExprKind::DirScope { .. } | ExprKind::Eval { .. } | ExprKind::ModuleValue { .. } => {
-                unreachable!("dir(), eval() and modules compile in dynamic mode only (D27)")
+            ExprKind::DirScope { .. }
+            | ExprKind::Eval { .. }
+            | ExprKind::Exec { .. }
+            | ExprKind::ModuleValue { .. } => {
+                unreachable!("dir(), eval(), exec and modules compile in dynamic mode only (D27)")
             }
             ExprKind::Var { var } => match var {
                 VarRef::Local { name } | VarRef::ModuleLocal { name } => {
