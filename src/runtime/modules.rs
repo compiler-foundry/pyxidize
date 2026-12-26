@@ -122,13 +122,20 @@ pub fn attr(name: &str, script: &str) -> Value {
                 })
                 .clone()
         }),
-        // Loaded modules are compiled in, not objects, so the dictionary
-        // starts empty; programs can still add and delete keys (D45).
+        // [1.0.1] The modules imported so far, as module objects (0.14.0;
+        // D45 retired): 1.0.1 starts with these three.
         "sys.modules" => SYS_MODULES.with(|m| {
             m.borrow_mut()
-                .get_or_insert_with(|| Value::Dict(crate::value::Dict::new()))
+                .get_or_insert_with(|| {
+                    let d = crate::value::Dict::new();
+                    for n in ["__builtin__", "__main__", "sys"] {
+                        d.set_str(n, Value::Module(std::rc::Rc::from(n)));
+                    }
+                    Value::Dict(d)
+                })
                 .clone()
         }),
+        "sys.maxint" => Value::Int(i64::MAX),
         "sys.argv" => ARGV.with(|a| {
             a.borrow_mut()
                 .get_or_insert_with(|| {
@@ -656,5 +663,16 @@ mod tests {
             s(call("math.floor", &[Value::Float(-1.5)], 1).unwrap()),
             "-2.0"
         );
+    }
+}
+
+/// Modules the program imported (0.14.0): they appear in `sys.modules`.
+pub fn note_imported(names: &[&str]) {
+    if let Value::Dict(d) = attr("sys.modules", "") {
+        for n in names {
+            if d.get_str(n).is_none() {
+                d.set_str(n, Value::Module(std::rc::Rc::from(*n)));
+            }
+        }
     }
 }

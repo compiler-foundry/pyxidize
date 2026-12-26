@@ -163,7 +163,7 @@ fn eval_errors() {
          SyntaxError: invalid token\n\
          SyntaxError: invalid token\n\
          1\n\
-         SyntaxError: lambda in eval() is outside the 0.10.0 profile\n\
+         SyntaxError: lambda in eval() is outside the Pyxidize profile\n\
          3\n\
          NameError: nothere\n\
          ZeroDivisionError: integer division or modulo\n\
@@ -192,10 +192,13 @@ fn input_evaluates_the_line() {
 
 #[test]
 fn checked_at_compile_time() {
-    // [profile] D39: exec, execfile and compile need a full interpreter.
-    assert_code("exec 'x = 1'\n", "E512");
-    assert_code("execfile('a.py')\n", "E533");
-    assert_code("c = compile('1', 'f', 'eval')\n", "E533");
+    // [profile] D55: exec, execfile and compile run in the interpreter,
+    // which needs the dynamic runtime (0.14.0; E512 and E533 retired).
+    assert_code("exec 'x = 1'\n", "E410");
+    assert_code("execfile('a.py')\n", "E410");
+    assert_code("c = compile('1', 'f', 'eval')\n", "E410");
+    assert!(check_auto("exec 'x = 1'\nprint x\n").is_ok());
+    assert!(check_auto("c = compile('1', 'f', 'eval')\n").is_ok());
     assert_code("f = eval\n", "E524");
     assert_code("print getattr(1)\n", "E406");
     assert_code("print eval()\n", "E406");

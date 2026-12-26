@@ -79,7 +79,8 @@ fn unsupported_constructs_are_named() {
     assert_code("def f():\n    class C:\n        pass\n", "E410");
     assert_code("try:\n    pass\nexcept:\n    pass\n", "E410");
     assert_code("import sys\n", "E410");
-    assert_code("import mymodule\n", "E528");
+    // A module found nowhere is ImportError at run time (0.14.0, W311).
+    assert_code("import mymodule\n", "E410");
     assert_code("def f():\n    import sys\n", "E410");
     assert_code("raise 'oops'\n", "E410");
     assert_code(
@@ -98,7 +99,7 @@ fn unsupported_constructs_are_named() {
     // Any `for` target since 0.11.0; typed mode asks for dynamic mode.
     assert_code("x = [0]\ny = [1]\nfor x[0] in y:\n    pass\n", "E410");
     assert_code("x = 1\ndel x\n", "E410");
-    assert_code("exec 'x = 1'\n", "E512");
+    assert_code("exec 'x = 1'\n", "E410");
     assert_code("def f(*args):\n    pass\n", "E410");
     assert_code("def f((a, b)):\n    pass\n", "E410");
     assert_code("f = len\n", "E410");
@@ -110,28 +111,28 @@ fn unsupported_constructs_are_named() {
 
 #[test]
 fn several_errors_are_reported_in_one_run() {
-    let found = codes("x = 2 ** 3\nx += 1\nexec 'z'\n");
+    let found = codes("x = 2 ** 3\nx += 1\nprint 09\n");
     assert!(found.contains(&"E204"));
     assert!(found.contains(&"E203"));
-    assert!(found.contains(&"E512"));
+    assert!(found.contains(&"E503"));
 }
 
 #[test]
 fn unsupported_constructs_produce_events() {
-    // `access` parses since 0.13.0; `exec` is still unsupported.
-    let source = SourceFile::new("t.py", "access x: public\nexec 'y'\n");
+    // Every 1.0.1 statement parses since 0.14.0 (`access` since 0.13.0,
+    // `exec` since 0.14.0); what is left is refused by analysis.
+    let source = SourceFile::new("t.py", "access x: public\nexec 'y' in {}, {}\n");
     let mut obs = CollectingObserver::new();
     let _ = pyxidize::parse(&source, &mut obs);
+    assert_eq!(obs.of_kind("unsupported_construct").count(), 0);
+    let source = SourceFile::new("t.py", "f = eval\n");
+    let mut obs = CollectingObserver::new();
+    let _ = pyxidize::check(&source, &pyxidize::bindings::BindingSet::new(), &mut obs);
     let events: Vec<&CompilerEvent> = obs.of_kind("unsupported_construct").collect();
     assert_eq!(events.len(), 1);
     match events[0] {
-        CompilerEvent::UnsupportedConstruct {
-            construct,
-            location,
-            ..
-        } => {
-            assert_eq!(construct, "`exec`");
-            assert_eq!((location.line, location.column), (2, 1));
+        CompilerEvent::UnsupportedConstruct { location, .. } => {
+            assert_eq!((location.line, location.column), (1, 5));
         }
         _ => unreachable!(),
     }
@@ -141,6 +142,8 @@ fn unsupported_constructs_produce_events() {
 fn integer_literals() {
     ok("print 0x7fffffffffffffff, 0777, 9223372036854775807\n");
     assert_code("print 9223372036854775808\n", "E106");
+    // [1.0.1] parsenumber reads 0-literals with strtoul: they wrap (0.14.0).
+    ok("print 0xffffffffffffffff, 01777777777777777777777\n");
     assert_code("print 09\n", "E503");
 }
 

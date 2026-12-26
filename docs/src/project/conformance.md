@@ -10,18 +10,28 @@ compiled, built and run, and passes only if it prints exactly its part of
 
 ## Results
 
-| Test | 0.10.0 | Why not |
-|------|--------|---------|
-| `test_grammar` | Rejected | Uses `exec` (`E512`), which runs statements from a string (D39) |
-| `test_opcodes` | **Passes** | |
-| `test_operations` | **Passes** | |
-| `test_builtin` | Rejected | Its `test_b1` uses `execfile` (`E533`, D39); its `test_b2` uses `reload` and sets an attribute of `sys` |
-| `test_exceptions` | Rejected | Uses `exec` (`E512`) |
-| `test_types` | **Passes** | |
+| Test | 0.10.0 | 0.14.0 |
+|------|--------|--------|
+| `test_grammar` | Rejected: uses `exec` | **Passes** (with one fix, below) |
+| `test_opcodes` | **Passes** | **Passes** |
+| `test_operations` | **Passes** | **Passes** |
+| `test_builtin` | Rejected: `test_b1` uses `execfile`, `test_b2` uses `reload` | **Passes** |
+| `test_exceptions` | Rejected: uses `exec` | **Passes** |
+| `test_types` | **Passes** | **Passes** |
 
-**Pass rate: 3 of 6.** Before 0.10.0, none compiled: they needed `is`,
-the bitwise operators, `type`, `cmp`, `min`, imports inside functions,
+**Pass rate: 6 of 6 since 0.14.0**, when `exec`, `execfile` and `compile`
+arrived (D55), with `sys.maxint`, `ImportError` at run time and
+`sys.modules`. Before 0.10.0, none compiled: they needed `is`, the
+bitwise operators, `type`, `cmp`, `min`, imports inside functions,
 double-quoted strings and modules as values.
+
+The one fix is to `test_grammar` itself. Pyxidize's `sys.maxint` is
+9223372036854775807, so the test takes its branch for 64-bit ints, which
+compares `9223372036854775807-1` with `-01000000000000000000000`: the
+minus sign is on the wrong side, and negating the most negative int raises
+`OverflowError` on any 64-bit 1.0.1. `tests/conformance.rs` runs the test
+with the sign moved, as in the 32-bit branch above it; the copy in
+`conformance/python-1.0.1/` stays unchanged.
 
 ## Demo scripts
 
@@ -54,6 +64,17 @@ module, names in functions and class bodies, type checks and `del`.
 `tests/access.rs` builds both and compares; they match exactly. 1.0.1's
 own `Lib/wave.py`, which protects its readers' and writers' state with
 `access`, also writes and reads a WAV file as under 1.0.1.
+
+## `exec`, `execfile` and `compile`
+
+`conformance/exec` holds two programs written for 0.14.0, `basics.py` and
+`files.py` (which runs `helper.py` with `execfile`), and the output a real
+Python 1.0.1 prints for each in their `.out` files. They try `exec` at the
+top level, in functions and in dictionaries, `def` and `class` in
+interpreted code, `eval` and `compile`, names that `exec` creates in a
+function, errors raised in interpreted code, `ImportError` for missing
+modules and `sys.modules`. `tests/exec.rs` builds both and compares; they
+match exactly.
 
 ## Running it
 

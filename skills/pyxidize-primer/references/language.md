@@ -1,4 +1,4 @@
-# Language (0.13.0 profile, `pyxidize-0.13`)
+# Language (0.14.0 profile, `pyxidize-0.14`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -213,3 +213,17 @@ or conditional `def`, `**` (1.0.1 has none; use `pow`), `reload`.
   `ConflictError`; values of type `access` in `__dict__` (`ac_mode` ...).
 - A bad access type is warning W310. `from m import *` binds a name that
   only `m` may read (AccessError, not NameError as in 1.0.1).
+
+## Added in 0.14.0 (dynamic mode)
+
+- `exec code`, `exec code in g`, `exec code in g, l`, `execfile(f)` and
+  `compile(s, name, 'exec' | 'eval')` run in an interpreter in the binary
+  (D55), sharing the program's variables, functions, classes and modules.
+  In a function, exec changes its variables and keeps new names with it.
+- With exec in the program, `eval`/`input` take any expression and see
+  what exec defined.
+- A missing module is warning W311 and `ImportError` when the import runs.
+- `sys.modules` is filled; `sys.maxint` is 2**63-1; `0xffffffffffffffff`
+  is -1 (octal and hex literals wrap).
+- Errors in interpreted code report the exec line; exec in a class body
+  uses the module namespace; `access` inside exec'd code is SystemError.

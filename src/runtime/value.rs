@@ -62,6 +62,13 @@ pub enum Value {
     /// An access object (0.13.0), which `access` puts in a variable or a
     /// dictionary in place of the value it guards.
     Access(Rc<crate::access::AccessObj>),
+    /// A function defined by code that `exec` ran (0.14.0): the
+    /// interpreter runs it.
+    IFunc(Rc<crate::interp::IFunc>),
+    /// Such a function bound to an instance.
+    IMethod(Rc<(Value, Rc<crate::interp::IFunc>)>),
+    /// A code object from `compile()` (0.14.0).
+    Code(Rc<crate::interp::CodeObj>),
 }
 
 /// 1.0.1's range object (`Objects/rangeobject.c`): `len` numbers from
@@ -298,6 +305,9 @@ impl Value {
             Value::XRange(_) => "xrange",
             Value::Traceback(_) => "traceback",
             Value::Access(_) => "access",
+            Value::IFunc(_) => "function",
+            Value::IMethod(_) => "instance method",
+            Value::Code(_) => "code",
         }
     }
 
@@ -326,6 +336,9 @@ impl Value {
             Value::XRange(r) => Rc::as_ptr(r) as *const u8 as usize,
             Value::Traceback(t) => Rc::as_ptr(t) as *const u8 as usize,
             Value::Access(a) => Rc::as_ptr(a) as *const u8 as usize,
+            Value::IFunc(f) => Rc::as_ptr(f) as *const u8 as usize,
+            Value::IMethod(m) => Rc::as_ptr(m) as *const u8 as usize,
+            Value::Code(c) => Rc::as_ptr(c) as *const u8 as usize,
             Value::Func(f) => f.id,
             _ => 0,
         }
@@ -344,7 +357,11 @@ impl Value {
             Value::Dict(d) => !d.is_empty(),
             Value::Array(a) => !a.is_empty(),
             Value::XRange(r) => r.total() != 0,
-            Value::Traceback(_) | Value::Access(_) => true,
+            Value::Traceback(_)
+            | Value::Access(_)
+            | Value::IFunc(_)
+            | Value::IMethod(_)
+            | Value::Code(_) => true,
             Value::Class(_)
             | Value::Instance(_)
             | Value::Func(_)
@@ -876,6 +893,7 @@ pub fn hash(v: &Value, line: u32) -> PyResult<Value> {
             | Value::Array(_)
             | Value::XRange(_)
             | Value::Method(_)
+            | Value::IMethod(_)
             | Value::BoundBuiltin(_) => {
                 return Err(type_error("unhashable type", line));
             }
@@ -927,7 +945,7 @@ pub fn is(a: &Value, b: &Value) -> bool {
         (Value::Type(x), Value::Type(y)) => x == y,
         (Value::Module(x), Value::Module(y)) => x == y,
         (Value::Func(x), Value::Func(y)) => x.id == y.id,
-        (Value::Method(_), _) | (Value::BoundBuiltin(_), _) => false,
+        (Value::Method(_), _) | (Value::IMethod(_), _) | (Value::BoundBuiltin(_), _) => false,
         _ => {
             std::mem::discriminant(a) == std::mem::discriminant(b)
                 && a.address() != 0
@@ -1409,7 +1427,9 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::File(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
         Value::Regex(r) => Key::Ptr(Rc::as_ptr(r) as *const u8 as usize),
         Value::Traceback(t) => Key::Ptr(Rc::as_ptr(t) as *const u8 as usize),
-        Value::Array(_) | Value::XRange(_) | Value::Access(_) => {
+        Value::IFunc(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
+        Value::Code(c) => Key::Ptr(Rc::as_ptr(c) as *const u8 as usize),
+        Value::Array(_) | Value::XRange(_) | Value::Access(_) | Value::IMethod(_) => {
             return Err(type_error("unhashable type", line));
         }
         Value::Method(_) | Value::BoundBuiltin(_) => {
@@ -1749,6 +1769,7 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
                 Some((x, class)) => {
                     match crate::access::unwrap(x, crate::access::Caller::Method, line)? {
                         Value::Func(f) => Ok(Value::Method(Rc::new((v.clone(), with_class(f, &class))))),
+                        Value::IFunc(f) => Ok(Value::IMethod(Rc::new((v.clone(), f)))),
                         x => Ok(x),
                     }
                 }
@@ -1776,6 +1797,21 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
         Value::Module(m) => {
             if let Some(v) = crate::modules::extra_get(m, name) {
                 return Ok(v);
+            }
+            // [1.0.1] A built-in module's dictionary: its members (0.14.0).
+            if name == "__dict__" && &**m != "__main__" && crate::members::is_builtin_module(m) {
+                let d = Dict::new();
+                let prefix = format!("{m}.");
+                for (q, _) in crate::members::MEMBERS {
+                    if let Some(rest) = q.strip_prefix(&prefix) {
+                        let rest = rest.split('.').next().unwrap_or(rest);
+                        if d.get_str(rest).is_none() {
+                            d.set_str(rest, getattr(v, rest, line)?);
+                        }
+                    }
+                }
+                d.set_str("__name__", Value::str(&**m));
+                return Ok(Value::Dict(d));
             }
             let q = if &**m == "os" && name == "path" {
                 return Ok(Value::Module(Rc::from("os.path")));
@@ -1811,6 +1847,17 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
         // `func_memberlist`: only the name is kept at run time.
         Value::Func(f) if name == "func_name" => Ok(Value::str(&f.name)),
         Value::Func(_) => Err(missing()),
+        Value::IFunc(f) if name == "func_name" => Ok(Value::str(&f.name)),
+        Value::IFunc(_) | Value::Code(_) => Err(missing()),
+        Value::IMethod(m) => match name {
+            "im_func" => Ok(Value::IFunc(m.1.clone())),
+            "im_self" => Ok(m.0.clone()),
+            "im_class" => match &m.0 {
+                Value::Instance(i) => Ok(Value::Class(i.class.clone())),
+                _ => Ok(Value::None),
+            },
+            _ => Err(missing()),
+        },
         // `instancemethod_memberlist`.
         Value::Method(m) => match name {
             "im_func" => Ok(Value::Func(m.1.clone())),
@@ -1836,6 +1883,8 @@ fn read_only(v: &Value, line: u32) -> PyErr {
             | Value::Array(_)
             | Value::Func(_)
             | Value::Method(_)
+            | Value::IFunc(_)
+            | Value::IMethod(_)
     ) {
         type_error("object has read-only attributes", line)
     } else {
@@ -1965,6 +2014,9 @@ pub enum Callee {
     Builtin(Rc<str>, Vec<Value>),
     /// A built-in type's bound method: call it as `receiver.name(args)`.
     BoundBuiltin(Value, Rc<str>, Vec<Value>),
+    /// A function that `exec`'d code defined (0.14.0): the interpreter runs
+    /// it (a bound method's instance first).
+    Interp(Rc<crate::interp::IFunc>, Vec<Value>),
 }
 
 /// Sorts out a call of `f` (`call_object`).
@@ -1980,6 +2032,13 @@ pub fn callee(f: &Value, args: Vec<Value>, line: u32) -> PyResult<Callee> {
         Value::Class(c) => Ok(Callee::Class(c.clone(), args)),
         Value::Builtin(b) => Ok(Callee::Builtin(b.clone(), args)),
         Value::BoundBuiltin(m) => Ok(Callee::BoundBuiltin(m.0.clone(), m.1.clone(), args)),
+        Value::IFunc(f) => Ok(Callee::Interp(f.clone(), args)),
+        Value::IMethod(m) => {
+            let mut all = Vec::with_capacity(args.len() + 1);
+            all.push(m.0.clone());
+            all.extend(args);
+            Ok(Callee::Interp(m.1.clone(), all))
+        }
         _ => Err(type_error("call of non-function", line)),
     }
 }
@@ -2675,6 +2734,9 @@ impl Repr for Value {
                 format!("<traceback object at {:x}>", Rc::as_ptr(t) as *const u8 as usize)
             }
             Value::Access(a) => crate::access::repr(a),
+            Value::IFunc(f) => format!("<function {} at {:x}>", f.name, Rc::as_ptr(f) as *const u8 as usize),
+            Value::IMethod(m) => format!("<method {}>", m.1.name),
+            Value::Code(c) => format!("<code object at {:x}>", Rc::as_ptr(c) as *const u8 as usize),
             Value::XRange(r) => format!(
                 "(range({}, {}, {}) * {})",
                 r.start,

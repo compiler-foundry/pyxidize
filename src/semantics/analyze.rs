@@ -366,6 +366,14 @@ struct Analyzer<'m> {
     main_imported: bool,
     /// The program has an `access` statement (0.13.0).
     uses_access: bool,
+    /// The program has `exec` or `execfile` (0.14.0).
+    uses_exec: bool,
+    /// Modules imported but found nowhere (0.14.0, W311).
+    missing_modules: HashSet<String>,
+    /// Scopes that run `exec` or `execfile` (0.14.0).
+    exec_scopes: HashSet<String>,
+    /// Built-in modules imported anywhere (0.14.0, for `sys.modules`).
+    imported_modules: std::collections::BTreeSet<String>,
     /// Imported names that the module also assigns (0.12.0): plain module
     /// variables, which the import statement sets.
     rebound_imports: HashMap<String, String>,
@@ -411,6 +419,10 @@ impl<'m> Analyzer<'m> {
             active_globals: HashSet::new(),
             main_imported: false,
             uses_access: false,
+            uses_exec: false,
+            missing_modules: HashSet::new(),
+            exec_scopes: HashSet::new(),
+            imported_modules: std::collections::BTreeSet::new(),
             rebound_imports: HashMap::new(),
             own_modules: module
                 .body
@@ -432,7 +444,7 @@ impl<'m> Analyzer<'m> {
     fn unsupported(&mut self, construct: &str, code: &'static str, span: Span, note: &str) {
         let mut d = Diagnostic::error(
             code,
-            format!("{construct}: valid Python 1.0.1, but outside the 0.10.0 profile"),
+            format!("{construct}: valid Python 1.0.1, but outside the Pyxidize profile"),
             span,
         );
         if !note.is_empty() {
@@ -496,7 +508,7 @@ impl<'m> Analyzer<'m> {
     fn emit_unsupported<O: Observer>(&mut self, observer: &mut O) {
         for (construct, code, span) in self.unsupported.drain(..) {
             observer.on_event(CompilerEvent::UnsupportedConstruct {
-                reason: format!("{construct}: valid Python 1.0.1, but outside the 0.10.0 profile"),
+                reason: format!("{construct}: valid Python 1.0.1, but outside the Pyxidize profile"),
                 construct,
                 code: code.to_string(),
                 location: span.into(),
@@ -692,6 +704,13 @@ impl<'m> Analyzer<'m> {
 
     fn collect(&mut self) {
         let module = self.module;
+        // [1.0.1] exec'd code reads and writes the module's variables by
+        // name: they are all shared, as for `import __main__` (0.14.0).
+        if self.dynamic && ast::uses_exec(&module.body) {
+            self.uses_exec = true;
+            self.eval_in_function = true;
+            self.main_imported = true;
+        }
         // Dynamic mode: which module-level `def`s are plain functions and
         // which bind a variable (D50).
         let mut static_defs: HashSet<*const ast::FuncDef> = HashSet::new();
@@ -792,6 +811,25 @@ impl<'m> Analyzer<'m> {
         // [1.0.1] `import m` binds the name `m` like an assignment: one the
         // module also assigns (`except ImportError: struct = None`) is an
         // ordinary variable in dynamic mode (0.12.0).
+        if self.uses_exec {
+            // exec'd code sees imported names as the module's variables
+            // (0.14.0): every import binds one.
+            let mut imported: Vec<String> = self
+                .module_aliases
+                .iter()
+                .chain(self.from_names.keys())
+                .cloned()
+                .collect();
+            imported.sort();
+            for n in imported {
+                if !names.iter().any(|x| x.id == n) {
+                    names.push(ast::Name {
+                        id: n,
+                        span: Span::default(),
+                    });
+                }
+            }
+        }
         if self.dynamic {
             for n in &names {
                 if self.module_aliases.remove(&n.id) {
@@ -901,6 +939,62 @@ impl<'m> Analyzer<'m> {
             {
                 names.push(def.name.clone());
             }
+        }
+    }
+
+    /// [1.0.1] import.c: a module found nowhere is `ImportError` when the
+    /// import runs (0.14.0, W311), so `try: import m` / `except ImportError`
+    /// works.
+    fn missing_module(&mut self, name: &str, span: Span) {
+        if !self.dynamic {
+            self.needs_dynamic(&format!("importing `{name}`, a module found nowhere"), span);
+            return;
+        }
+        if self.missing_modules.insert(name.to_string()) {
+            self.diags.push(
+                Diagnostic::warning("W311", format!("module `{name}` not found"), span)
+                    .with_note("importing it raises ImportError at run time, as in Python 1.0.1 when a module is missing"),
+            );
+        }
+    }
+
+    /// `raise ImportError, 'No module named name'`.
+    fn import_error(&mut self, name: &str, span: Span) -> tir::Stmt {
+        let slot = self.concrete(ValueType::Str, "an exception".to_string());
+        let exc = self.mk(
+            tir::ExprKind::Str {
+                value: "ImportError".to_string(),
+            },
+            slot,
+            span,
+        );
+        let slot = self.concrete(ValueType::Str, "an exception value".to_string());
+        let value = self.mk(
+            tir::ExprKind::Str {
+                value: format!("No module named {name}"),
+            },
+            slot,
+            span,
+        );
+        tir::Stmt {
+            kind: tir::StmtKind::Raise {
+                exc,
+                value: Some(value),
+            },
+            span,
+        }
+    }
+
+    /// Statements run in order, as one statement.
+    fn block_stmt(&mut self, stmts: Vec<tir::Stmt>, span: Span) -> tir::Stmt {
+        let slot = self.concrete(ValueType::Int, "a block".to_string());
+        let one = self.mk(tir::ExprKind::Int { value: 1 }, slot, span);
+        tir::Stmt {
+            kind: tir::StmtKind::If {
+                branches: vec![(one, stmts)],
+                orelse: None,
+            },
+            span,
         }
     }
 
@@ -1065,25 +1159,19 @@ impl<'m> Analyzer<'m> {
                         self.main_imported = true;
                     }
                     if modules::is_builtin_module(&n.id) {
+                        self.imported_modules.insert(n.id.clone());
                         self.module_aliases.insert(n.id.clone());
                     } else {
-                        self.unsupported(
-                            &format!("importing your own module `{}`", n.id),
-                            "E528",
-                            n.span,
-                            "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob, fnmatch, regex, regsub, regex_syntax, struct and array; your own modules are found next to the program",
-                        );
+                        self.missing_module(&n.id, n.span);
                     }
                 }
             }
             ast::StmtKind::FromImport { module, names } => {
+                if modules::is_builtin_module(&module.id) {
+                    self.imported_modules.insert(module.id.clone());
+                }
                 if !modules::is_builtin_module(&module.id) {
-                    self.unsupported(
-                        &format!("importing your own module `{}`", module.id),
-                        "E528",
-                        module.span,
-                        "the built-in modules are string, math, sys, os, posix, posixpath, stat, time, getopt, glob, fnmatch, regex, regsub, regex_syntax, struct and array; your own modules are found next to the program",
-                    );
+                    self.missing_module(&module.id, module.span);
                 } else {
                     match names {
                         Some(names) => {
@@ -1429,6 +1517,7 @@ impl<'m> Analyzer<'m> {
             span: def.header,
             falls_off_end,
             varargs: def.varargs,
+            exec_locals: false,
         }
     }
 
@@ -1730,6 +1819,31 @@ impl<'m> Analyzer<'m> {
                     orelse,
                 }
             }
+            ast::StmtKind::Exec {
+                code,
+                globals,
+                locals,
+            } => {
+                if !self.dynamic {
+                    self.needs_dynamic("the `exec` statement", span);
+                }
+                self.dir_scopes.insert(self.scope_name(ctx));
+                self.exec_scopes.insert(self.scope_name(ctx));
+                let mut args = vec![self.lower_expr(code, ctx)];
+                for e in globals.iter().chain(locals.iter()) {
+                    args.push(self.lower_expr(e, ctx));
+                }
+                let slot = self.new_slot();
+                let value = self.mk(
+                    tir::ExprKind::Exec {
+                        mode: tir::ExecMode::Exec,
+                        args,
+                    },
+                    slot,
+                    span,
+                );
+                tir::StmtKind::Expr { value }
+            }
             ast::StmtKind::Access { names, types } => {
                 if !self.dynamic {
                     self.needs_dynamic("the `access` statement", span);
@@ -1800,11 +1914,24 @@ impl<'m> Analyzer<'m> {
                         self.needs_dynamic("the built-in modules", n.span);
                     }
                 }
+                let missing = names.iter().position(|n| self.missing_modules.contains(&n.id));
                 let bound: Vec<&ast::Name> = names
                     .iter()
+                    .take(missing.unwrap_or(names.len()))
                     .filter(|n| self.rebound_imports.contains_key(&n.id))
                     .collect();
-                return self.bind_imports(bound, ctx, span);
+                let bind = self.bind_imports(bound, ctx, span);
+                if let Some(i) = missing {
+                    let raise = self.import_error(&names[i].id, span);
+                    return Some(match bind {
+                        Some(b) => self.block_stmt(vec![b, raise], span),
+                        None => raise,
+                    });
+                }
+                return bind;
+            }
+            ast::StmtKind::FromImport { module, .. } if self.missing_modules.contains(&module.id) => {
+                return Some(self.import_error(&module.id, span));
             }
             ast::StmtKind::FromImport { module, names } => {
                 if !self.dynamic {
@@ -2833,7 +2960,10 @@ impl<'m> Analyzer<'m> {
                     "a `lambda` sees only its parameters, the module's names and the built-ins: Python 1.0.1 has no nested scopes, so pass the value in as an argument",
                 );
             }
-            self.diags.push(d);
+            // `exec` may bind it before the line runs (0.14.0).
+            if !self.uses_exec {
+                self.diags.push(d);
+            }
             return self.mk(tir::ExprKind::NameError { name: id.to_string() }, slot, span);
         } else {
             let mut d = Diagnostic::error("E308", format!("name `{id}` is not defined"), span);
@@ -3129,6 +3259,17 @@ impl<'m> Analyzer<'m> {
                 _ => ValueType::Value,
             };
             let slot = self.concrete(ty.clone(), format!("`{}()` returns {ty}", builtin.name()));
+            if matches!(builtin, Builtin::Eval | Builtin::Input) && arity_ok && self.uses_exec {
+                // With `exec` in the program, `eval` and `input` use the
+                // interpreter too, so they see what `exec` defined.
+                self.dir_scopes.insert(self.scope_name(ctx));
+                let mode = if builtin == Builtin::Input {
+                    tir::ExecMode::Input
+                } else {
+                    tir::ExecMode::Eval
+                };
+                return self.mk(tir::ExprKind::Exec { mode, args: lowered }, slot, span);
+            }
             if matches!(builtin, Builtin::Eval | Builtin::Input) && arity_ok {
                 let scope = self.scope_name(ctx);
                 if scope != MODULE_SCOPE {
@@ -3209,15 +3350,45 @@ impl<'m> Analyzer<'m> {
                 span,
             );
         }
-        if matches!(name, "execfile" | "compile") {
-            self.unsupported(
-                &format!("`{name}()`"),
-                "E533",
+        if name == "execfile" {
+            // 0.14.0 (D55): the interpreter runs the file.
+            if !self.dynamic {
+                self.needs_dynamic("`execfile()`", span);
+            }
+            self.dir_scopes.insert(self.scope_name(ctx));
+            self.exec_scopes.insert(self.scope_name(ctx));
+            let slot = self.new_slot();
+            return self.mk(
+                tir::ExprKind::Exec {
+                    mode: tir::ExecMode::File,
+                    args: lowered,
+                },
+                slot,
                 span,
-                "running statements from a string needs a full interpreter in the binary; eval() and input() evaluate expressions (D39)",
+            );
+        }
+        if name == "compile" {
+            // 0.14.0: a code object, made by the runtime's parser.
+            if !self.dynamic {
+                self.needs_dynamic("`compile()`", span);
+            }
+            let slot = self.new_slot();
+            let callee = self.mk(
+                tir::ExprKind::BuiltinRef {
+                    name: name.to_string(),
+                },
+                slot,
+                func.span,
             );
             let slot = self.new_slot();
-            return self.mk(tir::ExprKind::NoneValue, slot, span);
+            return self.mk(
+                tir::ExprKind::CallValue {
+                    callee: Box::new(callee),
+                    args: lowered,
+                },
+                slot,
+                span,
+            );
         }
         if name == "reload" && self.dynamic {
             let slot = self.new_slot();
@@ -3239,11 +3410,26 @@ impl<'m> Analyzer<'m> {
             );
         }
         if self.dynamic && self.bindings.get(name).is_none() {
-            self.diags.push(
-                Diagnostic::warning("W308", format!("function `{name}` is not defined"), func.span)
-                    .with_note("calling it raises NameError at run time, as in Python 1.0.1"),
-            );
+            if !self.uses_exec {
+                self.diags.push(
+                    Diagnostic::warning("W308", format!("function `{name}` is not defined"), func.span)
+                        .with_note("calling it raises NameError at run time, as in Python 1.0.1"),
+                );
+            }
             let slot = self.new_slot();
+            if self.uses_exec {
+                // `exec` may define it before the call runs (0.14.0).
+                let callee = self.mk(tir::ExprKind::NameError { name: name.to_string() }, slot, func.span);
+                let slot = self.new_slot();
+                return self.mk(
+                    tir::ExprKind::CallValue {
+                        callee: Box::new(callee),
+                        args: lowered,
+                    },
+                    slot,
+                    span,
+                );
+            }
             return self.mk(tir::ExprKind::NameError { name: name.to_string() }, slot, span);
         }
         let mut d = Diagnostic::error(
@@ -3766,13 +3952,16 @@ impl<'m> Analyzer<'m> {
         }
         for (i, f) in functions.iter_mut().enumerate() {
             let fname = f.qual_name.clone();
+            f.exec_locals = self.exec_scopes.contains(&fname);
             let params = self.funcs[i].params.clone();
             f.params = params
                 .iter()
                 .map(|(n, s)| {
                     // A parameter that `del` may unassign (dynamic mode).
+                    // `exec` in the function may assign or delete it too.
                     let checked = self.maybe_unassigned.contains(&(fname.clone(), n.clone()))
-                        || self.uses_access;
+                        || self.uses_access
+                        || (self.uses_exec && self.dir_scopes.contains(&fname));
                     tir::LocalVar {
                         name: n.clone(),
                         ty: self.ty(*s).unwrap_or(ValueType::None),
@@ -3831,6 +4020,8 @@ impl<'m> Analyzer<'m> {
             crates,
             main_imported: self.main_imported,
             uses_access: self.uses_access,
+            uses_exec: self.uses_exec,
+            imported_modules: self.imported_modules.iter().cloned().collect(),
             warnings: self
                 .diags
                 .clone()

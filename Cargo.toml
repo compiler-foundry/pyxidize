@@ -1,6 +1,6 @@
 [package]
 name = "pyxidize"
-version = "0.13.0"
+version = "0.14.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
@@ -29,6 +29,12 @@ members = [".", "runtime"]
 [[bin]]
 name = "pyxidize"
 path = "src/main.rs"
+
+[features]
+default = ["tree-serde"]
+# Serializes the syntax tree and diagnostics. Their source lives in the
+# runtime (`src/runtime/`), which builds them without serde for `exec`.
+tree-serde = []
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

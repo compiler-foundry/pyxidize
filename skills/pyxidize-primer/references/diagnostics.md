@@ -15,6 +15,7 @@ and `= note:` lines with reasons.
 | W308 | Warning: undefined name; NameError when the line runs (often an outer variable inside a `lambda`) | Define it; pass the outer value in as a parameter |
 | W309 | Warning: module code calls `f()` above `def f`; NameError when it runs | Move the call below the `def` |
 | W310 | Warning: bad access type in `access x: ...` (0.13.0); the word counts as nothing | Use public, protected, private, read, write |
+| W311 | Warning: module not found; ImportError when the import runs (0.14.0) | Put `m.py` next to the program, pass `--path DIR`, or catch ImportError |
 | E310 | Variable assigned only on some paths | Assign it before the `if`, or in every branch |
 | E401 | One name with two types; a list with two item types; `s[0] = 'x'` on a string | Use separate names, convert with `str()`, build a new string |
 | E402 | Nothing fixes a type (an uncalled function's parameter, an empty list nothing fills) | Call the function, use the parameter, or append to the list |
@@ -25,11 +26,9 @@ and `= note:` lines with reasons.
 | E410 | A tuple, dict or dict method with `--mode typed` | Use auto mode (the default), or rewrite with lists |
 | E407 | Not a list method (`x.push`, `s.upper()`) | Use 1.0.1's list methods; string functions come with `import string` in 0.5.0 |
 | E524 | `x = eval` (eval, input or a Rust binding as a value) | Call it directly, or wrap it: `lambda s: eval(s)` |
-| E512 | `exec 'x = 1'` | Use `eval` for expressions, or a dictionary: `d[name] = eval(expr)` |
-| E533 | `execfile('f.py')`, `compile(...)` | Import the file as a module, or `eval` an expression |
 | E205 | `def f(x=1):` | 1.0.1 has no default values: pass every argument, or take `*rest` |
 | E407 | `p.search(s)` in typed mode | Use auto mode (regex objects need dynamic mode) |
 | E5xx | Valid 1.0.1, outside the profile | Rewrite with supported constructs (see language.md) |
 
 The full table is in the book: `docs/src/language/diagnostics.md`.
-| E528, E529, E531 | Missing modules, missing module names, errors in a module | See the book's diagnostics chapter |
+| E529, E531 | Missing module names, errors in a module (E528, E512, E533 retired in 0.14.0) | See the book's diagnostics chapter |

@@ -3,6 +3,32 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 0.14.0 (2026-12-26)
+
+`exec`, `execfile` and `compile`. Profile `pyxidize-0.14`.
+
+- An interpreter in the binary (D55) runs `exec` (with `in globals,
+  locals`), `execfile` and code objects from `compile`, sharing the
+  program's variables, functions, classes and modules; functions and
+  classes defined in interpreted code can be called from the program.
+  The compiler's lexer and parser are shared with the runtime. `E512` and
+  `E533` retired.
+- In a program that uses them, `eval` and `input` go through the
+  interpreter; `dir()` at the top level lists the module's names; names
+  `exec` creates in a function stay with it.
+- An import of a module found nowhere raises `ImportError` when it runs
+  (warning W311; `E528` retired).
+- `sys.modules` lists `__builtin__`, `__main__`, `sys` and each imported
+  module (D45 retired); `sys.maxint`; `dir(sys)` and `sys.__dict__` list a
+  built-in module's members.
+- Octal and hex literals up to 64 bits wrap, as 1.0.1 reads them
+  (`0xffffffffffffffff` is -1).
+- All six of 1.0.1's regression tests pass (test_grammar with a fix to
+  its own 64-bit branch); `conformance/exec` adds two programs that print
+  exactly what 1.0.1 prints.
+- Diagnostics say "outside the Pyxidize profile" instead of naming an old
+  release.
+
 ## 0.13.0 (2026-12-26)
 
 The `access` statement. Profile `pyxidize-0.13`.

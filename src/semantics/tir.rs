@@ -45,6 +45,12 @@ pub struct TypedModule {
     /// The program has an `access` statement (0.13.0): names and
     /// attributes may hold access objects.
     pub uses_access: bool,
+    /// The program has `exec` or `execfile` (0.14.0): it carries the
+    /// interpreter, and every module variable is shared with it.
+    pub uses_exec: bool,
+    /// The built-in modules the program imports, for `sys.modules`
+    /// (0.14.0).
+    pub imported_modules: Vec<String>,
     /// Warnings about a program that compiled (W308, W309).
     pub warnings: Vec<crate::diagnostics::Diagnostic>,
 }
@@ -100,6 +106,9 @@ pub struct Function {
     /// `def f(a, *rest)`: the last parameter takes the remaining arguments
     /// as a tuple (dynamic mode).
     pub varargs: bool,
+    /// The function runs `exec` or `execfile` (0.14.0): names that code
+    /// creates live in a dictionary of extra locals.
+    pub exec_locals: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -662,6 +671,13 @@ pub enum ExprKind {
         names: Vec<(String, Expr)>,
         modules: Vec<String>,
     },
+    /// In a program with `exec` (0.14.0, D55): `exec code in g, l`,
+    /// `execfile(...)`, `eval(...)` and `input(...)`, run by the interpreter
+    /// in the current scope's namespaces (or the dictionaries given).
+    Exec {
+        mode: ExecMode,
+        args: Vec<Expr>,
+    },
     /// A built-in module as a value (dynamic mode, 0.10.0).
     ModuleValue {
         name: String,
@@ -802,6 +818,7 @@ impl Expr {
             ExprKind::Eval { args, names, .. } => {
                 args.iter().chain(names.iter().map(|(_, e)| e)).collect()
             }
+            ExprKind::Exec { args, .. } => args.iter().collect(),
             ExprKind::Dict { pairs } => pairs.iter().flat_map(|(k, v)| [k, v]).collect(),
             ExprKind::Index { seq, index } => vec![seq, index],
             ExprKind::Slice { seq, lower, upper } => {
@@ -869,6 +886,7 @@ impl Expr {
                 .iter_mut()
                 .chain(names.iter_mut().map(|(_, e)| e))
                 .collect(),
+            ExprKind::Exec { args, .. } => args.iter_mut().collect(),
             ExprKind::Dict { pairs } => pairs.iter_mut().flat_map(|(k, v)| [k, v]).collect(),
             ExprKind::Index { seq, index } => vec![seq, index],
             ExprKind::Slice { seq, lower, upper } => {
@@ -884,4 +902,18 @@ impl Expr {
             }
         }
     }
+}
+
+/// What an [`ExprKind::Exec`] runs (0.14.0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecMode {
+    /// The `exec` statement: code, then optional globals and locals.
+    Exec,
+    /// `execfile(name, globals, locals)`.
+    File,
+    /// `eval(code, globals, locals)`.
+    Eval,
+    /// `input(prompt)`.
+    Input,
 }

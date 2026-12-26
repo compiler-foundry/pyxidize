@@ -111,7 +111,7 @@ fn syntax(msg: &str, line: u32) -> PyErr {
 /// A construct that 1.0.1 accepts in an expression but that the profile
 /// leaves out, as it does in compiled code.
 fn outside(what: &str, line: u32) -> PyErr {
-    syntax(&format!("{what} is outside the 0.10.0 profile"), line)
+    syntax(&format!("{what} is outside the Pyxidize profile"), line)
 }
 
 // ---------------------------------------------------------------------------
@@ -274,11 +274,11 @@ fn number(s: &str, line: u32) -> PyResult<(Tok, usize)> {
     } else {
         text.parse::<u64>().ok()
     };
-    match parsed.and_then(|v| i64::try_from(v).ok()) {
+    // [1.0.1] parsenumber: strtoul for a literal starting with 0, cast to
+    // long, so 64-bit octal and hex literals wrap (0.14.0).
+    let wraps = text.len() > 1 && text.starts_with('0');
+    match parsed.and_then(|v| if wraps { Some(v as i64) } else { i64::try_from(v).ok() }) {
         Some(v) => Ok((Tok::Int(v), i)),
-        None if text.len() > 1 && text.starts_with('0') && !hex => {
-            Err(syntax("invalid syntax", line))
-        }
         None => Err(PyErr::new(
             ErrorKind::OverflowError,
             "integer literal too large",

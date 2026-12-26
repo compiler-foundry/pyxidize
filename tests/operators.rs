@@ -107,11 +107,17 @@ fn modules_as_values() {
          if sys: print 'yes'\n\
          print type(sys), string, getattr(string, 'upper')('ab'), getattr(os, 'path').join('a', 'b')\n\
          m = string\n\
-         print m.lower('XY'), m.digits, sys.path[-1], sys.modules\n",
+         print m.lower('XY'), m.digits, sys.path[-1]\n\
+         k = sys.modules.keys()\n\
+         k.sort()\n\
+         print k, sys.modules['string']\n",
     );
+    // sys.modules holds the modules imported (0.14.0; D45 retired). 1.0.1
+    // also lists posix and posixpath, which its os module imports.
     assert_eq!(
         out,
-        "yes\n<type 'module'> <module 'string'> AB a/b\nxy 0123456789 . {}\n"
+        "yes\n<type 'module'> <module 'string'> AB a/b\nxy 0123456789 .\n\
+         ['__builtin__', '__main__', 'os', 'string', 'sys'] <module 'string'>\n"
     );
 }
 

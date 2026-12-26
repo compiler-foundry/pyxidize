@@ -356,7 +356,11 @@ impl Lexer<'_> {
         } else {
             text.parse::<u64>().ok()
         };
-        match parsed.and_then(|v| i64::try_from(v).ok()) {
+        // [1.0.1] compile.c parsenumber: a literal starting with 0 is read
+        // with strtoul and cast to long, so 64-bit octal and hex literals
+        // wrap (0xffffffffffffffff is -1); decimal ones must fit (0.14.0).
+        let wraps = text.len() > 1 && text.starts_with('0');
+        match parsed.and_then(|v| if wraps { Some(v as i64) } else { i64::try_from(v).ok() }) {
             Some(v) => self.push(TokenKind::Int(v), start, self.pos),
             None => {
                 self.error(

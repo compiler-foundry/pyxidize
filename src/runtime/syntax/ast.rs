@@ -4,11 +4,11 @@
 //! types, no name resolution. Constructs outside the typed profile are
 //! rejected by the parser with an `E5xx` diagnostic and do not appear here.
 
-use serde::Serialize;
 
 use crate::source::Span;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
 pub struct Module {
     pub file: String,
     pub body: Vec<Stmt>,
@@ -24,20 +24,23 @@ impl Module {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
 pub struct Name {
     pub id: String,
     pub span: Span,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
 pub struct Stmt {
     pub kind: StmtKind,
     pub span: Span,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "tree-serde", serde(tag = "kind", rename_all = "snake_case"))]
 pub enum StmtKind {
     /// An expression evaluated for its effect (and, in 1.0.1, printed if
     /// its value is not `None`).
@@ -62,6 +65,13 @@ pub enum StmtKind {
     },
     Global {
         names: Vec<Name>,
+    },
+    /// `exec code in globals, locals` (0.14.0): runs a string, an open
+    /// file or a code object.
+    Exec {
+        code: Expr,
+        globals: Option<Expr>,
+        locals: Option<Expr>,
     },
     /// `access a, b: private, public read` (0.13.0): `names` is `None` for
     /// `access *:`, which sets the mode of names that the scope binds
@@ -119,7 +129,8 @@ pub enum StmtKind {
 }
 
 /// `except [spec [, target]]: body`; no `spec` catches every exception.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
 pub struct Handler {
     pub spec: Option<Expr>,
     pub target: Option<Target>,
@@ -128,8 +139,9 @@ pub struct Handler {
 }
 
 /// The target of an assignment.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "tree-serde", serde(tag = "kind", rename_all = "snake_case"))]
 pub enum Target {
     Name {
         name: Name,
@@ -217,7 +229,8 @@ impl Target {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
 pub struct ClassDef {
     pub name: Name,
     pub bases: Vec<Expr>,
@@ -226,7 +239,8 @@ pub struct ClassDef {
     pub header: Span,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
 pub struct FuncDef {
     pub name: Name,
     /// The parameters. A tuple parameter `(a, b)` is a hidden name
@@ -241,14 +255,16 @@ pub struct FuncDef {
     pub header: Span,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "tree-serde", serde(rename_all = "snake_case"))]
 pub enum UnaryOp {
     Neg,
     Pos,
@@ -256,8 +272,9 @@ pub enum UnaryOp {
     Invert,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "tree-serde", serde(rename_all = "snake_case"))]
 pub enum BinOp {
     Add,
     Sub,
@@ -289,8 +306,9 @@ impl BinOp {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "tree-serde", serde(rename_all = "snake_case"))]
 pub enum CmpOp {
     Lt,
     Gt,
@@ -327,15 +345,17 @@ impl CmpOp {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "tree-serde", serde(rename_all = "snake_case"))]
 pub enum BoolOp {
     And,
     Or,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "tree-serde", serde(tag = "kind", rename_all = "snake_case"))]
 pub enum ExprKind {
     Int {
         value: i64,
@@ -501,6 +521,50 @@ pub fn has_access(stmts: &[Stmt]) -> bool {
                 || handlers.iter().any(|h| has_access(&h.body))
                 || finally.as_deref().is_some_and(has_access)
         }
+        _ => false,
+    })
+}
+
+/// Whether a body runs code from strings or files at run time: an `exec`
+/// statement or a call of `execfile` or `compile`, anywhere in it (0.14.0).
+pub fn uses_exec(stmts: &[Stmt]) -> bool {
+    fn expr(e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Call { func, .. } if func.id == "execfile" || func.id == "compile" => true,
+            ExprKind::Lambda { def } => uses_exec(&def.body),
+            _ => e.children().into_iter().any(expr),
+        }
+    }
+    stmts.iter().any(|s| match &s.kind {
+        StmtKind::Exec { .. } => true,
+        StmtKind::Expr { value } => expr(value),
+        StmtKind::Assign { targets, value } => {
+            expr(value) || targets.iter().any(|t| t.exprs().into_iter().any(expr))
+        }
+        StmtKind::Print { items, .. } => items.iter().any(expr),
+        StmtKind::Return { value: Some(v) } => expr(v),
+        StmtKind::Raise { exc, value } => expr(exc) || value.as_ref().is_some_and(expr),
+        StmtKind::Del { targets } => targets.iter().any(|t| t.exprs().into_iter().any(expr)),
+        StmtKind::If { branches, orelse } => {
+            branches.iter().any(|(t, b)| expr(t) || uses_exec(b)) || orelse.as_deref().is_some_and(uses_exec)
+        }
+        StmtKind::While { test, body, orelse } => {
+            expr(test) || uses_exec(body) || orelse.as_deref().is_some_and(uses_exec)
+        }
+        StmtKind::For {
+            iter, body, orelse, ..
+        } => expr(iter) || uses_exec(body) || orelse.as_deref().is_some_and(uses_exec),
+        StmtKind::Try {
+            body,
+            handlers,
+            finally,
+        } => {
+            uses_exec(body)
+                || handlers.iter().any(|h| uses_exec(&h.body))
+                || finally.as_deref().is_some_and(uses_exec)
+        }
+        StmtKind::FuncDef(d) => uses_exec(&d.body),
+        StmtKind::ClassDef(c) => c.bases.iter().any(expr) || uses_exec(&c.body),
         _ => false,
     })
 }

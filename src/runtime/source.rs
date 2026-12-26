@@ -4,14 +4,14 @@
 //! any byte offset can be turned into a 1-based line and column. Every syntax
 //! node, diagnostic and compiler event carries a [`Span`].
 
-use serde::{Deserialize, Serialize};
 
 /// A region of a source file.
 ///
 /// `start` and `end` are byte offsets (end exclusive). `line` and `column`
 /// are the 1-based position of `start`, precomputed so that later stages can
 /// report locations without access to the source text.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "tree-serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Span {
     pub start: usize,
     pub end: usize,

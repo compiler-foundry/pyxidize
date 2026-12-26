@@ -59,12 +59,25 @@ enum Outcome {
     Differs(String),
 }
 
+/// [profile] test_grammar's branch for 64-bit ints, which Pyxidize takes
+/// (its `sys.maxint` is 2**63-1), has its minus sign on the wrong side:
+/// `9223372036854775807-1 != -01000000000000000000000` raises
+/// OverflowError on any 64-bit 1.0.1, since `-` of the most negative int
+/// overflows. The test runs with the sign moved, as in the 32-bit branch
+/// above it (0.14.0).
+const GRAMMAR_FIX: (&str, &str) = (
+    "if eval('9223372036854775807-1 != -01000000000000000000000'):",
+    "if eval('-9223372036854775807-1 != 01000000000000000000000'):",
+);
+
 fn run(test: &str) -> Outcome {
     let path = suite().join(format!("{test}.py"));
-    let source = SourceFile::new(
-        path.to_string_lossy().into_owned(),
-        std::fs::read_to_string(&path).unwrap(),
-    );
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    if test == "test_grammar" {
+        assert!(text.contains(GRAMMAR_FIX.0));
+        text = text.replace(GRAMMAR_FIX.0, GRAMMAR_FIX.1);
+    }
+    let source = SourceFile::new(path.to_string_lossy().into_owned(), text);
     let loader = FsModuleLoader {
         dir: suite(),
         path: Vec::new(),
@@ -116,23 +129,13 @@ fn run(test: &str) -> Outcome {
 
 #[test]
 fn python_1_0_1_regression_tests() {
-    // [profile] The documented results of 0.10.0: three of the six tests
-    // print exactly what 1.0.1 prints. test_grammar and test_exceptions use
-    // `exec`, and test_builtin's test_b1 uses `execfile` (both refused,
-    // D39); test_b2 also reloads a module and sets a module attribute.
-    let mut passed = Vec::new();
+    // [profile] The documented results of 0.14.0: all six tests print
+    // exactly what 1.0.1 prints, test_grammar with the fix above.
     for test in TESTS {
         match run(test) {
-            Outcome::Pass => passed.push(*test),
-            Outcome::Rejected(codes) => match *test {
-                "test_grammar" | "test_exceptions" => {
-                    assert!(codes.contains(&"E512"), "{test}: {codes:?}")
-                }
-                "test_builtin" => assert!(codes.contains(&"E531"), "{test}: {codes:?}"),
-                _ => panic!("{test} was rejected: {codes:?}"),
-            },
+            Outcome::Pass => {}
+            Outcome::Rejected(codes) => panic!("{test} was rejected: {codes:?}"),
             Outcome::Differs(out) => panic!("{test} differs from testall.out:\n{out}"),
         }
     }
-    assert_eq!(passed, ["test_opcodes", "test_operations", "test_types"]);
 }
