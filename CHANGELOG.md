@@ -3,7 +3,7 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## 0.15.0 (in development)
+## 0.15.0 (2026-12-26)
 
 The first wave of 1.0.1's C modules. Profile `pyxidize-0.15`.
 

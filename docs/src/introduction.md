@@ -60,7 +60,7 @@ tested and replaceable.
 - Explicit Rust bindings, compiler events as JSON Lines, and an offline
   build.
 
-## New in 0.15.0 (in development)
+## New in 0.15.0
 
 The first wave of 1.0.1's C modules: `strop`, `marshal`, `md5`, `rotor`,
 `pwd`, `grp`, `select`, `fcntl` and `socket` written in Rust, `posix`'s

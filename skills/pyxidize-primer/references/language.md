@@ -1,4 +1,4 @@
-# Language (0.14.0 profile, `pyxidize-0.14`)
+# Language (0.15.0 profile, `pyxidize-0.15`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.

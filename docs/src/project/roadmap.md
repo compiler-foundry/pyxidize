@@ -197,7 +197,7 @@ the release numbers below are proposals until each wave is approved.
 
 - **0.15.0, the portable C modules:** `socket`, `select`,
   `pwd`, `fcntl`, `dbm`, `md5`, `mpz`, `rotor`, and `marshal` and `strop`,
-  which parts of the library import. In development. The maintainer's
+  which parts of the library import. Released on 2026-12-26. The maintainer's
   rule (2026-12-26): modules that need a C library use Rust crates
   instead, pulled in only when a program imports them (D56). `mpz` uses
   `num-bigint`, `dbm` uses `redb`; the others, `grp` and `posix`'s
