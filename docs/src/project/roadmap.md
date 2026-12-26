@@ -171,7 +171,7 @@ protected and public, for reading and writing), used by its own `aifc`,
 `sunau`, `wave` and `audiodev` modules. It gets a release of its own
 because every name and attribute access has to check it.
 
-In development; done on `wip` (D54): access objects on names, class and
+Released on 2026-12-26 (D54): access objects on names, class and
 instance attributes and module variables, with 1.0.1's owners, callers,
 `__privileged__` code, type checks and errors. `conformance/access` matches
 1.0.1, and `wave` works. `from m import *` binds names that only `m` may

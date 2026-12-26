@@ -1,4 +1,4 @@
-# Language (0.12.0 profile, `pyxidize-0.12`)
+# Language (0.13.0 profile, `pyxidize-0.13`)
 
 Items marked (0.2.0) are new in 0.2.0; 0.1.0 lacks them and only takes
 ASCII strings.
@@ -202,7 +202,7 @@ or conditional `def`, `**` (1.0.1 has none; use `pow`), `reload`.
   `sys.exc_traceback` (`tb_lineno`, `tb_next`), `sys.last_*`.
 - `l.append(1, 2)` appends the tuple, as in 1.0.1.
 
-## Added in 0.13.0 (in development; dynamic mode)
+## Added in 0.13.0 (dynamic mode)
 
 - `access a, b: private, public read` and `access *: protected` (for the
   names a module or class body binds afterwards), with 1.0.1's rules:

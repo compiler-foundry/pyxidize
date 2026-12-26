@@ -3,7 +3,7 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
-## 0.13.0 (in development)
+## 0.13.0 (2026-12-26)
 
 The `access` statement. Profile `pyxidize-0.13`.
 
