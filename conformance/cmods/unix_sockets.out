@@ -1,0 +1,36 @@
+root 0 0 /root 7
+0
+1 root
+KeyError getpwuid(): uid not found
+KeyError getpwnam(): name not found
+KeyError getgrgid(): gid not found
+KeyError getgrnam(): name not found
+root 0 <type 'list'> 0 1
+2 1 1 2 3 socket.error select.error
+127.0.0.1 0.0.0.0 255.255.255.255 127.0.0.1
+21 53
+socket.error service/proto not found
+socket.error host not found
+<type 'string'>
+<type 'socket'> ['accept', 'allowbroadcast', 'avail', 'bind', 'close', 'connect', 'fileno', 'getpeername', 'getsockname', 'getsockopt', 'listen', 'makefile', 'recv', 'recvfrom', 'send', 'sendto', 'setsockopt', 'shutdown']
+127.0.0.1 1
+127.0.0.1 127.0.0.1 1
+0 1 1 []
+1 1 1 0
+hello  there
+['line one\012', 'line two\012']
+''
+-1
+socket.error 1
+datagram 127.0.0.1 0
+/tmp/pyx-c2.sock ''
+unix
+([], [], [])
+1
+1
+1
+<type 'int'> 0
+IOError (9, 'Bad file descriptor')
+TypeError timeout must be float or None
+TypeError illegal argument type for built-in operation
+1

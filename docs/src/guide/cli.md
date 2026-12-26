@@ -37,7 +37,8 @@ pyxidize build SOURCE --out-dir DIR [OPTIONS]
 | `.pyxidize-generated` | The marker that allows regeneration |
 
 `build` compiles into `DIR/target` (whatever `CARGO_TARGET_DIR` says) with
-`--offline`, and prints `DIR/target/release/<package>`, or
+`--offline` (except for a program that imports `mpz` or `dbm`, whose
+crates come from crates.io, D56), and prints `DIR/target/release/<package>`, or
 `DIR/target/debug/<package>` with `--debug`. Nothing is installed globally.
 
 ## Overwrite policy

@@ -1,0 +1,25 @@
+mpz(12345) mpz(-678) mpz(12345) mpz(-678) <type 'mpz'>
+mpz(11667) mpz(13023) mpz(-8369910) mpz(-19) mpz(-537) (mpz(-19), mpz(-537)) (mpz(-1), mpz(11667))
+mpz(-12345) mpz(-678) mpz(678) mpz(-12346) mpz(12641280) mpz(-85) mpz(12312) mpz(-645) mpz(-12957)
+mpz(152399025) mpz(-311665752) mpz(-1) mpz(1)
+mpz(12350) mpz(12350) mpz(24690) mpz(37035) 12346.5 30862.5 mpz(1763) mpz(0)
+1 0 1 0 -1 1
+12345 -678L 12345.0 mpz(0x3039) mpz(-01246) mpz(0)
+mpz(123456789012345678901234567890L) mpz(15241578753238836750495351562536198787501905199875019052100L) mpz(17636684144620811271604938270L) mpz(890) mpz(-123456789012345678901234567890L)
+mpz(6513249) mpz(0) '\001\002' 'A' ''
+mpz(445) mpz(1) mpz(12) mpz(6)
+(mpz(2), mpz(-9), mpz(47)) (mpz(6), mpz(1), mpz(1)) (mpz(5), mpz(0), mpz(1))
+mpz(1000) (mpz(1000), mpz(1)) mpz(5) mpz(9)
+error gcd(den, mod) != 1 or num == 0
+error mpz.mpz() expects integer, long, string or mpz object argument
+ZeroDivisionError mpz./ by zero
+ZeroDivisionError mpz./ by zero
+ZeroDivisionError mpz.% by zero
+ValueError mpz.pow to negative exponent
+ValueError mpz.<< negative shift count
+ValueError mpz.binary() arg must be >= 0
+ValueError mpz.int() arg too long to convert
+false
+['binary'] 1
+[mpz(3), mpz(1), mpz(2)] mpz(9)
+[mpz(1), 2, mpz(3)]

@@ -596,6 +596,39 @@ the `access` statement inside interpreted code raises SystemError. An
 import of a module found nowhere is `ImportError` when it runs (W311),
 as in 1.0.1, so `try: import m` / `except ImportError` works.
 
+## D56. C modules: one native object kind, and crates only when imported
+
+Decided 2026-12-26, for 0.15.0. The rule is the maintainer's: "For modules
+with C dependencies we provide alternative Rust dependencies." For the two
+modules of the first wave that need a C library, `mpz` (GNU MP) and `dbm`
+(ndbm), the maintainer picked "Crates when imported" among three options:
+crates when imported, always-on crates, or writing both in Rust.
+
+Objects of C modules are one kind of value, `Value::Native(Rc<dyn
+NativeObj>)` (`pyxidize_rt::native`). The trait has a type name, a list
+of methods and a call for them, attributes, a repr, `len`, indexing and
+assignment, and for number kinds (1.0.1's `tp_as_number`) coercion,
+binary and unary operators, truth and comparison. The arithmetic,
+comparison and conversion functions of `value.rs` call those hooks when an
+operand is such a number, after the kind's coercion, as 1.0.1's `coerce`
+does. A new module adds a type without touching `Value` again.
+
+`mpz` is written over `num-bigint` (with `num-integer` and `num-traits`)
+and `dbm` over `redb`, each behind a feature of `pyxidize-runtime`
+(`mpz`, `dbm`) with optional dependencies. The generated project's copy of
+the runtime always declares the features; when the program imports one of
+these modules, the generated manifest adds the module's crates and turns
+its feature on by default, and the build drops `--offline`
+(`GeneratedProject::registry_crates`). Every other program keeps building
+offline with no dependencies (D16). The other modules of the wave
+(`strop`, `marshal`, `md5`, `rotor`, `pwd`, `grp`, `select`, `fcntl`,
+`socket`) are written in Rust in the runtime, on the C library calls that
+the standard library and `libc` declarations give.
+
+Kept differences from 1.0.1: the 64-bit limb of `mpz`, `>>` rounding
+toward minus infinity, `marshal` writing ints over 32 bits as longs, and
+`dbm`'s single `name.db` file with sorted keys.
+
 ## Open questions for the maintainer
 
 - Whether to keep D4 (printing expression statements) as the default or add

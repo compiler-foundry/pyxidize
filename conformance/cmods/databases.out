@@ -1,0 +1,15 @@
+dbm.error (2, 'No such file or directory')
+dbm.error Flags should be one of 'r', 'w' or 'rw'
+<type 'Dbm_dictionary'> ['has_key', 'keys'] 0
+3 1 '\377\000\001' 1 0
+['bin\000ary', 'one', 'two']
+uno
+2 0
+KeyError two
+KeyError nope
+KeyError nope
+TypeError dbm mappings have string indices only
+TypeError dbm mappings have string elements only
+TypeError bad argument list (format 's#')
+['bin\000ary', 'one'] uno
+dbm.error Cannot add item to database

@@ -412,7 +412,18 @@ fn time_call(name: &str, args: &[Value], line: u32) -> PyResult<Value> {
 // posix
 
 /// `(mode, ino, dev, nlink, uid, gid, size, atime, mtime, ctime)`.
-fn stat_tuple(m: &fs::Metadata) -> Value {
+/// The process's umask, which reading changes, so it is set back.
+#[cfg(unix)]
+pub(crate) fn current_umask() -> u32 {
+    // SAFETY: `umask` takes a plain number and cannot fail.
+    unsafe {
+        let m = c::umask(0o022);
+        c::umask(m);
+        m
+    }
+}
+
+pub(crate) fn stat_tuple(m: &fs::Metadata) -> Value {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -567,9 +578,19 @@ fn posix_call(name: &str, args: &[Value], line: u32) -> PyResult<Value> {
             }
             Ok(Value::None)
         }
+        #[cfg(unix)]
+        "_exit" => {
+            let n = int(&arg(0), line)?;
+            crate::unixmods::exit_now(n)
+        }
+        #[cfg(not(unix))]
         "_exit" => {
             let n = int(&arg(0), line)?;
             std::process::exit(n as i32)
+        }
+        #[cfg(unix)]
+        other if crate::unixmods::POSIX_EXTRA.contains(&other) => {
+            crate::unixmods::posix_call(other, args, line).unwrap_or_else(|| Err(bad(line)))
         }
         _ => Err(PyErr::new(
             ErrorKind::AttributeError,

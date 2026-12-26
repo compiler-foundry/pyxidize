@@ -3,6 +3,30 @@
 All notable changes to Pyxidize are listed here. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 0.15.0 (in development)
+
+The first wave of 1.0.1's C modules. Profile `pyxidize-0.15`.
+
+- `strop`, `marshal` (1.0.1's file format), `md5`, `rotor`, `pwd`, `grp`,
+  `select`, `fcntl` and `socket` (all 18 socket methods, `makefile`
+  included), written in Rust in the runtime from 1.0.1's sources.
+- `mpz` and `dbm` use Rust crates in place of GNU MP and ndbm (D56):
+  `num-bigint` for `mpz`, `redb` for `dbm`. The runtime turns them on only
+  for a program that imports the module, so only such a program needs the
+  network on its first build.
+- Objects of C modules (an md5 object, a socket, an mpz number, a dbm
+  database) are one generic kind of value in the runtime, with methods,
+  attributes, indexing and, for numbers, arithmetic and comparison.
+- `posix` gains process and file descriptor calls: `fork`, `execv`,
+  `execve`, `wait`, `waitpid`, `pipe`, `open`, `close`, `dup`, `read`,
+  `write`, `lseek`, `fstat`, `fdopen`, `nice`, `uname`, `setuid`,
+  `setgid`, `setpgrp`, `setsid`, `setpgid`, `tcgetpgrp` and `tcsetpgrp`.
+- Fixed: a call in an expression statement or a `print` item ran two or
+  three times in some programs with classes.
+- `conformance/cmods` adds six programs that print exactly what a 1.0.1
+  built with these modules prints; `tools/build-python-1.0.1-cmods.sh`
+  builds that interpreter.
+
 ## 0.14.0 (2026-12-26)
 
 `exec`, `execfile` and `compile`. Profile `pyxidize-0.14`.

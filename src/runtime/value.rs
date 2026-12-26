@@ -69,6 +69,9 @@ pub enum Value {
     IMethod(Rc<(Value, Rc<crate::interp::IFunc>)>),
     /// A code object from `compile()` (0.14.0).
     Code(Rc<crate::interp::CodeObj>),
+    /// An object of one of 1.0.1's C modules (0.15.0, D56): `md5.new()`,
+    /// `socket.socket()`, `rotor.newrotor()`.
+    Native(crate::native::Native),
 }
 
 /// 1.0.1's range object (`Objects/rangeobject.c`): `len` numbers from
@@ -301,6 +304,7 @@ impl Value {
             Value::Module(_) => "module",
             Value::File(_) => "file",
             Value::Regex(_) => "regex",
+            Value::Native(n) => n.type_name(),
             Value::Array(_) => "array",
             Value::XRange(_) => "xrange",
             Value::Traceback(_) => "traceback",
@@ -332,6 +336,7 @@ impl Value {
             Value::Class(c) => Rc::as_ptr(c) as *const u8 as usize,
             Value::File(f) => Rc::as_ptr(f) as *const u8 as usize,
             Value::Regex(r) => Rc::as_ptr(r) as *const u8 as usize,
+            Value::Native(n) => crate::native::address(n),
             Value::Array(a) => Rc::as_ptr(a) as *const u8 as usize,
             Value::XRange(r) => Rc::as_ptr(r) as *const u8 as usize,
             Value::Traceback(t) => Rc::as_ptr(t) as *const u8 as usize,
@@ -357,6 +362,7 @@ impl Value {
             Value::Dict(d) => !d.is_empty(),
             Value::Array(a) => !a.is_empty(),
             Value::XRange(r) => r.total() != 0,
+            Value::Native(n) => n.nonzero().unwrap_or(true),
             Value::Traceback(_)
             | Value::Access(_)
             | Value::IFunc(_)
@@ -376,7 +382,11 @@ impl Value {
     }
 
     fn is_number(&self) -> bool {
-        matches!(self, Value::Int(_) | Value::Long(_) | Value::Float(_))
+        match self {
+            Value::Int(_) | Value::Long(_) | Value::Float(_) => true,
+            Value::Native(n) => n.is_number(),
+            _ => false,
+        }
     }
 
     pub fn long(l: Long) -> Value {
@@ -472,10 +482,66 @@ fn numbers(a: &Value, b: &Value, symbol: &str, line: u32) -> PyResult<Num> {
     coerce(a, b).ok_or_else(|| coercion_failed(line))
 }
 
+/// 1.0.1's `coerce` when an operand is a number of a C module (an mpz):
+/// the two operands after that kind's `nb_coerce` (0.15.0).
+fn native_coerce(a: &Value, b: &Value, line: u32) -> Option<PyResult<(Value, Value)>> {
+    if let Value::Native(n) = a
+        && n.is_number()
+        && let Some(r) = n.coerce(a, b, line)
+    {
+        return Some(r);
+    }
+    if let Value::Native(n) = b
+        && n.is_number()
+        && let Some(r) = n.coerce(b, a, line)
+    {
+        return Some(r.map(|(y, x)| (x, y)));
+    }
+    None
+}
+
+/// A binary number operation where an operand is such a number.
+fn native_binop(op: &str, a: &Value, b: &Value, line: u32) -> Option<PyResult<Value>> {
+    if !matches!(a, Value::Native(_)) && !matches!(b, Value::Native(_)) {
+        return None;
+    }
+    if !a.is_number() || !b.is_number() {
+        return None;
+    }
+    let (x, y) = match native_coerce(a, b, line)? {
+        Ok(p) => p,
+        Err(e) => return Some(Err(e)),
+    };
+    if let (Value::Native(n), Value::Native(_)) = (&x, &y) {
+        return n.binary(op, &y, line);
+    }
+    Some(match op {
+        "+" => add(&x, &y, line),
+        "-" => sub(&x, &y, line),
+        "*" => mul(&x, &y, line),
+        "/" => div(&x, &y, line),
+        "%" => rem(&x, &y, line),
+        "divmod" => divmod(&x, &y, line),
+        "pow" => pow(&x, &y, line),
+        _ => bitop(op, &x, &y, line),
+    })
+}
+
+/// A unary operation or conversion of such a number.
+fn native_unary(a: &Value, op: &str, line: u32) -> Option<PyResult<Value>> {
+    match a {
+        Value::Native(n) if n.is_number() => n.unary(op, line),
+        _ => None,
+    }
+}
+
 #[inline]
 pub fn add(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     if let (Value::Int(x), Value::Int(y)) = (a, b) {
         return Ok(Value::Int(crate::add(*x, *y, line)?));
+    }
+    if let Some(r) = native_binop("+", a, b, line) {
+        return r;
     }
     match (a, b) {
         (Value::Str(x), Value::Str(y)) => Ok(Value::from(crate::concat(x, y))),
@@ -500,6 +566,9 @@ pub fn add(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
 pub fn sub(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     if let (Value::Int(x), Value::Int(y)) = (a, b) {
         return Ok(Value::Int(crate::sub(*x, *y, line)?));
+    }
+    if let Some(r) = native_binop("-", a, b, line) {
+        return r;
     }
     Ok(match numbers(a, b, "-", line)? {
         Num::I(x, y) => Value::Int(crate::sub(x, y, line)?),
@@ -551,6 +620,9 @@ pub fn div(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     if let (Value::Int(x), Value::Int(y)) = (a, b) {
         return Ok(Value::Int(crate::div(*x, *y, line)?));
     }
+    if let Some(r) = native_binop("/", a, b, line) {
+        return r;
+    }
     Ok(match numbers(a, b, "/", line)? {
         Num::I(x, y) => Value::Int(crate::div(x, y, line)?),
         Num::L(x, y) => Value::long(long_divmod(&x, &y, line)?.0),
@@ -562,6 +634,9 @@ pub fn div(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
 pub fn rem(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     if let (Value::Int(x), Value::Int(y)) = (a, b) {
         return Ok(Value::Int(crate::rem(*x, *y, line)?));
+    }
+    if let Some(r) = native_binop("%", a, b, line) {
+        return r;
     }
     if let Value::Str(f) = a {
         return format_string(f, b, line);
@@ -577,6 +652,9 @@ pub fn rem(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
 pub fn divmod(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     if !a.is_number() || !b.is_number() {
         return Err(type_error("divmod() requires numeric arguments", line));
+    }
+    if let Some(r) = native_binop("divmod", a, b, line) {
+        return r;
     }
     let (q, r) = match numbers(a, b, "divmod", line)? {
         Num::I(x, y) => (
@@ -608,6 +686,9 @@ pub fn divmod(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
 pub fn pow(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     if !a.is_number() || !b.is_number() {
         return Err(type_error("pow() requires numeric arguments", line));
+    }
+    if let Some(r) = native_binop("pow", a, b, line) {
+        return r;
     }
     let value_error = |m: &str| PyErr::new(ErrorKind::ValueError, m, line);
     Ok(match numbers(a, b, "pow", line)? {
@@ -666,6 +747,9 @@ pub fn mul(a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     if let (Value::Int(x), Value::Int(y)) = (a, b) {
         return Ok(Value::Int(crate::mul(*x, *y, line)?));
     }
+    if let Some(r) = native_binop("*", a, b, line) {
+        return r;
+    }
     // number * sequence: 1.0.1 swaps the operands.
     let (seq, count) = if a.is_number() && b.is_sequence() {
         (b, a)
@@ -714,7 +798,8 @@ pub fn neg(a: &Value, line: u32) -> PyResult<Value> {
         Value::Int(i) => Ok(Value::Int(crate::neg(*i, line)?)),
         Value::Long(l) => Ok(Value::long(l.neg())),
         Value::Float(f) => Ok(Value::Float(-f)),
-        _ => Err(type_error("bad operand type(s) for unary -", line)),
+        _ => native_unary(a, "neg", line)
+            .unwrap_or_else(|| Err(type_error("bad operand type(s) for unary -", line))),
     }
 }
 
@@ -723,7 +808,8 @@ pub fn invert(a: &Value, line: u32) -> PyResult<Value> {
     match a {
         Value::Int(i) => Ok(Value::Int(!i)),
         Value::Long(l) => Ok(Value::long(l.invert())),
-        _ => Err(type_error("bad operand type(s) for unary ~", line)),
+        _ => native_unary(a, "invert", line)
+            .unwrap_or_else(|| Err(type_error("bad operand type(s) for unary ~", line))),
     }
 }
 
@@ -735,6 +821,9 @@ pub fn bitop(op: &str, a: &Value, b: &Value, line: u32) -> PyResult<Value> {
     let negative = || PyErr::new(ErrorKind::ValueError, "negative shift count", line);
     if !a.is_number() {
         return Err(bad());
+    }
+    if let Some(r) = native_binop(op, a, b, line) {
+        return r;
     }
     match coerce(a, b).ok_or_else(|| coercion_failed(line))? {
         Num::F(..) => Err(bad()),
@@ -957,7 +1046,8 @@ pub fn is(a: &Value, b: &Value) -> bool {
 pub fn pos(a: &Value, line: u32) -> PyResult<Value> {
     match a {
         Value::Int(_) | Value::Long(_) | Value::Float(_) => Ok(a.clone()),
-        _ => Err(type_error("bad operand type(s) for unary +", line)),
+        _ => native_unary(a, "pos", line)
+            .unwrap_or_else(|| Err(type_error("bad operand type(s) for unary +", line))),
     }
 }
 
@@ -1000,6 +1090,17 @@ pub fn cmp_int(a: &Value, b: &Value) -> i64 {
         (Value::Module(x), Value::Module(y)) => sign(x.cmp(y)),
         (Value::File(x), Value::File(y)) => sign(Rc::as_ptr(x).cmp(&Rc::as_ptr(y))),
         (Value::Regex(x), Value::Regex(y)) => sign(Rc::as_ptr(x).cmp(&Rc::as_ptr(y))),
+        (Value::Native(x), Value::Native(_)) if x.compare(b).is_some() => sign(x.compare(b).unwrap()),
+        (Value::Native(x), Value::Native(y)) => {
+            sign(crate::native::address(x).cmp(&crate::native::address(y)))
+        }
+        // A C module's number and another number: after its coercion.
+        (Value::Native(_), _) | (_, Value::Native(_)) if a.is_number() && b.is_number() => {
+            match native_coerce(a, b, 0) {
+                Some(Ok((x, y))) => cmp_int(&x, &y),
+                _ => 0,
+            }
+        }
         (Value::Array(x), Value::Array(y)) => sign(crate::binary::array_compare(x, y)),
         // range_compare
         (Value::XRange(x), Value::XRange(y)) => {
@@ -1169,6 +1270,10 @@ pub fn len(v: &Value, line: u32) -> PyResult<Value> {
         Value::Dict(d) => d.len() as i64,
         Value::Array(a) => a.len() as i64,
         Value::XRange(r) => r.total(),
+        Value::Native(n) => match n.length(line) {
+            Some(r) => r?,
+            None => return Err(type_error("len() of unsized object", line)),
+        },
         _ => return Err(type_error("len() of unsized object", line)),
     };
     Ok(Value::Int(n))
@@ -1192,6 +1297,11 @@ pub fn getitem(v: &Value, key: &Value, line: u32) -> PyResult<Value> {
     }
     if let Value::Dict(d) = v {
         return d.get(key, line);
+    }
+    if let Value::Native(n) = v
+        && let Some(r) = n.getitem(key, line)
+    {
+        return r;
     }
     if !v.is_sequence() {
         return Err(type_error("unsubscriptable object", line));
@@ -1230,6 +1340,11 @@ pub fn getitem(v: &Value, key: &Value, line: u32) -> PyResult<Value> {
 pub fn setitem(v: &Value, key: &Value, value: Value, line: u32) -> PyResult<()> {
     if let (Value::List(l), Value::Int(i)) = (v, key) {
         return l.set(*i, value, line);
+    }
+    if let Value::Native(n) = v
+        && let Some(r) = n.setitem(key, Some(value.clone()), line)
+    {
+        return r;
     }
     match v {
         Value::Dict(d) => d.set(key.clone(), value, line),
@@ -1426,6 +1541,7 @@ fn key_of(v: &Value, line: u32) -> PyResult<Key> {
         Value::Module(m) => Key::Builtin(Rc::from(format!("<module {m}>"))),
         Value::File(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
         Value::Regex(r) => Key::Ptr(Rc::as_ptr(r) as *const u8 as usize),
+        Value::Native(n) => Key::Ptr(crate::native::address(n)),
         Value::Traceback(t) => Key::Ptr(Rc::as_ptr(t) as *const u8 as usize),
         Value::IFunc(f) => Key::Ptr(Rc::as_ptr(f) as *const u8 as usize),
         Value::Code(c) => Key::Ptr(Rc::as_ptr(c) as *const u8 as usize),
@@ -1686,6 +1802,12 @@ pub fn call_method(recv: &Value, name: &str, args: &[Value], line: u32) -> PyRes
         Value::Module(m) => crate::func::call_builtin(&format!("{m}.{name}"), args.to_vec(), line),
         Value::File(f) => crate::files::call_method(f, name, args, line),
         Value::Regex(r) => crate::regex::call_method(r, name, args, line),
+        Value::Native(n) => {
+            if !n.methods().contains(&name) {
+                return Err(attr_error());
+            }
+            n.call_method(n, name, args, line)
+        }
         Value::Array(a) => crate::binary::array_method(a, name, args, line),
         // range_tolist
         Value::XRange(r) if name == "tolist" => {
@@ -1810,7 +1932,7 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
                         }
                     }
                 }
-                d.set_str("__name__", Value::str(&**m));
+                d.set_str("__name__", Value::str(m));
                 return Ok(Value::Dict(d));
             }
             let q = if &**m == "os" && name == "path" {
@@ -1842,6 +1964,10 @@ pub fn getattr(v: &Value, name: &str, line: u32) -> PyResult<Value> {
         Value::Regex(r) => r
             .getattr(name, line)
             .or_else(|_| builtin_method(v, crate::regex::METHODS, name, line)),
+        Value::Native(n) => match n.getattr(name, line) {
+            Some(r) => r,
+            None => builtin_method(v, n.methods(), name, line),
+        },
         Value::Array(a) => crate::binary::array_getattr(a, name, line)
             .or_else(|_| builtin_method(v, crate::binary::ARRAY_METHODS, name, line)),
         // `func_memberlist`: only the name is kept at run time.
@@ -1880,6 +2006,7 @@ fn read_only(v: &Value, line: u32) -> PyErr {
             | Value::Dict(_)
             | Value::File(_)
             | Value::Regex(_)
+            | Value::Native(_)
             | Value::Array(_)
             | Value::Func(_)
             | Value::Method(_)
@@ -2102,6 +2229,11 @@ pub fn unpack_list(v: Value, n: usize, line: u32) -> PyResult<Vec<Value>> {
 
 /// `del v[key]` (assign_subscript with no value).
 pub fn delitem(v: &Value, key: &Value, line: u32) -> PyResult<()> {
+    if let Value::Native(n) = v
+        && let Some(r) = n.setitem(key, None, line)
+    {
+        return r;
+    }
     match v {
         Value::Dict(d) => d.remove(key, line),
         Value::List(l) => match key.as_int() {
@@ -2327,12 +2459,16 @@ pub fn abs(v: &Value, line: u32) -> PyResult<Value> {
         Value::Int(i) => Ok(Value::Int(crate::abs(*i, line)?)),
         Value::Long(l) => Ok(Value::long(l.abs())),
         Value::Float(f) => Ok(Value::Float(f.abs())),
-        _ => Err(type_error("abs() requires numeric argument", line)),
+        _ => native_unary(v, "abs", line)
+            .unwrap_or_else(|| Err(type_error("abs() requires numeric argument", line))),
     }
 }
 
 /// `float(x)`.
 pub fn float(v: &Value, line: u32) -> PyResult<Value> {
+    if let Some(r) = native_unary(v, "float", line) {
+        return r;
+    }
     as_float(v)
         .map(Value::Float)
         .ok_or_else(|| type_error("float() argument can't be converted to float", line))
@@ -2359,7 +2495,8 @@ pub fn int(v: &Value, line: u32) -> PyResult<Value> {
                 ))
             }
         }
-        _ => Err(type_error("int() argument can't be converted to int", line)),
+        _ => native_unary(v, "int", line)
+            .unwrap_or_else(|| Err(type_error("int() argument can't be converted to int", line))),
     }
 }
 
@@ -2371,10 +2508,9 @@ pub fn long(v: &Value, line: u32) -> PyResult<Value> {
         Value::Float(f) => Long::from_f64(*f).map(Value::long).ok_or_else(|| {
             PyErr::new(ErrorKind::OverflowError, "float too large to convert", line)
         }),
-        _ => Err(type_error(
-            "long() argument can't be converted to long",
-            line,
-        )),
+        _ => native_unary(v, "long", line).unwrap_or_else(|| {
+            Err(type_error("long() argument can't be converted to long", line))
+        }),
     }
 }
 
@@ -2385,6 +2521,9 @@ pub fn long_lit(text: &str) -> Value {
 
 /// `hex(x)` and `oct(x)` (`int_hex`, `int_oct`, `long_format`).
 pub fn hex_oct(v: &Value, base: u32, line: u32) -> PyResult<Value> {
+    if let Some(r) = native_unary(v, if base == 16 { "hex" } else { "oct" }, line) {
+        return r;
+    }
     let (sign, digits, suffix) = match v {
         Value::Int(i) => (i < &0, Long::from_i64(*i).digits(base), ""),
         Value::Long(l) => (l.is_negative(), l.digits(base), "L"),
@@ -2729,6 +2868,7 @@ impl Repr for Value {
                 "<regex object at {:x}>",
                 Rc::as_ptr(r) as *const u8 as usize
             ),
+            Value::Native(n) => crate::native::repr(n),
             Value::Array(a) => crate::binary::array_repr(a),
             Value::Traceback(t) => {
                 format!("<traceback object at {:x}>", Rc::as_ptr(t) as *const u8 as usize)

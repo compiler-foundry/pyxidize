@@ -76,6 +76,19 @@ function, errors raised in interpreted code, `ImportError` for missing
 modules and `sys.modules`. `tests/exec.rs` builds both and compares; they
 match exactly.
 
+## The first C modules
+
+`conformance/cmods` holds six programs written for 0.15.0 and the output
+of a Python 1.0.1 built with those modules
+(`tools/build-python-1.0.1-cmods.sh`): `strings_marshal_md5.py`,
+`rotor_cipher.py`, `unix_sockets.py` (pwd, grp, socket, select, fcntl),
+`posix_process.py` (fork, exec, pipes and file descriptors),
+`bignums.py` (mpz) and `databases.py` (dbm). `tests/cmods.rs` builds
+each and compares; the mpz and dbm tests fetch crates, so they run only
+with `cargo test --test cmods -- --ignored`. `unix_sockets.py` reads the
+machine's user database and `/etc/services`, so its output assumes a
+Linux system with a `root` user.
+
 ## Running it
 
 ```text

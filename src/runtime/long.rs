@@ -162,6 +162,44 @@ impl Long {
         self.mag.is_empty()
     }
 
+    /// [1.0.1] `longintrepr.h`: the magnitude in 15-bit digits, least
+    /// significant first, as `marshal` writes them (0.15.0).
+    pub fn digits15(&self) -> Vec<u16> {
+        let bits = self.mag.len() * 32;
+        let mut out = Vec::new();
+        let mut pos = 0;
+        while pos < bits {
+            let mut d = 0u16;
+            for k in 0..15 {
+                let b = pos + k;
+                if b < bits && (self.mag[b / 32] >> (b % 32)) & 1 == 1 {
+                    d |= 1 << k;
+                }
+            }
+            out.push(d);
+            pos += 15;
+        }
+        while out.last() == Some(&0) {
+            out.pop();
+        }
+        out
+    }
+
+    /// The number from 15-bit digits, least significant first.
+    pub fn from_digits15(neg: bool, digits: &[u16]) -> Long {
+        let bits = digits.len() * 15;
+        let mut mag = vec![0u32; bits.div_ceil(32)];
+        for (i, d) in digits.iter().enumerate() {
+            for k in 0..15 {
+                if (d >> k) & 1 == 1 {
+                    let b = i * 15 + k;
+                    mag[b / 32] |= 1 << (b % 32);
+                }
+            }
+        }
+        Long::from_parts(neg, mag)
+    }
+
     pub fn is_negative(&self) -> bool {
         self.neg
     }

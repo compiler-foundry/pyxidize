@@ -118,13 +118,17 @@ RFC 8927). Events are not stored and there is no run-time tracing.
 A generated project contains:
 
 - `Cargo.toml`: a standalone package (its own `[workspace]`) with path
-  dependencies for bindings only, so it builds offline;
+  dependencies for bindings only, so it builds offline (since 0.15.0, a
+  program that imports `mpz` or `dbm` also turns on that module's crates
+  in the runtime copy, D56);
 - `src/main.rs`: one Rust function per Python function, `run()` for the
   module body, and `main()`; every statement is preceded by a
   `// py N: source text` comment;
 - `pyxidize-runtime/`: a copy of the `pyxidize-runtime` crate (checked
-  arithmetic, lists, `print` soft spaces, string conversion, tracebacks),
-  whose source the compiler embeds from `src/runtime/` (decision D26);
+  arithmetic, lists, `print` soft spaces, string conversion, tracebacks,
+  the `exec` interpreter, and the C modules, whose objects are one
+  `Value::Native` kind from `native.rs`, D56), whose source the compiler
+  embeds from `src/runtime/` (decision D26);
 - `pyxidize-map.json`: the source map (generated line → Python line and
   column; schema in `schemas/source-map.jtd.json`);
 - `.pyxidize-generated`: the marker that allows later regeneration.
